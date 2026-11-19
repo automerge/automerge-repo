@@ -8,10 +8,8 @@ export interface SessionState {
   readonly id: SedimentreeId
   readonly watch: Watch<SubductionEvent>
   /** The native stream feeding this session, once started. */
-  stream?: N.StoredUpdates
+  stream?: N.WatchStream
   released: boolean
   /** The consumer is ready (markReady); readiness work stops. */
   ready: boolean
-  /** A confirmation round is in flight. */
-  confirming: boolean
 }

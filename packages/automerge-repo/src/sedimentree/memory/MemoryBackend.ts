@@ -7,12 +7,10 @@ import {
   type SedimentreeBackend,
   type SedimentreeEvent,
   type SedimentreeSession,
-  type SyncRoundResult,
 } from "../backend.js"
 import type { SedimentreeId } from "../ids.js"
 import {
   copyRecord,
-  headsOf,
   type RecordBatch,
   type SedimentreeRecord,
 } from "../records.js"
@@ -70,7 +68,6 @@ export class MemoryBackend implements SedimentreeBackend {
   /** Deletion barriers: open, create and store reject until removal settles. */
   readonly #deleting = new Map<SedimentreeId, Promise<void>>()
   #closed = false
-  #round = 0
 
   constructor(options: MemoryBackendOptions = {}) {
     this.#beforeStore = options.beforeStore
@@ -132,30 +129,15 @@ export class MemoryBackend implements SedimentreeBackend {
     // Immutable private record references pin a finite initial cut without
     // cloning every blob. Blobs are copied only as batches are pulled.
     const snapshot = [...tree.records.values()]
-    const heads = headsOf(snapshot)
     const sequence = tree.sequence
     const batches = this.#batches(snapshot)
     const found = snapshot.length > 0
-    // An empty cut is settled at once: there are never peers to ask.
-    const roundId = found ? undefined : String(++this.#round)
     function* initial(): Generator<SedimentreeEvent> {
       for (const records of batches)
         yield { type: "records", phase: "initial", sequence, records }
-      yield {
-        type: "local-load-complete",
-        marker: { sequence, heads },
-        found,
-      }
-      if (roundId !== undefined)
-        yield {
-          type: "synchronized",
-          result: {
-            roundId,
-            marker: { sequence, heads },
-            outcome: "no-peers",
-            peers: [],
-          },
-        }
+      yield { type: "local-load-complete", found }
+      // An empty cut has no more work pending: there are no peers to ask.
+      if (!found) yield { type: "lookup-progress", state: "idle" }
     }
     const watch = new Observation<SedimentreeEvent>(
       initial(),
@@ -258,11 +240,6 @@ export class MemoryBackend implements SedimentreeBackend {
         sequence,
       }))
     }
-    const heads = headsOf([...tree.records.values()])
-    this.#append(tree, sequence => ({
-      type: "history-marker",
-      marker: { sequence, heads },
-    }))
   }
 
   async flush(ids?: readonly SedimentreeId[]): Promise<void> {
@@ -382,7 +359,7 @@ class MemorySession implements SedimentreeSession {
     this.events.end(event)
   }
 
-  /** No readiness work to stop: markers are computed from memory as it changes. */
+  /** The memory backend does no additional work for pending lookups. */
   markReady(): void {}
 
   async close(): Promise<void> {
@@ -390,27 +367,12 @@ class MemorySession implements SedimentreeSession {
   }
 }
 
-function copySyncResult(result: SyncRoundResult): SyncRoundResult {
-  return {
-    ...result,
-    marker: { ...result.marker, heads: [...result.marker.heads] },
-    peers: [],
-  }
-}
-
 function copyEvent(event: SedimentreeEvent): SedimentreeEvent {
   switch (event.type) {
     case "records":
       return { ...event, records: event.records.map(copyRecord) }
-    case "local-load-complete":
-    case "history-marker":
-      return {
-        ...event,
-        marker: { ...event.marker, heads: [...event.marker.heads] },
-      }
-    case "synchronized":
-      return { ...event, result: copySyncResult(event.result) }
     // The memory double never produces peers, remote heads or failures.
+    case "peer-states":
     case "remote-heads":
     case "failure":
       throw new Error(`Unexpected memory observation: ${event.type}`)

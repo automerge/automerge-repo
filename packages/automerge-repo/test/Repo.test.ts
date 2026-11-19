@@ -614,7 +614,6 @@ describe("backend-driven Repo", () => {
     const session = await scripted.session()
     await session.push({
       type: "local-load-complete",
-      marker: { sequence: 0, heads: [] },
       found: false,
     })
     expect(stillWaiting).not.toHaveBeenCalled()

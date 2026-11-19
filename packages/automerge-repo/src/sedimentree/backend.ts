@@ -149,23 +149,12 @@ export interface BackendIdentity {
   readonly path: readonly string[]
 }
 
-/** Heads to verify, at a process-local stream position. */
-export interface HistoryMarker {
-  readonly sequence: number
-  readonly heads: readonly CommitId[]
-}
+/** Current document-sync state of a connected peer, not ongoing equality. */
+export type PeerSyncState = "syncing" | "synced" | "unavailable" | "excluded"
 
-export interface SyncRoundResult {
-  readonly roundId: string
-  readonly marker: HistoryMarker
-  /** `failed` if any peer failed. */
-  readonly outcome: "complete" | "no-peers" | "failed"
-  readonly peers: readonly {
-    peer: BackendIdentity
-    /** `unavailable`: peer has no history for this ID. */
-    outcome: "complete" | "unavailable" | "failed"
-    error?: BackendError
-  }[]
+export interface PeerState {
+  readonly peer: BackendIdentity
+  readonly state: PeerSyncState
 }
 
 /** A session event. A backend with handle extensions unions its own
@@ -178,18 +167,26 @@ export type SedimentreeEvent =
       readonly phase: "initial" | "live"
       readonly records: RecordBatch
     }
-  /**
-   * End of the local load. If it was empty, the backend runs a sync round
-   * itself and reports it as `synchronized`.
-   */
+  /** End of the initial local load, independent of network progress. */
   | {
       readonly type: "local-load-complete"
-      readonly marker: HistoryMarker
+      /** Whether the initial load delivered any records. */
       readonly found: boolean
     }
-  | { readonly type: "history-marker"; readonly marker: HistoryMarker }
-  /** Its marker is a target: named records may arrive afterwards. */
-  | { readonly type: "synchronized"; readonly result: SyncRoundResult }
+  /** Complete replacement snapshot for this document. Report a peer as
+   * `syncing` before its first round's records arrive. Accepted records and
+   * any recovery replay precede the transition to `synced`. A synced peer
+   * may have supplied no history; later rounds need not change its status. */
+  | {
+      readonly type: "peer-states"
+      readonly sequence: number
+      readonly peers: readonly PeerState[]
+    }
+  /** Current lookup progress, independent of the initial local scan.
+   * `searching` means the backend is pursuing work that may supply history.
+   * `idle` means it has no more such work pending; accepted records from
+   * completed work precede it. The watch remains live and may search again. */
+  | { readonly type: "lookup-progress"; readonly state: "searching" | "idle" }
   | {
       readonly type: "remote-heads"
       readonly sequence: number

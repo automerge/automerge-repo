@@ -176,7 +176,11 @@ describe("authenticated network failure and lifecycle barriers", () => {
         expect(
           observed.events
             .slice(before[i])
-            .some(e => e.type === "history-marker")
+            .some(
+              e =>
+                e.type === "peer-states" &&
+                e.peers.some(peer => peer.state === "synced")
+            )
         ).toBe(true)
     }, wait)
     return { left, right, wire }
@@ -299,27 +303,29 @@ describe("authenticated network failure and lifecycle barriers", () => {
     )
   }, 20000)
 
-  it("publishes remote ingested heads to an incomplete session's live marker", async () => {
+  it("delivers accepted remote records before the synced peer snapshot", async () => {
     const a = peer(),
       b = peer()
-    const expectedHeads = [
-      recordHead(baseline[0]),
-      recordHead(records[0]),
-    ].sort()
-    const { right } = await settledConnection(a, b)
-    const before = right.events.length
     await a.backend.store(tree, records)
+    const right = await observe(b)
+    await connect(b, a)
     await vi.waitFor(() => {
-      const live = right.events.slice(before)
-      expect(live.some(e => e.type === "records")).toBe(true)
-      const markers = live.filter(e => e.type === "history-marker")
-      expect(markers.at(-1)?.marker.heads).toEqual(expectedHeads)
+      const synced = right.events.findIndex(
+        e =>
+          e.type === "peer-states" &&
+          e.peers.some(
+            p => p.peer.id === a.backend.peerId && p.state === "synced"
+          )
+      )
+      expect(synced).toBeGreaterThan(0)
+      const accepted = right.events
+        .slice(0, synced)
+        .flatMap(e => (e.type === "records" ? e.records : []))
+      expect(accepted).toEqual(expect.arrayContaining(records))
     }, wait)
   }, 20000)
 
-  // Contract: flush covers ingested writes. Native has no barrier yet; see
-  // the README's known gaps.
-  it.fails("flush drains an accepted incoming disk write", async () => {
+  it("flush drains an accepted incoming disk write", async () => {
     const a = peer(),
       b = peer()
     await settledConnection(a, b)
@@ -393,15 +399,14 @@ describe("authenticated network failure and lifecycle barriers", () => {
       wire: [wireA, wireB],
     } = await settledConnection(a, b)
     await a.backend.store(tree, records)
-    await vi.waitFor(
-      async () =>
-        expect(
-          (await b.storage.list("subduction/")).some(key =>
-            key.includes("/commits/")
-          )
-        ).toBe(true),
-      wait
-    )
+    // A baseline record already exists. Wait for delivery of this write,
+    // not merely for the tree's storage prefix to become nonempty.
+    await vi.waitFor(() => {
+      const delivered = right.events.flatMap(e =>
+        e.type === "records" ? e.records : []
+      )
+      expect(delivered).toEqual(expect.arrayContaining(records))
+    }, wait)
     await bounded(track(b.backend.deleteLocal(tree)), "delete")
     expect(right.events.at(-1)).toMatchObject({ type: "deleted" })
     expect(
@@ -413,7 +418,6 @@ describe("authenticated network failure and lifecycle barriers", () => {
     expect(wireB.disconnected).toBe(false)
   }, 20000)
 
-  // Contract: deletion orders after earlier writes, including ingested ones.
   it("deleteLocal drains an incoming write in flight", async () => {
     const a = peer(),
       b = peer()

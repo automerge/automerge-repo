@@ -6,12 +6,12 @@ import type { DocumentId, RepoId, PeerId } from "./types.js"
 import {
   checkpointForCommit,
   fragmentRequests,
+  headsOf,
   recordHead,
   type CommitId,
   type ExtensionEvent,
   type ExtensionContext,
   type FragmentRecord,
-  type HistoryMarker,
   type RecordBatch,
   type SedimentreeBackend,
   type SedimentreeEvent,
@@ -68,7 +68,13 @@ function whenIdle(run: () => void): () => void {
  * compacts at once.
  */
 export class Document {
-  #targets = new Map<"local" | "live" | "sync", HistoryMarker>()
+  /** History expected from the initial local records, until applied. */
+  #initialHeads: readonly CommitId[] = []
+  /** Pending rounds, with no peer that has completed a round yet. */
+  #waitingForPeer = false
+  #lookupIdle = false
+  /** A record with missing dependencies is still evidence of history. */
+  #receivedRecords = false
   /** Initial-cut records, applied together at local-load-complete. */
   #initial: SedimentreeRecord[] = []
   /** The session's first local-load-complete has arrived. */
@@ -152,7 +158,11 @@ export class Document {
     }
     this.#session = session
     this.#initial = []
+    this.#initialHeads = []
     this.#loaded = false
+    this.#waitingForPeer = false
+    this.#lookupIdle = false
+    this.#receivedRecords = false
     if (!this.query.pending) session.markReady()
     this.#consumer = this.#consume(session).catch(error => {
       if (this.#session !== session) return
@@ -392,6 +402,7 @@ export class Document {
         break
       }
       case "records": {
+        this.#receivedRecords ||= event.records.length > 0
         // The initial cut is applied in one load at local-load-complete.
         if (event.phase === "initial" && !this.#loaded) {
           this.#initial.push(...event.records)
@@ -410,35 +421,33 @@ export class Document {
           if (record.kind === "fragment") this.#covered(record)
         // New records may also complete a due head's pending dependencies.
         if (unknown.length) this.#schedule()
-        this.#checkTargets()
+        this.#checkReadiness()
         break
       }
-      case "local-load-complete":
+      case "local-load-complete": {
         this.#loaded = true
+        // The backend only delimits the scan. Derive its target from the
+        // records before consuming them, not from the possibly partial
+        // history the document type has managed to apply.
+        this.#initialHeads = this.query.pending ? headsOf(this.#initial) : []
         this.#applyInitial()
-        this.#marker("local", event.marker)
-        break
-      case "history-marker":
-        this.#marker("live", event.marker)
-        break
-      case "synchronized": {
-        this.#marker("sync", event.result.marker)
-        const { outcome, peers, marker } = event.result
-        // Still empty and no peer supplied it: none has it, or none could be
-        // reached. Later data can still make the document ready.
-        if (
-          this.query.pending &&
-          this.#targets.size === 0 &&
-          marker.heads.length === 0 &&
-          this.state.heads().length === 0 &&
-          (outcome === "no-peers" ||
-            (peers.length > 0 &&
-              peers.every(peer => peer.outcome !== "complete")))
-        ) {
-          this.#unavailable()
-        }
+        this.#checkReadiness()
+        this.#checkUnavailable()
         break
       }
+      case "peer-states":
+        // Each snapshot replaces the previous one. A synced peer's accepted
+        // records have already arrived; don't wait for other peers to settle.
+        this.#waitingForPeer =
+          event.peers.some(peer => peer.state === "syncing") &&
+          !event.peers.some(peer => peer.state === "synced")
+        this.#checkReadiness()
+        break
+      case "lookup-progress":
+        this.#lookupIdle = event.state === "idle"
+        if (this.#lookupIdle) this.#checkUnavailable()
+        else this.query.searching()
+        break
       case "failure":
         if (event.error.retryable)
           this.state.log.error("backend failure: %o", event.error)
@@ -498,37 +507,38 @@ export class Document {
     }
   }
 
-  #marker(source: "local" | "live" | "sync", marker: HistoryMarker): void {
-    if (!this.query.pending || marker.heads.length === 0) return
-    if (!this.#targets.has(source)) this.#targets.set(source, marker)
-    this.#checkTargets()
-  }
-
-  #checkTargets(): void {
-    if (!this.query.pending) return
+  #checkReadiness(): void {
+    if (!this.query.pending || !this.#loaded) return
     const doc = this.state.peek()
     if (doc === undefined) return
-    for (const target of this.#targets.values()) {
-      // History inclusion, not head equality. Empty targets are never
-      // evidence that a document is ready.
-      if (target.heads.length && this.docType.hasHeads(doc, target.heads)) {
-        this.#complete()
-        return
-      }
+    if (this.#initialHeads.length) {
+      if (this.docType.hasHeads(doc, this.#initialHeads)) this.#complete()
+      return
     }
+    // Without local history, wait past in-flight peer data. Local writes
+    // and unsolicited pushes can still open a document without a round.
+    // Received records with missing dependencies do not count as applied.
+    if (!this.#waitingForPeer && this.state.heads().length > 0) this.#complete()
   }
 
   #complete(): void {
-    this.#targets.clear()
+    this.#initialHeads = []
     this.query.ready()
     this.state.flushRemoteHeads()
-    // Let the backend skip history-marker work once Repo has a verified snapshot.
+    // Let the backend stop doing work that only serves a pending lookup.
     this.#session?.markReady()
   }
 
-  #unavailable(): void {
-    if (!this.query.pending) return
-    this.state.discardRemoteHeads()
-    this.query.unavailable()
+  #checkUnavailable(): void {
+    if (
+      this.query.pending &&
+      this.#loaded &&
+      this.#lookupIdle &&
+      !this.#receivedRecords &&
+      this.state.heads().length === 0
+    ) {
+      this.state.discardRemoteHeads()
+      this.query.unavailable()
+    }
   }
 }

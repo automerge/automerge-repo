@@ -64,7 +64,7 @@ describe("Automerge through the plain backend boundary", () => {
     const a = memory.open(id)
     const first = await load(a)
     expect(first.doc).toEqual(original)
-    expect(satisfiesMarker(first.doc, first.event.marker.heads)).toBe(true)
+    expect(first.event.found).toBe(true)
     await a.close()
     const b = memory.open(id)
     const second = await load(b)
@@ -85,7 +85,7 @@ describe("Automerge through the plain backend boundary", () => {
       const event = await next(iterator)
       if (event.type === "local-load-complete") {
         expect(applied).toBeGreaterThan(1)
-        expect(satisfiesMarker(doc, event.marker.heads)).toBe(true)
+        expect(event.found).toBe(true)
         expect(doc).toEqual(original)
         break
       }
@@ -101,23 +101,26 @@ describe("Automerge through the plain backend boundary", () => {
     }
   })
 
-  it("orders data before history markers", async () => {
-    const memory = backend()
+  it("applies history delivered after an empty local load", async () => {
+    const memory = backend({ batchRecords: 1 })
     const session = memory.open(id)
     const empty = await load(session)
     expect(empty.event.found).toBe(false)
-    expect(satisfiesMarker(empty.doc, empty.event.marker.heads)).toBe(false)
+    expect(A.getHeads(empty.doc)).toEqual([])
+    expect(await next(empty.iterator)).toEqual({
+      type: "lookup-progress",
+      state: "idle",
+    })
     const original = fixture()
-    await memory.store(id, extractRecords(original))
+    const records = extractRecords(original)
+    await memory.store(id, records)
     let doc = empty.doc
-    while (true) {
+    for (const _ of records) {
       const event = await next(empty.iterator)
-      if (event.type === "records") doc = applyRecords(doc, event.records)
-      if (event.type === "history-marker") {
-        expect(satisfiesMarker(doc, event.marker.heads)).toBe(true)
-        expect(doc).toEqual(original)
-        break
-      }
+      if (event.type !== "records") throw new Error("Expected live records")
+      expect(event.phase).toBe("live")
+      doc = applyRecords(doc, event.records)
     }
+    expect(doc).toEqual(original)
   })
 })

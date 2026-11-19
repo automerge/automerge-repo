@@ -10,13 +10,17 @@ import {
 } from "../src/automerge/url.js"
 import type { BinaryDocumentId, PeerId } from "../src/types.js"
 import { MemoryBackend } from "../src/sedimentree/memory/MemoryBackend.js"
-import { BackendError, commitId, headsOf } from "../src/sedimentree/index.js"
+import {
+  BackendError,
+  commitId,
+  type PeerSyncState,
+} from "../src/sedimentree/index.js"
 import {
   extractNewCommits,
   extractRecords,
 } from "../src/sedimentree/automerge/index.js"
 import {
-  noPeers,
+  lookupProgress,
   scriptedBackend,
   type ScriptedSession,
 } from "./helpers/scriptedBackend.js"
@@ -37,6 +41,15 @@ const remoteHeads = (peer: string, heads: ReturnType<typeof commitId>[]) => ({
   sequence: 1,
   remote: { kind: "test", id: peer, path: [] },
   heads,
+})
+
+const peerStates = (...entries: [string, PeerSyncState][]) => ({
+  type: "peer-states" as const,
+  sequence: 1,
+  peers: entries.map(([id, state]) => ({
+    peer: { kind: "test", id, path: [] },
+    state,
+  })),
 })
 
 describe("Repo loading", () => {
@@ -68,8 +81,7 @@ describe("Repo loading", () => {
     return { r, handle, session, scripted }
   }
 
-  /** One storage scan: each change as its own initial record, then the
-   * scan's completion with their heads. */
+  /** One storage scan: each change as its own initial record, then completion. */
   async function scan(session: ScriptedSession, changes: Uint8Array[]) {
     const records = changes.map(blob => {
       const change = A.decodeChange(blob)
@@ -89,7 +101,6 @@ describe("Repo loading", () => {
       })
     await session.push({
       type: "local-load-complete",
-      marker: { sequence: 1, heads: headsOf(records) },
       found: records.length > 0,
     })
   }
@@ -128,9 +139,13 @@ describe("Repo loading", () => {
       const second = A.change(first, doc => {
         doc.count = 2
       })
-      const { handle, session } = await lookup()
+      const { handle, session, progress } = await lookup()
       await scan(session, A.getChanges(first, second))
       expect(handle.doc()?.count).toBeUndefined()
+      // No peer supplied anything, but the initial scan did. Its record
+      // is still pending and must not be mistaken for an absent document.
+      await session.push(lookupProgress("idle"))
+      expect(progress.state().status).toBe("loading")
       await session.push({
         type: "records",
         phase: "live",
@@ -221,7 +236,6 @@ describe("Repo loading", () => {
       await session.push({
         type: "local-load-complete",
         found: true,
-        marker: { sequence: 1, heads: heads(source) },
       })
       expect(load).toHaveBeenCalledOnce()
       expect(load.mock.calls[0][1]).toEqual({ allowMissingChanges: true })
@@ -230,27 +244,6 @@ describe("Repo loading", () => {
       expect(changed).toHaveBeenCalledOnce()
       expect(progress.state().status).toBe("ready")
       expect(session.markReady).toHaveBeenCalledOnce()
-    })
-
-    it("does not trust an initial cut that misses its marker", async () => {
-      const first = A.from({ count: 1 })
-      const second = A.change(A.clone(first), doc => {
-        doc.count = 2
-      })
-      const { handle, session, progress } = await lookup()
-      await session.push({
-        type: "records",
-        phase: "initial",
-        sequence: 1,
-        records: extractRecords(first),
-      })
-      await session.push({
-        type: "local-load-complete",
-        found: true,
-        marker: { sequence: 1, heads: heads(second) },
-      })
-      expect(handle.doc()).toEqual({ count: 1 })
-      expect(progress.state().status).toBe("loading")
     })
 
     it("delivers initial change patches to root and scoped listeners", async () => {
@@ -329,11 +322,18 @@ describe("Repo loading", () => {
   })
 
   describe("readiness", () => {
+    it("does not report unavailability before local loading completes", async () => {
+      const { session, progress } = await lookup()
+      await session.push(lookupProgress("idle"))
+      expect(progress.state().status).toBe("loading")
+      await scan(session, [])
+      expect(progress.state().status).toBe("unavailable")
+    })
+
     it("leaves synchronization after an empty local load to the backend", async () => {
       const { session, progress } = await lookup()
       await session.push({
         type: "local-load-complete",
-        marker: { sequence: 0, heads: [] },
         found: false,
       })
       expect(progress.state().status).toBe("loading")
@@ -347,7 +347,6 @@ describe("Repo loading", () => {
       await empty.session.push({
         type: "local-load-complete",
         found: false,
-        marker: { sequence: 0, heads: [] },
       })
       expect(empty.session.markReady).not.toHaveBeenCalled()
       await empty.session.push({
@@ -356,56 +355,125 @@ describe("Repo loading", () => {
         sequence: 1,
         records: extractRecords(remote),
       })
-      await empty.session.push({
-        type: "history-marker",
-        marker: { sequence: 1, heads: heads(remote) },
-      })
       expect(empty.progress.state().status).toBe("ready")
       expect(empty.session.markReady).toHaveBeenCalledOnce()
     })
 
-    it("gates a nonempty prefix on a complete history marker", async () => {
-      let remote = A.from({ count: 1 })
-      const first = extractRecords(remote)
-      remote = A.change(remote, d => {
-        d.count = 2
+    it("waits for the synced snapshot after a peer's records, not for every peer", async () => {
+      const { session, handle, progress } = await lookup()
+      const first = A.from({ count: 1 })
+      const second = A.change(A.clone(first), doc => {
+        doc.count = 2
       })
+      await scan(session, [])
+      await session.push(
+        peerStates(["sending", "syncing"], ["slow", "syncing"])
+      )
+      await session.push({
+        type: "records",
+        phase: "live",
+        sequence: 1,
+        records: extractRecords(first),
+      })
+      expect(handle.doc()).toEqual({ count: 1 })
+      expect(progress.state().status).toBe("loading")
+      await session.push({
+        type: "records",
+        phase: "live",
+        sequence: 2,
+        records: extractNewCommits(first, second),
+      })
+      expect(progress.state().status).toBe("loading")
+      await session.push(peerStates(["sending", "synced"], ["slow", "syncing"]))
+      expect(progress.state().status).toBe("ready")
+      expect(handle.doc()).toEqual({ count: 2 })
+    })
+
+    it("does not treat a synced peer or a received but unapplied record as readiness", async () => {
+      const { session, handle, progress } = await lookup()
+      const parent = A.from({ count: 1 })
+      const child = A.change(A.clone(parent), doc => {
+        doc.count = 2
+      })
+      await scan(session, [])
+      await session.push(peerStates(["peer", "syncing"]))
+      await session.push({
+        type: "records",
+        phase: "live",
+        sequence: 1,
+        records: extractNewCommits(parent, child),
+      })
+      await session.push(peerStates(["peer", "synced"]))
+      await session.push(lookupProgress("idle"))
+      expect(handle.heads()).toEqual([])
+      expect(progress.state().status).toBe("loading")
+      await session.push({
+        type: "records",
+        phase: "live",
+        sequence: 2,
+        records: extractRecords(parent),
+      })
+      expect(progress.state().status).toBe("ready")
+      expect(handle.doc()).toEqual({ count: 2 })
+    })
+
+    it("does not retain a pending peer after a replacement snapshot removes it", async () => {
       const { session, progress } = await lookup()
-      await session.push({
-        type: "records",
-        records: first,
-        phase: "initial",
-        sequence: 1,
-      })
-      expect(progress.state().status).toBe("loading")
-      await session.push({
-        type: "local-load-complete",
-        found: true,
-        marker: { sequence: 1, heads: heads(remote) },
-      })
+      await scan(session, [])
+      await session.push(peerStates(["gone", "syncing"]))
+      await session.push(peerStates())
       expect(progress.state().status).toBe("loading")
       await session.push({
         type: "records",
-        records: extractRecords(remote),
-        phase: "initial",
+        phase: "live",
         sequence: 1,
+        records: extractRecords(A.from({ count: 1 })),
       })
       expect(progress.state().status).toBe("ready")
     })
 
-    it("settles an empty local cut with no peers, without permanently failing", async () => {
+    it("derives readiness from all the scanned history, not just the prefix it can apply", async () => {
+      const { handle, session, progress } = await lookup()
+      const first = A.from({ count: 1 })
+      const second = A.change(A.clone(first), doc => {
+        doc.count = 2
+      })
+      const third = A.change(A.clone(second), doc => {
+        doc.count = 3
+      })
+      // Both A and C were delivered locally, but C needs B. The backend
+      // supplies no head target; Repo must derive it from those records.
+      await scan(session, [
+        ...A.getAllChanges(first),
+        ...A.getChanges(second, third),
+      ])
+      expect(handle.doc()).toEqual({ count: 1 })
+      expect(progress.state().status).toBe("loading")
+      await session.push({
+        type: "records",
+        records: extractNewCommits(first, second),
+        phase: "live",
+        sequence: 2,
+      })
+      expect(progress.state().status).toBe("ready")
+      expect(handle.doc()).toEqual({ count: 3 })
+    })
+
+    it("reports idle empty lookups as unavailable and can search again", async () => {
       const { session, progress, r, id } = await lookup()
       const unavailable = vi.fn()
       r.on("unavailable-document", unavailable)
       await session.push({
         type: "local-load-complete",
         found: false,
-        marker: { sequence: 0, heads: [] },
       })
-      await session.push({ type: "synchronized", result: noPeers() })
+      await session.push(lookupProgress("idle"))
       expect(progress.state().status).toBe("unavailable")
       expect(unavailable).toHaveBeenCalledExactlyOnceWith({ documentId: id })
       await expect(r.find(id)).rejects.toThrow("unavailable")
+      await session.push(lookupProgress("searching"))
+      expect(progress.state().status).toBe("loading")
+      const finding = r.find<Doc>(id)
       const remote = A.from({ count: 3 })
       await session.push({
         type: "records",
@@ -413,27 +481,21 @@ describe("Repo loading", () => {
         phase: "live",
         sequence: 1,
       })
-      await session.push({
-        type: "history-marker",
-        marker: { sequence: 1, heads: heads(remote) },
-      })
       expect(progress.state().status).toBe("ready")
-      expect((await r.find<Doc>(id)).doc()).toEqual({ count: 3 })
+      expect((await finding).doc()).toEqual({ count: 3 })
     })
 
-    it("does not interpret failed synchronization as absence", async () => {
+    it("does not infer an empty lookup from peer statuses", async () => {
       const { session, progress } = await lookup()
       await session.push({
         type: "local-load-complete",
         found: false,
-        marker: { sequence: 0, heads: [] },
       })
-      await session.push({
-        type: "synchronized",
-        result: { ...noPeers(), roundId: "1", outcome: "failed" },
-      })
+      await session.push(lookupProgress("searching"))
+      await session.push(peerStates(["failed", "unavailable"]))
+      await session.push(peerStates())
       expect(progress.state().status).toBe("loading")
-      await session.push({ type: "synchronized", result: noPeers() })
+      await session.push(lookupProgress("idle"))
       expect(progress.state().status).toBe("unavailable")
     })
 
@@ -464,21 +526,11 @@ describe("Repo loading", () => {
 
     it("fails partial loading on a nonretryable failure", async () => {
       const { r, id, session, progress } = await lookup()
-      const prefix = A.from({ count: 1 })
-      const complete = A.change(A.clone(prefix), doc => {
+      const local = A.from({ count: 1 })
+      const incomplete = A.change(A.clone(local), doc => {
         doc.count = 2
       })
-      await session.push({
-        type: "records",
-        records: extractRecords(prefix),
-        sequence: 0,
-        phase: "initial",
-      })
-      await session.push({
-        type: "local-load-complete",
-        found: true,
-        marker: { sequence: 0, heads: heads(complete) },
-      })
+      await scan(session, A.getChanges(local, incomplete))
       expect(progress.state().status).toBe("loading")
       const waiting = r.find(id)
       const failed = expect(waiting).rejects.toThrow("read interrupted")
@@ -614,7 +666,6 @@ describe("Repo loading", () => {
       await session.push({
         type: "local-load-complete",
         found: true,
-        marker: { sequence: 1, heads: heads(remote) },
       })
       expect(handle.doc()?.count).toBe(2000)
       const loaded = handle.fullDoc()
@@ -756,10 +807,9 @@ describe("Repo loading", () => {
       await session.push(remoteHeads("peer", [commitId("01".repeat(32))]))
       await session.push({
         type: "local-load-complete",
-        marker: { sequence: 0, heads: [] },
         found: false,
       })
-      await session.push({ type: "synchronized", result: noPeers() })
+      await session.push(lookupProgress("idle"))
       expect(progress.state().status).toBe("unavailable")
       const remote = A.from({ count: 3 })
       await session.push({
@@ -767,10 +817,6 @@ describe("Repo loading", () => {
         records: extractRecords(remote),
         phase: "live",
         sequence: 1,
-      })
-      await session.push({
-        type: "history-marker",
-        marker: { sequence: 1, heads: heads(remote) },
       })
       expect(progress.state().status).toBe("ready")
       await new Promise(resolve => setTimeout(resolve, 10))

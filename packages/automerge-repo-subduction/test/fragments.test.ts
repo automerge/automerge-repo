@@ -33,7 +33,7 @@ import {
 import { TestStore, deferred } from "./storage.js"
 import { corruptFrame } from "./frame.js"
 import type { TestSigner } from "./transport.js"
-import { nodeOf } from "./native.js"
+import { nodeOf, waitForIdle } from "./native.js"
 import { repoFragmentFixture } from "./repoFixture.js"
 
 const tree = sedimentreeId("ab".repeat(16) + "00".repeat(16))
@@ -85,9 +85,15 @@ function sameHeadVariants() {
   return { variants, docs }
 }
 async function next(iterator: AsyncIterator<SubductionEvent>) {
-  const result = await iterator.next()
-  if (result.done) throw new Error("Unexpected end")
-  return result.value
+  for (;;) {
+    const result = await iterator.next()
+    if (result.done) throw new Error("Unexpected end")
+    if (
+      result.value.type !== "peer-states" &&
+      result.value.type !== "lookup-progress"
+    )
+      return result.value
+  }
 }
 async function initial(backend: SubductionBackend) {
   const iterator = backend.open(tree).events[Symbol.asyncIterator]()
@@ -100,17 +106,7 @@ async function initial(backend: SubductionBackend) {
       records.push(...event.records)
     }
     if (event.type === "local-load-complete") {
-      // An empty first load is settled by one confirmation round; peer
-      // notifications may arrive first, nothing else should.
-      if (!event.found) {
-        let confirmed = await next(iterator)
-        while (
-          confirmed.type === "remote-heads" ||
-          confirmed.type === "extension"
-        )
-          confirmed = await next(iterator)
-        expect(confirmed).toMatchObject({ type: "synchronized" })
-      }
+      if (!event.found) await waitForIdle(iterator)
       return { records, event, iterator }
     }
   }
@@ -196,7 +192,7 @@ describe("local Subduction fragments", () => {
     const reloaded = create()
     const loaded = await initial(reloaded)
     expect(loaded.records).toEqual(records)
-    expect(loaded.event.marker).toMatchObject({ heads: [cid(4)] })
+    expect(loaded.event.found).toBe(true)
     // Native hydrates on demand (not at open) and reads the stored fragment.
     const engine = nodeOf(reloaded)
     const fragments = (await engine.getFragments(tree)) ?? []
@@ -373,7 +369,7 @@ describe("local Subduction fragments", () => {
   })
 
   it.each(["commits", "fragments"])(
-    "a persisted %s blob corrupted on disk is rejected by native hydration",
+    "rejects corrupted %s blobs on full watch loads, not metadata-only writes",
     async kind => {
       await create().store(tree, [loose(1), fragment(4)])
       const key = (await storage.list("subduction/")).find(k =>
@@ -382,15 +378,17 @@ describe("local Subduction fragments", () => {
       // Same size, different digest: only the blob content check can catch it.
       await storage.save(key, corruptFrame((await storage.load(key))!, "blob"))
       const reopened = create()
-      const session = reopened.open(tree)
-      const iterator = session.events[Symbol.asyncIterator]()
+      // Cold writes hydrate signed metadata without loading old blobs.
+      await expect(
+        reopened.store(tree, [loose(5, [4])])
+      ).resolves.toBeUndefined()
+      // A full watch still verifies the blobs even with metadata resident.
+      const iterator = reopened.open(tree).events[Symbol.asyncIterator]()
       expect(await next(iterator)).toMatchObject({
         type: "failure",
         error: { operation: "open" },
       })
       expect((await iterator.next()).done).toBe(true)
-      // The first local write hydrates native, which verifies every blob.
-      await expect(reopened.store(tree, [loose(5, [4])])).rejects.toThrow()
     }
   )
 
