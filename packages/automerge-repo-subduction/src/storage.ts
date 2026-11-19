@@ -85,6 +85,13 @@ export class StorageBridge implements N.SedimentreeStorage {
     })
   }
 
+  async #loadAllMetas(tree: string, kind: Kind): Promise<Uint8Array[]> {
+    const entries = await this.storage.loadPrefix(
+      partPrefix(tree, kind, "signed")
+    )
+    return entries.map(([, signed]) => signed)
+  }
+
   #removeRecord(tree: string, kind: Kind, head: string) {
     return this.storage.removeBatch(recordKeys(tree, kind, head))
   }
@@ -122,6 +129,9 @@ export class StorageBridge implements N.SedimentreeStorage {
   loadAllCommits(tree: N.SedimentreeId) {
     return this.#loadAll(tree, "commits")
   }
+  loadAllCommitMetas(tree: N.SedimentreeId) {
+    return this.#loadAllMetas(tree, "commits")
+  }
   deleteCommit(tree: N.SedimentreeId, head: N.CommitId) {
     return this.#removeRecord(tree, "commits", head)
   }
@@ -147,6 +157,9 @@ export class StorageBridge implements N.SedimentreeStorage {
   }
   loadAllFragments(tree: N.SedimentreeId) {
     return this.#loadAll(tree, "fragments")
+  }
+  loadAllFragmentMetas(tree: N.SedimentreeId) {
+    return this.#loadAllMetas(tree, "fragments")
   }
   deleteFragment(tree: N.SedimentreeId, head: N.CommitId) {
     return this.#removeRecord(tree, "fragments", head)
