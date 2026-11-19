@@ -22,18 +22,15 @@ import {
   type SyncRuleSignal,
   type SubductionExtensions,
 } from "../src/index.js"
-import { SyncRules } from "../src/sync-policy.js"
 import { DummySubductionStorageAdapter } from "../src/helpers/DummySubductionStorageAdapter.js"
 import { RepoTransport } from "./repoTransport.js"
 import { connectBackends, type TestSigner } from "./transport.js"
 import { nodeOf } from "./native.js"
+import { deferred } from "./storage.js"
 
 type State = { count: number }
 const wait = { timeout: 8000, interval: 20 }
-const tree = sedimentreeId("a1".repeat(32))
-const other = sedimentreeId("a2".repeat(32))
 const deny: SyncRule = { access: false, announce: false }
-const open = () => true
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /** Fixed actor and time keep hashes stable and clear of boundaries ("00…"). */
@@ -79,167 +76,6 @@ describe("syncRule", () => {
   })
 })
 
-describe("SyncRules", () => {
-  it("allows everything without a policy", () => {
-    expect(new SyncRules(undefined, open, () => {}).rule(tree, "peer")).toEqual(
-      syncAll
-    )
-  })
-
-  it("asks once per pair", () => {
-    const policy = vi.fn((_doc: SedimentreeId, _peer: string) => syncRule(deny))
-    const rules = new SyncRules(policy, open, () => {})
-    expect(rules.rule(tree, "peer")).toEqual(deny)
-    expect(rules.rule(tree, "peer")).toEqual(deny)
-    rules.rule(tree, "other")
-    expect(policy.mock.calls).toEqual([
-      [tree, "peer"],
-      [tree, "other"],
-    ])
-  })
-
-  it("answers synchronously once an async policy has resolved", async () => {
-    const rules = new SyncRules(
-      async () => syncRule(deny),
-      open,
-      () => {}
-    )
-    const first = rules.rule(tree, "peer")
-    expect(first).toBeInstanceOf(Promise)
-    expect(await first).toEqual(deny)
-    expect(rules.rule(tree, "peer")).toEqual(deny)
-  })
-
-  it("asks again after a failed policy call", async () => {
-    let calls = 0
-    const rules = new SyncRules(
-      async () => {
-        if (++calls === 1) throw new Error("lookup failed")
-        return syncRule(syncAll)
-      },
-      open,
-      () => {}
-    )
-    await expect(rules.rule(tree, "peer")).rejects.toThrow("lookup failed")
-    expect(await rules.rule(tree, "peer")).toEqual(syncAll)
-    expect(calls).toBe(2)
-  })
-
-  it("reports each pair whose signal becomes announceable", () => {
-    const shared = syncRule(deny)
-    const announced = vi.fn()
-    const rules = new SyncRules(() => shared, open, announced)
-    rules.rule(tree, "peer")
-    rules.rule(other, "peer")
-    shared.set({ access: true, announce: false })
-    expect(announced).not.toHaveBeenCalled()
-    shared.set(syncAll)
-    expect(announced.mock.calls).toEqual([
-      [tree, "peer"],
-      [other, "peer"],
-    ])
-  })
-
-  it("ignores a callback made during subscribe", () => {
-    const announced = vi.fn()
-    const eager: SyncRuleSignal = {
-      value: syncAll,
-      subscribe(callback) {
-        callback(syncAll)
-        return () => {}
-      },
-    }
-    new SyncRules(() => eager, open, announced).rule(tree, "peer")
-    expect(announced).not.toHaveBeenCalled()
-  })
-
-  it("keeps nothing for documents that are not open", () => {
-    const subscribe = vi.fn(() => () => {})
-    const policy = vi.fn(() => ({ value: deny, subscribe }))
-    const rules = new SyncRules(
-      policy,
-      () => false,
-      () => {}
-    )
-    expect(rules.rule(tree, "peer")).toEqual(deny)
-    expect(rules.rule(tree, "peer")).toEqual(deny)
-    expect(policy).toHaveBeenCalledTimes(2)
-    expect(subscribe).not.toHaveBeenCalled()
-  })
-
-  it("forgets a document's pairs and asks again", () => {
-    const unsubscribed = vi.fn()
-    const policy = vi.fn(() => ({
-      value: syncAll,
-      subscribe: () => unsubscribed,
-    }))
-    const rules = new SyncRules(policy, open, () => {})
-    rules.rule(tree, "peer")
-    rules.rule(other, "peer")
-    rules.forgetTree(tree)
-    expect(unsubscribed).toHaveBeenCalledOnce()
-    rules.rule(tree, "peer")
-    rules.rule(other, "peer")
-    expect(policy).toHaveBeenCalledTimes(3)
-  })
-
-  it("ignores an answer that arrives after the document closed and reopened", async () => {
-    const answers: {
-      resolve: (signal: SyncRuleSignal) => void
-      reject: (cause: unknown) => void
-    }[] = []
-    const policy = vi.fn(
-      () =>
-        new Promise<SyncRuleSignal>((resolve, reject) =>
-          answers.push({ resolve, reject })
-        )
-    )
-    const rules = new SyncRules(policy, open, () => {})
-    const watched = (subscribe = vi.fn(() => () => {})) => ({
-      value: syncAll,
-      subscribe,
-    })
-    const stale = rules.rule(tree, "peer")
-    rules.forgetTree(tree)
-    const current = rules.rule(tree, "peer")
-    const late = watched()
-    answers[0].resolve(late)
-    await stale
-    const fresh = watched()
-    answers[1].resolve(fresh)
-    await current
-    expect(late.subscribe).not.toHaveBeenCalled()
-    expect(fresh.subscribe).toHaveBeenCalledOnce()
-
-    const rejected = rules.rule(other, "peer")
-    rules.forgetTree(other)
-    const kept = rules.rule(other, "peer")
-    answers[3].resolve(watched())
-    await kept
-    answers[2].reject(new Error("late failure"))
-    await expect(rejected).rejects.toThrow("late failure")
-    expect(rules.rule(other, "peer")).toEqual(syncAll)
-    expect(policy).toHaveBeenCalledTimes(4)
-  })
-
-  it("unsubscribes on close", () => {
-    const unsubscribed = vi.fn()
-    const signal: SyncRuleSignal = {
-      value: syncAll,
-      subscribe: () => unsubscribed,
-    }
-    const rules = new SyncRules(
-      () => signal,
-      open,
-      () => {}
-    )
-    rules.rule(tree, "peer")
-    rules.rule(other, "peer")
-    rules.close()
-    expect(unsubscribed).toHaveBeenCalledTimes(2)
-  })
-})
-
 type Peer = {
   repo: Repo<SubductionExtensions>
   backend: SubductionBackend
@@ -271,6 +107,7 @@ describe("SubductionBackend sync policy", () => {
     const pair = RepoTransport.pair()
     wires.push(...pair)
     await connectBackends(a, b, pair)
+    return pair
   }
 
   async function ready<T>(handle: DocHandle<T>, state: T) {
@@ -340,6 +177,79 @@ describe("SubductionBackend sync policy", () => {
     await ready(receiver, merged)
   }, 20000)
 
+  it("lets native keep a single signal listener until the last session closes", async () => {
+    const stop = vi.fn()
+    const subscribe = vi.fn(() => stop)
+    const signal: SyncRuleSignal = { value: deny, subscribe }
+    const a = peer(() => signal),
+      b = peer()
+    await connect(a, b)
+    const id = sedimentreeId("a1".repeat(32))
+    const first = a.backend.open(id),
+      second = a.backend.open(id)
+    await vi.waitFor(() => expect(subscribe).toHaveBeenCalledOnce(), wait)
+    await first.close()
+    expect(stop).not.toHaveBeenCalled()
+    await second.close()
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
+  it("reads the current rule after installing the listener", async () => {
+    let rule = deny
+    const stop = vi.fn()
+    const signal: SyncRuleSignal = {
+      get value() {
+        return rule
+      },
+      subscribe(listener) {
+        rule = syncAll
+        listener(rule)
+        return stop
+      },
+    }
+    const a = peer(() => signal),
+      b = peer()
+    const doc = await b.repo.create<State>({ count: 1 })
+    await b.repo.flush()
+    await connect(a, b)
+    await expect(a.repo.find<State>(doc.url)).resolves.toBeDefined()
+    await a.backend.close()
+    expect(stop).toHaveBeenCalledOnce()
+  }, 20000)
+
+  it("does not hold a durable write or flush behind a pending policy", async () => {
+    const release = deferred()
+    const requested = vi.fn()
+    const a = peer(async () => {
+        requested()
+        await release.promise
+        return syncRule(deny)
+      }),
+      b = peer()
+    await connect(a, b)
+    const id = sedimentreeId("a2".repeat(32))
+    const local = a.backend.store(id, extractRecords(fixture("4a4a4a", 2)))
+    let durable = false
+    const persisted = local
+      .then(() => a.backend.flush([id]))
+      .then(() => {
+        durable = true
+      })
+    void persisted.catch(() => {})
+    try {
+      await vi.waitFor(
+        () => {
+          expect(requested).toHaveBeenCalled()
+          expect(durable).toBe(true)
+        },
+        { timeout: 800, interval: 20 }
+      )
+    } finally {
+      release.resolve()
+    }
+    await persisted
+  })
+
   it("applies an asynchronous policy, and catches up when its signal changes", async () => {
     const signals = new Map<string, ReturnType<typeof syncRule>>()
     const a = peer(async (doc, peerId) => {
@@ -365,6 +275,27 @@ describe("SubductionBackend sync policy", () => {
       wait
     )
     await watching.close()
+  }, 20000)
+
+  it("catches up a granted subscriber even when it is not upstream", async () => {
+    const a = peer(),
+      b = peer()
+    const local = await a.repo.create<State>({ count: 0 })
+    const id = treeOf(local.url)
+    a.rules.set(id, b.backend.peerId, { announce: false })
+    // B dials A and establishes its subscription by looking up the document.
+    await connect(b, a)
+    const remote = await b.repo.find<State>(local.url)
+    await ready(remote, { count: 0 })
+    a.rules.set(id, b.backend.peerId, { access: false })
+    await local.change(d => {
+      d.count = 1
+    })
+    await a.repo.flush()
+    await pause(100)
+    expect(remote.doc()).toEqual({ count: 0 })
+    a.rules.set(id, b.backend.peerId, { access: true })
+    await ready(remote, { count: 1 })
   }, 20000)
 
   it("exchanges no ephemeral messages with a peer denied access", async () => {
@@ -398,13 +329,24 @@ describe("SubductionBackend sync policy", () => {
   it("does not start rounds with a peer it does not announce to", async () => {
     const a = peer(),
       b = peer()
-    await connect(a, b)
-    const engine = nodeOf(a.backend)
-    const all = vi.spyOn(engine, "syncWithAllPeers")
-    const one = vi.spyOn(engine, "syncWithPeer")
+    const [outgoing] = await connect(a, b)
+    const send = vi.spyOn(outgoing, "sendBytes")
+    // SUM framing: 4-byte schema, 4-byte length, then the request tag.
+    const requests = () =>
+      send.mock.calls.filter(
+        ([frame]) =>
+          frame[0] === 0x53 &&
+          frame[1] === 0x55 &&
+          frame[2] === 0x4d &&
+          frame[8] === 0x04
+      )
     const first = fixture("6a6a6a", 5)
     const second = A.change(
-      A.change(A.clone(first), { time: 0 }, d => void d.count++),
+      A.change(
+        A.clone(first, { actor: "6b6b6b" }),
+        { time: 0 },
+        d => void d.count++
+      ),
       { time: 0 },
       d => void d.count++
     )
@@ -413,12 +355,21 @@ describe("SubductionBackend sync policy", () => {
     await a.backend.create(extractRecords(first), { documentId: id })
     await a.backend.flush()
     await pause(100)
-    expect(all).not.toHaveBeenCalled()
-    expect(one).not.toHaveBeenCalled()
+    expect(requests()).toHaveLength(0)
+    expect(await nodeOf(b.backend).getHeads(id)).toBeFalsy()
     a.rules.set(id, b.backend.peerId, { announce: true })
-    // A batch with no open session reaches peers only through our round.
+    // No watch means the policy change alone does not wake publication.
+    expect(requests()).toHaveLength(0)
+    expect(await nodeOf(b.backend).getHeads(id)).toBeFalsy()
     await a.backend.store(id, extractRecords(second))
-    await vi.waitFor(() => expect(all).toHaveBeenCalledOnce(), wait)
+    await vi.waitFor(
+      async () =>
+        expect(await nodeOf(b.backend).getHeads(id)).toEqual(
+          A.getHeads(second)
+        ),
+      wait
+    )
+    expect(requests()).toHaveLength(1)
   }, 20000)
 
   it("still announces to other peers when the policy fails for one", async () => {

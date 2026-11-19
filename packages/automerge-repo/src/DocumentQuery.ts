@@ -13,8 +13,8 @@ const log = makeLogger("automerge-repo:query")
  *
  * - `loading`: the Repo is still trying to obtain a usable snapshot.
  * - `ready`: a verified snapshot is available through `handle`.
- * - `unavailable`: the backend has verified that it currently has no history
- *   for this document. A later peer or store can still make it `ready`.
+ * - `unavailable`: no history has arrived and the backend isn't currently
+ *   pursuing more. The lookup can resume, or a later record can make it `ready`.
  * - `deleted`: the document was deleted locally. Terminal.
  * - `failed`: observation stopped with an error. Terminal.
  */
@@ -90,6 +90,11 @@ export class RootQuery<T> implements DocumentQuery<T> {
 
   unavailable(): void {
     if (this.pending) this.#transition({ status: "unavailable" })
+  }
+
+  searching(): void {
+    if (this.#state.status === "unavailable")
+      this.#transition({ status: "loading" })
   }
 
   deleted(): void {

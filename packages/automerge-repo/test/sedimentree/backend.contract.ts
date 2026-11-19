@@ -79,23 +79,25 @@ export function backendContract(
       const iterator = session.events[Symbol.asyncIterator]()
       const loaded = await initial(iterator)
       expect(loaded.records.map(recordHead)).toEqual([cid(1)])
-      expect(loaded.complete).toMatchObject({
+      expect(loaded.complete).toEqual({
+        type: "local-load-complete",
         found: true,
-        marker: { heads: [cid(1)] },
       })
       const live = await event(iterator, "records")
       expect(live.phase).toBe("live")
       expect(live.records.map(recordHead)).toEqual([cid(2)])
-      expect(live.sequence).toBeGreaterThan(loaded.complete.marker.sequence)
     })
 
-    it("reports an empty initial marker, then the backend's own round", async () => {
+    it("reports an idle lookup after the empty local load", async () => {
       const session = backend.open(treeId())
       const iterator = session.events[Symbol.asyncIterator]()
-      const loaded = await initial(iterator)
-      expect(loaded.complete).toMatchObject({
+      expect(await event(iterator, "local-load-complete")).toEqual({
+        type: "local-load-complete",
         found: false,
-        marker: { heads: [] },
+      })
+      expect(await event(iterator, "lookup-progress")).toEqual({
+        type: "lookup-progress",
+        state: "idle",
       })
       await session.close()
     })

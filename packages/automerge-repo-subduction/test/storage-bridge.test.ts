@@ -67,6 +67,21 @@ describe("StorageBridge", () => {
       expect(await bridge[`load${singular}`](tree, head(2))).toBeNull()
     })
 
+    it("loads signed metadata without reading blobs or other trees", async () => {
+      const store = new CountingStore()
+      const bridge = new StorageBridge(store)
+      await save(bridge, head(1), bytes(1), bytes(11))
+      await save(bridge, head(2), bytes(2), bytes(12))
+      await bridge[`save${singular}`](other, head(3), bytes(3), bytes(13))
+      store.calls.length = 0
+
+      expect(await bridge[`loadAll${singular}Metas`](tree)).toEqual([
+        bytes(1),
+        bytes(2),
+      ])
+      expect(store.calls).toEqual([`loadPrefix:${root}/${kind}/signed/`])
+    })
+
     it("overwrites a record saved under the same head", async () => {
       const bridge = new StorageBridge(new DummySubductionStorageAdapter())
       await save(bridge, head(1), bytes(1), bytes(1))
@@ -143,7 +158,7 @@ describe("StorageBridge", () => {
     ]
     const writer = new N.Subduction({ signer, storage })
     try {
-      await writer.storeBatch(tree, { commits })
+      await writer.add(tree, { commits })
     } finally {
       await writer.close()
       writer.free()

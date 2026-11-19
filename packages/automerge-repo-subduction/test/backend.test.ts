@@ -2,12 +2,9 @@
 import * as N from "@automerge/subduction"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  BackendError,
   commitId,
-  recordHead,
   sedimentreeId,
   type LooseCommitRecord,
-  type SedimentreeSession,
 } from "@automerge/automerge-repo/sedimentree"
 import {
   SubductionBackend,
@@ -23,7 +20,7 @@ import {
   connectBackends,
   type TestSigner,
 } from "./transport.js"
-import { nodeOf } from "./native.js"
+import { nodeOf, waitForIdle } from "./native.js"
 
 const tree = sedimentreeId("ab".repeat(16) + "00".repeat(16))
 const somePeer = "cd".repeat(32)
@@ -48,31 +45,25 @@ async function initial(session: SubductionSession) {
     }
     if (result.value.type === "local-load-complete") {
       const complete = result.value
-      const confirmed = complete.found
-        ? undefined
-        : await confirmation(iterator)
-      return { records, complete, confirmed, iterator }
+      const progress = complete.found ? undefined : await waitForIdle(iterator)
+      return { records, complete, progress, iterator }
     }
   }
-}
-/** An empty first load is settled by one confirmation round. */
-async function confirmation(iterator: AsyncIterator<SubductionEvent>) {
-  let event = await next(iterator)
-  // Peer notifications may arrive first; nothing else should.
-  while (event.type === "remote-heads" || event.type === "extension")
-    event = await next(iterator)
-  if (event.type !== "synchronized")
-    throw new Error(`Expected a confirmation round, got ${event.type}`)
-  return event.result
 }
 /** Loose commits native holds for `tree`, hydrating on demand. */
 async function nativeCommits(backend: SubductionBackend): Promise<number> {
   return ((await nodeOf(backend).getCommits(tree)) ?? []).length
 }
 async function next(iterator: AsyncIterator<SubductionEvent>) {
-  const value = await iterator.next()
-  if (value.done) throw new Error("Unexpected end")
-  return value.value
+  for (;;) {
+    const value = await iterator.next()
+    if (value.done) throw new Error("Unexpected end")
+    if (
+      value.value.type !== "peer-states" &&
+      value.value.type !== "lookup-progress"
+    )
+      return value.value
+  }
 }
 async function until<K extends SubductionEvent["type"]>(
   iterator: AsyncIterator<SubductionEvent>,
@@ -110,11 +101,6 @@ describe("real local Subduction", () => {
     vi.restoreAllMocks()
   })
 
-  it("exposes the Subduction instance it built", () => {
-    const backend = create()
-    expect(backend.subduction).toBe(nodeOf(backend))
-  })
-
   it("returns its signer for any document, also once closed", async () => {
     const backend = create()
     const id = await backend.create([record(1)])
@@ -123,6 +109,11 @@ describe("real local Subduction", () => {
     expect(backend.signer(tree)).toBe(signer)
     await backend.close()
     expect(backend.signer()).toBe(signer)
+  })
+
+  it("exposes the Subduction instance it built", () => {
+    const backend = create()
+    expect(backend.subduction).toBe(nodeOf(backend))
   })
 
   it("mints distinct IDs and stores initial history before returning", async () => {
@@ -159,11 +150,11 @@ describe("real local Subduction", () => {
   it("checks for an existing document only when the ID could collide", async () => {
     const backend = create()
     const engine = nodeOf(backend)
-    const reads = vi.spyOn(engine, "getHeads")
+    const add = vi.spyOn(engine, "add")
     await backend.create([record(1)])
-    expect(reads).not.toHaveBeenCalled()
+    expect(add.mock.calls[0][2]).toEqual({ sync: "forward" })
     await backend.create([record(1)], { documentId: tree })
-    expect(reads).toHaveBeenCalledOnce()
+    expect(add.mock.calls[1][2]).toEqual({ sync: "forward", ifAbsent: true })
   })
 
   it("rejects a custom-minted ID that already holds records", async () => {
@@ -232,15 +223,35 @@ describe("real local Subduction", () => {
     expect(() => create({ syncTimeoutMilliseconds: -1 })).toThrow(TypeError)
     expect(() => create({ syncTimeoutMilliseconds: 1.5 })).toThrow(TypeError)
     const backend = create({ syncTimeoutMilliseconds: 1234 })
-    const engine = nodeOf(backend)
-    const rounds = vi.spyOn(engine, "syncWithAllPeers")
-    await initial(backend.open(tree))
-    // Rounds skip native without a connected peer.
-    vi.spyOn(engine, "getConnectedPeerIds").mockResolvedValue([somePeer])
-    await backend.store(tree, [record(1)])
-    await vi.waitFor(() => expect(rounds).toHaveBeenCalled())
-    // Rounds rely on the node's default deadline.
-    expect(rounds.mock.calls[0][1]).toEqual({ subscribe: true })
+    const store = vi.spyOn(nodeOf(backend), "add")
+    await backend.store(tree, [record(1), record(2, [1])])
+    expect(store.mock.calls[0][2]).toEqual({ sync: "forward" })
+  })
+
+  it("stores a single commit as one forwarding batch", async () => {
+    const backend = create()
+    const store = vi.spyOn(nodeOf(backend), "add")
+    const save = vi.spyOn(storage, "saveBatch")
+    const commit = record(1)
+    await backend.store(tree, [commit])
+    expect(store).toHaveBeenCalledExactlyOnceWith(
+      tree,
+      {
+        commits: [
+          { head: commit.id, parents: commit.parents, blob: commit.blob },
+        ],
+        fragments: [],
+      },
+      { sync: "forward" }
+    )
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save.mock.calls[0][0].map(([key]) => key)).toEqual([
+      expect.stringContaining("/commits/signed/"),
+      expect.stringContaining("/commits/blob/"),
+    ])
+    expect(save.mock.calls[1][0]).toEqual([
+      [`subduction/ids/${tree}`, new Uint8Array()],
+    ])
   })
 
   it("opens via a native stored stream", async () => {
@@ -250,13 +261,13 @@ describe("real local Subduction", () => {
     const loaded = await initial(backend.open(tree))
     expect(native).toHaveBeenCalledOnce()
     expect(loaded.records).toEqual([record(1)])
-    expect(loaded.complete).toMatchObject({
+    expect(loaded.complete).toEqual({
+      type: "local-load-complete",
       found: true,
-      marker: { heads: [cid(1)] },
     })
   })
 
-  it("passes each scanned item on as its own initial record, then the scanned heads", async () => {
+  it("passes each scanned item on as its own initial record, then local completion", async () => {
     const backend = create()
     const records = [record(1), record(2, [1]), record(3, [2])]
     await backend.store(tree, records)
@@ -281,7 +292,7 @@ describe("real local Subduction", () => {
     expect(
       events.flatMap(event => (event.type === "records" ? event.records : []))
     ).toEqual(expect.arrayContaining(records))
-    expect(events.at(-1)).toMatchObject({ marker: { heads: [cid(3)] } })
+    expect(events.at(-1)).toEqual({ type: "local-load-complete", found: true })
   })
 
   it("delivers record bytes isolated between sessions", async () => {
@@ -412,15 +423,20 @@ describe("real local Subduction", () => {
       const empty = backend.open(id)
       await initial(empty)
       await empty.close()
-      // Concurrent creates are not fenced; only an already-stored ID conflicts.
-      await expect(
-        backend.create([record(1)], { documentId: id })
-      ).resolves.toBe(id)
-      const second = backend.create([record(2)], { documentId: id })
-      await expect(second).rejects.toMatchObject({
-        operation: "create",
-        code: "conflict",
-      })
+      const outcomes = await Promise.allSettled([
+        backend.create([record(1)], { documentId: id }),
+        backend.create([record(2)], { documentId: id }),
+      ])
+      expect(outcomes).toEqual([
+        { status: "fulfilled", value: id },
+        {
+          status: "rejected",
+          reason: expect.objectContaining({
+            operation: "create",
+            code: "conflict",
+          }),
+        },
+      ])
       expect((await initial(backend.open(id))).records).toEqual([record(1)])
       await backend.flush()
       await backend.deleteLocal(id)
@@ -460,7 +476,7 @@ describe("real local Subduction", () => {
     expect(hydration).not.toHaveBeenCalled()
     expect(loadPrefix).toHaveBeenCalledTimes(2)
     expect(loaded.records).toEqual([record(1), record(2, [1])])
-    expect(loaded.complete.marker).toMatchObject({ heads: [cid(2)] })
+    expect(loaded.complete.found).toBe(true)
     // Native hydrates on demand from storage and finds both commits.
     await expect(nativeCommits(reload)).resolves.toBe(2)
   })
@@ -531,72 +547,181 @@ describe("real local Subduction", () => {
     ])
   })
 
-  it("reports a local propagation failure as retryable", async () => {
-    const backend = create()
-    await backend.store(tree, [record(1)])
-    const { iterator } = await initial(backend.open(tree))
-    const engine = nodeOf(backend)
-    // Rounds skip native without a connected peer.
-    vi.spyOn(engine, "getConnectedPeerIds").mockResolvedValue([somePeer])
-    vi.spyOn(engine, "syncWithAllPeers").mockRejectedValueOnce(
-      new Error("ingest storage failed")
-    )
-    // A batch propagates by a round; single records are pushed natively.
-    await backend.store(tree, [record(2, [1]), record(3, [2])])
-    expect(await until(iterator, "failure")).toMatchObject({
-      error: { operation: "synchronize", code: "io", retryable: true },
-    })
-    // The session keeps working after the failed round.
-    await backend.store(tree, [record(4, [3])])
-    // Records from the failed round's batch may still precede it.
-    let live = await until(iterator, "records")
-    while (recordHead(live.records[0]) !== cid(4))
-      live = await until(iterator, "records")
-    expect(live.records).toEqual([record(4, [3])])
-  })
-
-  it("ends the watch after a nonretryable round failure, superseding queued events", async () => {
+  it("keeps local records independent of explicit synchronization", async () => {
     const backend = create()
     const { iterator } = await initial(backend.open(tree))
     const engine = nodeOf(backend)
-    vi.spyOn(engine, "getConnectedPeerIds").mockResolvedValue([somePeer])
-    // The live record on an empty-loaded session starts a confirmation round;
-    // a single record is pushed natively, not propagated.
-    vi.spyOn(engine, "syncWithAllPeers").mockRejectedValue(
-      new BackendError("synchronize", "unsupported", "fatal", false)
-    )
-    const finish = vi.spyOn(Watch.prototype, "finish")
-    await backend.store(tree, [record(1)])
-    // Pull only once the failure has ended the watch: the record queued
-    // before it is superseded.
-    await vi.waitFor(() =>
-      expect(finish).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "failure" })
+    const rounds = vi
+      .spyOn(engine, "syncWithAllPeers")
+      .mockRejectedValue(
+        new Error("explicit sync must not be called by the adapter")
       )
-    )
-    expect(await next(iterator)).toMatchObject({
-      type: "failure",
-      error: { code: "unsupported", retryable: false },
-    })
-    expect((await iterator.next()).done).toBe(true)
+    await backend.store(tree, [record(1), record(2, [1])])
+    await backend.flush()
+    expect(await until(iterator, "records")).toMatchObject({ phase: "live" })
+    expect(rounds).not.toHaveBeenCalled()
   })
 
-  it("settles an empty load without peers through a confirmation result, without a native round", async () => {
+  it("reports an idle empty lookup without starting an extra round", async () => {
     const backend = create()
     const engine = nodeOf(backend)
     const rounds = vi.spyOn(engine, "syncWithAllPeers")
-    const { complete, confirmed } = await initial(backend.open(tree))
+    const { complete, progress } = await initial(backend.open(tree))
     expect(complete).toEqual({
       type: "local-load-complete",
-      marker: { sequence: expect.any(Number), heads: [] },
       found: false,
     })
-    expect(confirmed).toMatchObject({
-      outcome: "no-peers",
-      peers: [],
-      marker: { heads: [] },
-    })
+    expect(progress).toEqual({ type: "lookup-progress", state: "idle" })
     expect(rounds).not.toHaveBeenCalled()
+  })
+
+  /** Control snapshots independently of timing in the native transport. */
+  async function scriptedSnapshots() {
+    const backend = create()
+    const engine = nodeOf(backend)
+    const updates = new Watch<N.WatchEvent>(() => {})
+    updates.initialize([])
+    const pull = vi.fn(() => updates.next())
+    const stopLookup = vi.fn()
+    vi.spyOn(engine, "loadAndWatch").mockReturnValue({
+      stopLookup,
+      next: pull,
+      [Symbol.asyncIterator]() {
+        return this
+      },
+      close() {
+        updates.finish()
+      },
+    })
+    const rounds = vi.spyOn(engine, "syncWithAllPeers")
+    const heads = vi.spyOn(engine, "getHeads").mockResolvedValue([])
+    const session = backend.open(tree)
+    const events: SubductionEvent[] = []
+    const consuming = (async () => {
+      for await (const event of session.events) events.push(event)
+    })()
+    async function emit(update: N.WatchEvent) {
+      const before = pull.mock.calls.length
+      updates.push(update)
+      // The observer requests the next item after handling this one.
+      await vi.waitFor(() =>
+        expect(pull.mock.calls.length).toBeGreaterThan(before)
+      )
+    }
+    await emit({ type: "storageChecked" })
+    return {
+      events,
+      stopLookup,
+      heads,
+      rounds,
+      session,
+      emit,
+      snapshot: (peers: N.PeerState[]) => emit({ type: "peerStates", peers }),
+      async close() {
+        await session.close()
+        await consuming
+      },
+    }
+  }
+
+  it("does not repeat local completion after a recovery scan", async () => {
+    const script = await scriptedSnapshots()
+    try {
+      await script.emit({ type: "rescanRequired" })
+      await script.emit({ type: "storageChecked" })
+      expect(script.events).toEqual([
+        { type: "local-load-complete", found: false },
+      ])
+    } finally {
+      await script.close()
+    }
+  })
+
+  it("translates native lookup progress independently of peer states", async () => {
+    const script = await scriptedSnapshots()
+    try {
+      await script.emit({ type: "lookupSearching" })
+      expect(script.events.at(-1)).toEqual({
+        type: "lookup-progress",
+        state: "searching",
+      })
+      await script.snapshot([
+        { peerId: somePeer, status: { state: "unavailable" } },
+      ])
+      expect(script.events.at(-1)).toMatchObject({ type: "peer-states" })
+      await script.emit({
+        type: "lookupSettled",
+        heads: [],
+        peers: [{ peerId: somePeer, outcome: "unavailable" }],
+      })
+      expect(script.events.at(-1)).toEqual({
+        type: "lookup-progress",
+        state: "idle",
+      })
+      await script.emit({ type: "lookupSearching" })
+      expect(script.events.at(-1)).toEqual({
+        type: "lookup-progress",
+        state: "searching",
+      })
+      expect(script.heads).not.toHaveBeenCalled()
+      expect(script.rounds).not.toHaveBeenCalled()
+    } finally {
+      await script.close()
+    }
+  })
+
+  it("delivers replacement peer snapshots in stream order without reading heads", async () => {
+    const script = await scriptedSnapshots()
+    try {
+      const other = "ef".repeat(32)
+      await script.snapshot([
+        { peerId: somePeer, status: { state: "syncing" } },
+        { peerId: other, status: { state: "syncing" } },
+      ])
+      const syncing = script.events.at(-1)
+      expect(syncing).toMatchObject({
+        type: "peer-states",
+        peers: [
+          {
+            peer: { kind: "subduction", id: somePeer, path: [] },
+            state: "syncing",
+          },
+          { peer: { id: other }, state: "syncing" },
+        ],
+      })
+      await script.emit({
+        type: "commit",
+        metadata: {
+          sedimentreeId: tree,
+          head: cid(1),
+          parents: [],
+          blobMeta: { digest: "00".repeat(32), sizeBytes: 2n },
+        },
+        blob: new Uint8Array([1, 42]),
+      })
+      await script.snapshot([{ peerId: somePeer, status: { state: "synced" } }])
+      expect(script.events.slice(-2)).toMatchObject([
+        { type: "records", records: [record(1)] },
+        {
+          type: "peer-states",
+          peers: [{ peer: { id: somePeer }, state: "synced" }],
+        },
+      ])
+      script.session.markReady()
+      expect(script.stopLookup).toHaveBeenCalled()
+      await script.snapshot([])
+      expect(script.events.at(-1)).toMatchObject({
+        type: "peer-states",
+        peers: [],
+      })
+      expect(syncing).toMatchObject({
+        peers: [{ state: "syncing" }, { state: "syncing" }],
+      })
+      expect(script.heads).not.toHaveBeenCalled()
+      expect(script.rounds).not.toHaveBeenCalled()
+    } finally {
+      await script.close()
+    }
   })
 
   it("stores none of a batch after a mid-batch failure; a full retry completes it", async () => {
@@ -613,11 +738,14 @@ describe("real local Subduction", () => {
     }
     const engine = nodeOf(backend)
     // With a peer reported connected, a scheduled round would reach native.
-    vi.spyOn(engine, "getConnectedPeerIds").mockResolvedValue([somePeer])
+    const connected = vi
+      .spyOn(engine, "getConnectedPeerIds")
+      .mockResolvedValue([somePeer])
     const rounds = vi.spyOn(engine, "syncWithAllPeers")
     await expect(backend.store(tree, records)).rejects.toThrow()
     // A failed batch stored nothing, so no round propagates it.
     expect(rounds).not.toHaveBeenCalled()
+    connected.mockRestore()
     // Native recovers by rescanning: nothing of the failed batch surfaces.
     expect((await initial(backend.open(tree))).records).toEqual([])
     storage.beforeSave = undefined
@@ -634,10 +762,10 @@ describe("real local Subduction", () => {
     ).toHaveLength(20)
     const reloaded = await initial(backend.open(tree))
     expect(reloaded.records).toEqual(records)
-    expect(reloaded.complete.marker).toMatchObject({ heads: [cid(10)] })
+    expect(reloaded.complete.found).toBe(true)
   })
 
-  it("stores with constant storage work and no live marker rescans once ready", async () => {
+  it("stores with constant storage work and no history rereads once ready", async () => {
     const backend = create()
     const engine = nodeOf(backend)
     const getHeads = vi.spyOn(engine, "getHeads")
@@ -663,7 +791,7 @@ describe("real local Subduction", () => {
     ])
   })
 
-  it("emits storage markers only to sessions not yet ready", async () => {
+  it("delivers live records to both ready and pending sessions", async () => {
     const backend = create()
     await backend.store(tree, [record(1)])
     const done = backend.open(tree)
@@ -674,10 +802,6 @@ describe("real local Subduction", () => {
     await backend.store(tree, [record(2, [1])])
     expect(await next(a.iterator)).toMatchObject({ type: "records" })
     expect(await next(b.iterator)).toMatchObject({ type: "records" })
-    expect(await next(b.iterator)).toMatchObject({
-      type: "history-marker",
-      marker: { heads: [cid(2)] },
-    })
     await backend.store(tree, [record(3, [2])])
     expect(await next(a.iterator)).toMatchObject({
       type: "records",
@@ -685,7 +809,7 @@ describe("real local Subduction", () => {
     })
   })
 
-  it("waits past a delayed save before publishing native heads to a session not yet ready", async () => {
+  it("waits for persistence before publishing a live record", async () => {
     const backend = create()
     await backend.store(tree, [record(1)])
     const { iterator } = await initial(backend.open(tree))
@@ -710,34 +834,25 @@ describe("real local Subduction", () => {
         type: "records",
         records: [record(2, [1])],
       })
-      expect(await next(iterator)).toMatchObject({
-        type: "history-marker",
-        marker: { heads: [cid(2)] },
-      })
     } finally {
       release.resolve()
       storage.afterSave = undefined
     }
   })
 
-  it("publishes both branches from a batch as live heads", async () => {
+  it("delivers both branches of a live batch without a history reread", async () => {
     const backend = create()
     await backend.store(tree, [record(1)])
     const { iterator } = await initial(backend.open(tree))
+    const heads = vi.spyOn(nodeOf(backend), "getHeads")
     await backend.store(tree, [record(2, [1]), record(3, [1])])
-    const live = [await next(iterator), await next(iterator)]
-    expect(live).toEqual([
-      expect.objectContaining({ type: "records", records: [record(2, [1])] }),
-      // Native publishes the batch after updating its heads.
-      expect.objectContaining({
-        type: "history-marker",
-        marker: expect.objectContaining({ heads: [cid(2), cid(3)] }),
-      }),
-    ])
-    expect(await next(iterator)).toMatchObject({
-      type: "records",
-      records: [record(3, [1])],
-    })
+    for (const n of [2, 3]) {
+      expect(await next(iterator)).toMatchObject({
+        type: "records",
+        records: [record(n, [1])],
+      })
+    }
+    expect(heads).not.toHaveBeenCalled()
   })
 
   it("reopening after a session closes reloads records and keeps observing", async () => {
@@ -749,7 +864,7 @@ describe("real local Subduction", () => {
     await first.close()
     const second = backend.open(tree)
     const { iterator, complete } = await initial(second)
-    expect(complete.marker).toMatchObject({ heads: [cid(2)] })
+    expect(complete.found).toBe(true)
     second.markReady()
     await backend.store(tree, [record(3, [2])])
     expect(await next(iterator)).toMatchObject({
@@ -946,12 +1061,22 @@ describe("real local Subduction", () => {
     const backend = create()
     await backend.store(tree, [record(1)])
     const { iterator } = await initial(backend.open(tree))
-    const deleting = backend.deleteLocal(tree)
-    expect(await next(iterator)).toMatchObject({ type: "deleted" })
-    expect((await iterator.next()).done).toBe(true)
-    await expect(backend.store(tree, [record(2)])).rejects.toMatchObject({
-      code: "deleted",
+    const gate = deferred()
+    const remove = storage.removeBatch.bind(storage)
+    vi.spyOn(storage, "removeBatch").mockImplementationOnce(async keys => {
+      await gate.promise
+      return remove(keys)
     })
+    const deleting = backend.deleteLocal(tree)
+    try {
+      expect(await next(iterator)).toMatchObject({ type: "deleted" })
+      expect((await iterator.next()).done).toBe(true)
+      await expect(backend.store(tree, [record(2)])).rejects.toMatchObject({
+        code: "deleted",
+      })
+    } finally {
+      gate.resolve()
+    }
     await deleting
     expect(await storage.list("subduction/")).toEqual([])
     expect((await initial(backend.open(tree))).complete.found).toBe(false)
@@ -983,11 +1108,10 @@ describe("real local Subduction", () => {
     const otherTree = sedimentreeId("cd".repeat(16) + "00".repeat(16))
     await backend.store(tree, [record(1)])
     const gate = deferred()
-    const engine = nodeOf(backend)
-    const remove = engine.removeSedimentree.bind(engine)
-    vi.spyOn(engine, "removeSedimentree").mockImplementationOnce(async id => {
+    const remove = storage.removeBatch.bind(storage)
+    vi.spyOn(storage, "removeBatch").mockImplementationOnce(async keys => {
       await gate.promise
-      return remove(id)
+      return remove(keys)
     })
     const deleting = backend.deleteLocal(tree)
     await backend.flush([otherTree])
@@ -1006,14 +1130,14 @@ describe("real local Subduction", () => {
   it("flush reports a failed deletion once; later stores start fresh", async () => {
     const backend = create()
     await backend.store(tree, [record(1)])
-    vi.spyOn(nodeOf(backend), "removeSedimentree").mockRejectedValueOnce(
+    vi.spyOn(storage, "removeBatch").mockRejectedValueOnce(
       new Error("removal failed")
     )
     const deleting = backend.deleteLocal(tree)
     const flushing = backend.flush([tree])
     await expect(deleting).rejects.toMatchObject({ operation: "delete" })
     await expect(flushing).rejects.toMatchObject({
-      errors: [expect.objectContaining({ operation: "delete" })],
+      errors: [expect.objectContaining({ operation: "flush" })],
     })
     await backend.flush([tree])
     await expect(backend.store(tree, [record(2)])).resolves.toBeUndefined()
@@ -1077,9 +1201,6 @@ describe("real local Subduction", () => {
   })
 })
 
-// Native registers a peer as subscriber only when its round response arrives,
-// after the round's snapshot: a single store while that round is in flight is
-// neither in it nor pushed. Expected to fail until Subduction subscribes first.
 describe("connected peers", () => {
   const twoPeers = () =>
     [1, 2].map(n => {
@@ -1090,7 +1211,7 @@ describe("connected peers", () => {
       }
     })
 
-  it.fails("a store accepted right after create reaches a connected peer", async () => {
+  it("a store accepted right after create reaches a connected peer", async () => {
     const peers = twoPeers()
     const [a, b] = peers
     const pair = PairedTransport.pair()
@@ -1110,7 +1231,7 @@ describe("connected peers", () => {
     }
   })
 
-  it.fails("a store accepted as a peer connects reaches that peer", async () => {
+  it("a store accepted as a peer connects reaches that peer", async () => {
     const peers = twoPeers()
     const [a, b] = peers
     const pair = PairedTransport.pair()

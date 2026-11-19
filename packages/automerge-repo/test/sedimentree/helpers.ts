@@ -74,8 +74,10 @@ export async function initial(iterator: Events) {
   for (let i = 0; i < 100; i++) {
     const value = await next(iterator)
     if (value.type === "local-load-complete") {
-      // An empty cut is settled by the backend's own round.
-      if (!value.found) await event(iterator, "synchronized")
+      if (!value.found)
+        expect(await event(iterator, "lookup-progress")).toMatchObject({
+          state: "idle",
+        })
       return { records, complete: value }
     }
     expect(value.type).toBe("records")

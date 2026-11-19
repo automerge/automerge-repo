@@ -112,11 +112,6 @@ export class KeyhiveSession implements SubductionSession {
    */
   readonly #blobs = new Map<ContentRef, Uint8Array>()
   /**
-   * Predecessors of every record emitted to the consumer or written by it,
-   * by head.
-   */
-  readonly #visible = new Map<CommitId, readonly CommitId[]>()
-  /**
    * Fragments the consumer can already read. A record at a commit one of
    * them is known to contain is not kept pending. Those commits are in the
    * document's `refs.fragments`.
@@ -129,8 +124,11 @@ export class KeyhiveSession implements SubductionSession {
    */
   readonly #handled = new Set<ContentRef>()
   #loaded = false
+  #foundInitial = false
+  #innerLookup?: "searching" | "idle"
+  #reportedLookup?: "searching" | "idle"
   #atMostRelay: boolean | undefined
-  /** Repo has a readable snapshot and no longer uses markers. */
+  /** Repo has a readable snapshot and no longer needs lookup progress. */
   #ready = false
   #sequence = 0
 
@@ -190,9 +188,10 @@ export class KeyhiveSession implements SubductionSession {
       return (await this.#isAtMostRelay()) ? [] : this.#newestFirst()
     })
     for (let i = 0; i < refs.length; i += RETRY_BATCH) {
-      await this.#serial.run(() =>
-        this.#release(refs.slice(i, i + RETRY_BATCH))
-      )
+      await this.#serial.run(async () => {
+        await this.#release(refs.slice(i, i + RETRY_BATCH))
+        this.#reportLookupProgress()
+      })
     }
   }
 
@@ -245,20 +244,28 @@ export class KeyhiveSession implements SubductionSession {
       case "local-load-complete":
         await this.#releaseOrKeep(this.#newestFirst())
         this.#loaded = true
-        this.#events.push({ ...event, marker: this.#marker() })
-        break
-      case "history-marker":
-        this.#events.push({ ...event, marker: this.#marker() })
-        break
-      case "synchronized":
         this.#events.push({
-          ...event,
-          result: { ...event.result, marker: this.#marker() },
+          type: "local-load-complete",
+          found: this.#foundInitial,
         })
+        break
+      case "lookup-progress":
+        this.#innerLookup = event.state
         break
       default:
         this.#events.push(event)
     }
+    this.#reportLookupProgress()
+  }
+
+  #reportLookupProgress(): void {
+    if (this.#ready) return
+    // The inner lookup is for ciphertext. A settled inner lookup can still
+    // be waiting for Keyhive state that will make the pending records readable.
+    const state = this.#pending.size > 0 ? "searching" : this.#innerLookup
+    if (state === undefined || state === this.#reportedLookup) return
+    this.#reportedLookup = state
+    this.#events.push({ type: "lookup-progress", state })
   }
 
   /**
@@ -289,7 +296,6 @@ export class KeyhiveSession implements SubductionSession {
       this.context.refs.forgetOwnWrite(ref)
       this.#handled.add(ref)
       if (record.kind === "fragment") this.#released.add(ref)
-      this.#see(record)
       return []
     }
     if (this.#pending.has(ref)) return []
@@ -341,22 +347,19 @@ export class KeyhiveSession implements SubductionSession {
           this.context.refs.fragments.add(block.ref, opened)
           this.#released.add(block.ref)
         }
-        this.#see(opened)
         released.push(plaintext)
       }
     }
     for (const ref of refs) this.#blobs.delete(ref)
     if (released.some(r => r.kind === "fragment")) this.#dropCovered()
     if (released.length === 0) return
+    if (!this.#loaded) this.#foundInitial = true
     this.#events.push({
       type: "records",
       sequence: ++this.#sequence,
       phase: this.#loaded ? "live" : "initial",
       records: released,
     })
-    if (this.#loaded && !this.#ready) {
-      this.#events.push({ type: "history-marker", marker: this.#marker() })
-    }
   }
 
   /**
@@ -419,26 +422,12 @@ export class KeyhiveSession implements SubductionSession {
     return stored && storedRef(stored) === ref ? stored : undefined
   }
 
-  /**
-   * Record `record` as visible, unless it is a commit that a released
-   * fragment contains. That would replace the fragment's entry, whose
-   * predecessors are the fragment's boundary.
-   */
-  #see(record: PendingRecord): void {
-    const head = pendingHead(record)
-    if (record.kind === "commit" && this.#covered(head)) return
-    this.#visible.set(head, predecessors(record))
-  }
-
   /** Whether a released fragment is known to contain `commit`. */
   #covered(commit: CommitId): boolean {
-    return this.#releasedContaining(commit) !== undefined
-  }
-
-  /** The deepest released fragment known to contain `commit`. */
-  #releasedContaining(commit: CommitId): ContentRef | undefined {
-    return this.context.refs.fragments.deepestContaining(commit, ref =>
-      this.#released.has(ref)
+    return (
+      this.context.refs.fragments.deepestContaining(commit, ref =>
+        this.#released.has(ref)
+      ) !== undefined
     )
   }
 
@@ -455,42 +444,5 @@ export class KeyhiveSession implements SubductionSession {
       ...pending.filter(([, r]) => !ancestors.has(pendingHead(r))),
       ...pending.filter(([, r]) => ancestors.has(pendingHead(r))),
     ].map(([ref]) => ref)
-  }
-
-  /**
-   * The heads of the visible records that Repo can apply with all of their
-   * history. A record cannot be applied if some ancestor is neither visible
-   * nor in a released fragment, such as one still pending, one inside a
-   * fragment still pending, or one dropped because its content did not match
-   * its metadata. A marker containing such a record would never be satisfied.
-   */
-  #marker(): { sequence: number; heads: CommitId[] } {
-    const children = new Map<CommitId, CommitId[]>()
-    const unreadable: CommitId[] = []
-    for (const [commit, predecessors] of this.#visible) {
-      for (const predecessor of predecessors) {
-        let known: CommitId | undefined = predecessor
-        if (!this.#visible.has(predecessor)) {
-          const fragment = this.#releasedContaining(predecessor)
-          known = fragment && this.context.refs.fragments.head(fragment)
-        }
-        if (known === undefined) unreadable.push(commit)
-        else {
-          const siblings = children.get(known)
-          if (siblings) siblings.push(commit)
-          else children.set(known, [commit])
-        }
-      }
-    }
-    const blocked = new Set<CommitId>()
-    for (let next = unreadable.pop(); next; next = unreadable.pop()) {
-      if (blocked.has(next)) continue
-      blocked.add(next)
-      unreadable.push(...(children.get(next) ?? []))
-    }
-    const readable = [...this.#visible.keys()].filter(c => !blocked.has(c))
-    const parents = new Set(readable.flatMap(c => this.#visible.get(c)!))
-    const heads = readable.filter(c => !parents.has(c))
-    return { sequence: ++this.#sequence, heads }
   }
 }
