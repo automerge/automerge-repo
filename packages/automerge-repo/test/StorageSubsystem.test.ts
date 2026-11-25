@@ -573,20 +573,16 @@ class GatedStorageAdapter extends DummyStorageAdapter {
     return super.save(key, data)
   }
 
-  /** Hold only the removeRange() of this chunk type, if set. */
-  removeRangeType?: string
-
   /** Resolves when a held removeRange() starts. */
   removeRangeHeld = Promise.withResolvers<void>()
 
+  /** Thrown by removeRange() once its gate opens, if set. */
+  removeRangeError?: Error
+
   async removeRange(keyPrefix: string[]): Promise<void> {
-    if (
-      this.removeRangeType === undefined ||
-      keyPrefix[1] === this.removeRangeType
-    ) {
-      this.removeRangeHeld.resolve()
-      await this.gates.removeRange
-    }
+    this.removeRangeHeld.resolve()
+    await this.gates.removeRange
+    if (this.removeRangeError) throw this.removeRangeError
     return super.removeRange(keyPrefix)
   }
 
@@ -618,16 +614,61 @@ describe("StorageSubsystem removal in flight", () => {
     const gate = Promise.withResolvers<void>()
     adapter.gates.removeRange = gate.promise
     const removal = storage.removeDoc(documentId)
-    await storage.saveDoc(documentId, doc) // re-import, flushed mid-removal
+    const reimport = storage.saveDoc(documentId, doc) // flushed mid-removal
     gate.resolve()
-    await removal
+    await Promise.all([removal, reimport])
 
-    await storage.saveDoc(documentId, doc)
     const reloaded = await new StorageSubsystem(adapter).loadDoc(documentId)
     assert.deepStrictEqual(reloaded, doc)
   })
 
-  it("persists a re-import saved after the removal deleted the snapshots", async () => {
+  it("finds nothing for a load issued while the removal is pending", async () => {
+    const adapter = new GatedStorageAdapter()
+    const storage = new StorageSubsystem(adapter)
+    const documentId = parseAutomergeUrl(generateAutomergeUrl()).documentId
+    await storage.saveDoc(documentId, A.from({ foo: "bar" }))
+
+    const gate = Promise.withResolvers<void>()
+    adapter.gates.removeRange = gate.promise
+    const removal = storage.removeDoc(documentId)
+    await adapter.removeRangeHeld.promise
+    const load = storage.loadDoc(documentId)
+    gate.resolve()
+    await removal
+
+    assert.equal(await load, null)
+  })
+
+  it("removes a document whose save listener removes it", async () => {
+    const adapter = new GatedStorageAdapter()
+    const storage = new StorageSubsystem(adapter)
+    const documentId = parseAutomergeUrl(generateAutomergeUrl()).documentId
+    const d1 = A.from({ foo: "bar" })
+    await storage.saveDoc(documentId, d1)
+
+    const gate = Promise.withResolvers<void>()
+    adapter.gates.save = gate.promise
+    let removal: Promise<void> | undefined
+    // Both events are emitted before the write starts.
+    const remove = () => (removal ??= storage.removeDoc(documentId))
+    storage.once("doc-saved", remove)
+    storage.once("doc-compacted", remove)
+    const saving = storage.saveDoc(
+      documentId,
+      A.change(d1, d => (d.foo = "baz"))
+    )
+    assert(removal, "the listener ran")
+    // Storage here settles in microtasks, so one macrotask is enough for a
+    // removal that doesn't wait for the save to finish first.
+    await pause()
+    gate.resolve()
+    await Promise.all([saving, removal])
+
+    adapter.gates.save = undefined
+    assert.equal(await new StorageSubsystem(adapter).loadDoc(documentId), null)
+  })
+
+  it("removes a save issued before a second removal", async () => {
     const adapter = new GatedStorageAdapter()
     const storage = new StorageSubsystem(adapter)
     const documentId = parseAutomergeUrl(generateAutomergeUrl()).documentId
@@ -636,15 +677,119 @@ describe("StorageSubsystem removal in flight", () => {
 
     const gate = Promise.withResolvers<void>()
     adapter.gates.removeRange = gate.promise
-    adapter.removeRangeType = "incremental"
-    const removal = storage.removeDoc(documentId)
-    await adapter.removeRangeHeld.promise // the snapshots are gone
-    await storage.saveDoc(documentId, doc) // re-import
+    const first = storage.removeDoc(documentId)
+    const reimport = storage.saveDoc(documentId, doc)
+    const second = storage.removeDoc(documentId)
     gate.resolve()
-    await removal
+    await Promise.all([first, reimport, second])
+
+    assert.equal(await new StorageSubsystem(adapter).loadDoc(documentId), null)
+  })
+
+  it("persists a save issued while a second removal is running", async () => {
+    const adapter = new GatedStorageAdapter()
+    const storage = new StorageSubsystem(adapter)
+    const documentId = parseAutomergeUrl(generateAutomergeUrl()).documentId
+    const doc = A.from({ foo: "bar" })
+    await storage.saveDoc(documentId, doc)
+
+    // Hold each removal's first removeRange(): calls 0 and 3.
+    const holds = new Map([
+      [0, Promise.withResolvers<void>()],
+      [3, Promise.withResolvers<void>()],
+    ])
+    const secondHeld = Promise.withResolvers<void>()
+    let calls = 0
+    adapter.removeRange = async keyPrefix => {
+      const call = calls++
+      if (call === 3) secondHeld.resolve()
+      await holds.get(call)?.promise
+      return DummyStorageAdapter.prototype.removeRange.call(adapter, keyPrefix)
+    }
+    const first = storage.removeDoc(documentId)
+    const second = storage.removeDoc(documentId)
+    holds.get(0)!.resolve()
+    await first
+    await secondHeld.promise
+    const reimport = storage.saveDoc(documentId, doc)
+    holds.get(3)!.resolve()
+    await Promise.all([second, reimport])
 
     const reloaded = await new StorageSubsystem(adapter).loadDoc(documentId)
     assert.deepStrictEqual(reloaded, doc)
+  })
+
+  it("runs a second removal after the first", async () => {
+    const adapter = new GatedStorageAdapter()
+    const storage = new StorageSubsystem(adapter)
+    const documentId = parseAutomergeUrl(generateAutomergeUrl()).documentId
+    const doc = A.from({ foo: "bar" })
+    await storage.saveDoc(documentId, doc)
+
+    // Hold only the first removal's first removeRange().
+    const gate = Promise.withResolvers<void>()
+    let held = false
+    adapter.removeRange = async keyPrefix => {
+      if (!held) {
+        held = true
+        await gate.promise
+      }
+      return DummyStorageAdapter.prototype.removeRange.call(adapter, keyPrefix)
+    }
+    const first = storage.removeDoc(documentId)
+    const second = storage.removeDoc(documentId)
+    // Storage here settles in microtasks, so one macrotask is enough for a
+    // second removal that doesn't wait for the first to finish.
+    await pause()
+    const reimport = storage.saveDoc(documentId, doc)
+    gate.resolve()
+    await Promise.all([first, second, reimport])
+
+    const reloaded = await new StorageSubsystem(adapter).loadDoc(documentId)
+    assert.deepStrictEqual(reloaded, doc)
+  })
+
+  it("lets a save proceed after a removal that failed", async () => {
+    const adapter = new GatedStorageAdapter()
+    const storage = new StorageSubsystem(adapter)
+    const documentId = parseAutomergeUrl(generateAutomergeUrl()).documentId
+    const doc = A.from({ foo: "bar" })
+
+    const gate = Promise.withResolvers<void>()
+    adapter.gates.removeRange = gate.promise
+    adapter.removeRangeError = new Error("removeRange failed")
+    const removal = storage.removeDoc(documentId)
+    const saving = storage.saveDoc(documentId, doc)
+    gate.resolve()
+    await assert.rejects(removal, /removeRange failed/)
+    await saving
+
+    const reloaded = await new StorageSubsystem(adapter).loadDoc(documentId)
+    assert.deepStrictEqual(reloaded, doc)
+  })
+
+  it("persists sync state saved while the removal is pending", async () => {
+    const adapter = new GatedStorageAdapter()
+    const storage = new StorageSubsystem(adapter)
+    const documentId = parseAutomergeUrl(generateAutomergeUrl()).documentId
+    const storageId = Uuid.v4() as StorageId
+    await storage.saveSyncState(documentId, storageId, A.initSyncState())
+
+    const gate = Promise.withResolvers<void>()
+    adapter.gates.removeRange = gate.promise
+    const removal = storage.removeDoc(documentId)
+    const saving = storage.saveSyncState(
+      documentId,
+      storageId,
+      A.initSyncState()
+    )
+    gate.resolve()
+    await Promise.all([removal, saving])
+
+    assert.notEqual(
+      await storage.loadSyncState(documentId, storageId),
+      undefined
+    )
   })
 
   it("ignores a load that resolves after the document was removed", async () => {
@@ -745,40 +890,6 @@ describe("StorageSubsystem removal in flight", () => {
     await storage.saveDoc(documentId, doc) // re-import
     const reloaded = await new StorageSubsystem(adapter).loadDoc(documentId)
     assert.deepStrictEqual(reloaded, doc)
-  })
-
-  // forget() from the registry can drop removeDoc's heads floor while a
-  // compaction begun during the removal is still running.
-  it("records no heads from a compaction that the removal overtook", async () => {
-    const adapter = new GatedStorageAdapter()
-    const storage = new StorageSubsystem(adapter)
-    const documentId = parseAutomergeUrl(generateAutomergeUrl()).documentId
-    const d1 = A.from({ foo: "bar" })
-    await storage.saveDoc(documentId, d1)
-
-    const rangeGate = Promise.withResolvers<void>()
-    adapter.gates.removeRange = rangeGate.promise
-    const removal = storage.removeDoc(documentId)
-
-    const d2 = A.change(d1, d => (d.foo = "baz"))
-    await storage.saveDoc(documentId, d2)
-    const removeGate = Promise.withResolvers<void>()
-    adapter.gates.remove = removeGate.promise
-    const d3 = A.change(d2, d => (d.foo = "qux"))
-    const compaction = storage.saveDoc(documentId, d3)
-    await adapter.removeStarted.promise
-
-    rangeGate.resolve()
-    await removal
-    storage.forget(documentId) // as the registry would
-    removeGate.resolve()
-    await compaction
-
-    adapter.gates.remove = undefined
-    adapter.gates.removeRange = undefined
-    await storage.saveDoc(documentId, d3) // re-import
-    const reloaded = await new StorageSubsystem(adapter).loadDoc(documentId)
-    assert.deepStrictEqual(reloaded, d3)
   })
 })
 

@@ -57,10 +57,18 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
   #lastChunkGeneration = 0
 
   /**
-   * Saves still writing, per document, so a removal can wait for them. The
-   * entry goes once the document's last save settles.
+   * Saves not yet settled, per document, including ones still waiting for an
+   * earlier removal, so a removal can wait for them. The entry goes once the
+   * document's last save settles.
    */
   #savesInFlight: Map<DocumentId, Set<Promise<void>>> = new Map()
+
+  /**
+   * The latest removal per document, settled and never rejecting. Saves and
+   * loads issued while it is pending wait for it, so a removal can't delete a
+   * save issued after it or hand a load the data it is deleting.
+   */
+  #removals: Map<DocumentId, Promise<void>> = new Map()
 
   /** Flag to avoid compacting when a compaction is already underway */
   #compacting = false
@@ -149,6 +157,7 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
    * Loads and combines document chunks from storage, with snapshots first.
    */
   async loadDocData(documentId: DocumentId): Promise<Uint8Array | null> {
+    if (this.#removals.has(documentId)) await this.#afterRemoval(documentId)
     const generation = this.#chunkGeneration(documentId)
     // Load snapshots first
     const snapshotChunks = await this.#storageAdapter.loadRange([
@@ -215,6 +224,7 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
    * Loads the Automerge document with the given ID from storage.
    */
   async loadDoc<T>(documentId: DocumentId): Promise<A.Doc<T> | null> {
+    if (this.#removals.has(documentId)) await this.#afterRemoval(documentId)
     const headsHandle = this.#storedHeads.lastSavedHeads(documentId)
     const generation = this.#chunkGeneration(documentId)
     // Load and combine chunks
@@ -248,19 +258,47 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
    * snapshot size, at which point the document is compacted into a single snapshot.
    */
   async saveDoc(documentId: DocumentId, doc: A.Doc<unknown>): Promise<void> {
-    const saving = this.#writeDoc(documentId, doc)
+    const removal = this.#removals.get(documentId)
+    await this.#trackSave(documentId, async () => {
+      if (removal) await removal
+      await this.#writeDoc(documentId, doc)
+    })
+  }
+
+  /**
+   * Runs a save of the document, after the removal pending when it was
+   * issued, if any. The save is registered before it starts, so a removal
+   * issued later (even from a listener on the save's own synchronous events)
+   * waits for it and then deletes what it wrote. Without a pending removal,
+   * the write starts synchronously.
+   */
+  async #trackSave(
+    documentId: DocumentId,
+    save: () => Promise<void>
+  ): Promise<void> {
+    const settled = Promise.withResolvers<void>()
     let saves = this.#savesInFlight.get(documentId)
     if (!saves) {
       saves = new Set()
       this.#savesInFlight.set(documentId, saves)
     }
-    saves.add(saving)
+    saves.add(settled.promise)
     try {
-      await saving
+      await save()
     } finally {
-      saves.delete(saving)
+      settled.resolve()
+      saves.delete(settled.promise)
       if (saves.size === 0) this.#savesInFlight.delete(documentId)
     }
+  }
+
+  /**
+   * Waits until no removal of the document is pending. Callers check
+   * `#removals` first, so an uncontended load starts without yielding.
+   */
+  async #afterRemoval(documentId: DocumentId): Promise<void> {
+    let removal: Promise<void> | undefined
+    while ((removal = this.#removals.get(documentId))) await removal
   }
 
   async #writeDoc(documentId: DocumentId, doc: A.Doc<unknown>): Promise<void> {
@@ -293,16 +331,43 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
   }
 
   /**
-   * Removes the Automerge document with the given ID from storage
+   * Removes the Automerge document with the given ID from storage.
+   *
+   * @remarks
+   * Saves issued before it finish first; saves, loads and sync-state writes
+   * issued meanwhile wait until the removal is done. A save that never
+   * settles therefore holds up the removal, and with it later saves and
+   * loads of this document.
    */
   async removeDoc(documentId: DocumentId) {
-    // Forget before the first await: storage is about to hold nothing for the
-    // document, so a save issued meanwhile must not be skipped as unchanged.
+    const earlier = this.#removals.get(documentId)
+    const removal = this.#removeDoc(documentId, earlier)
+    const settled = removal.then(
+      () => {},
+      () => {}
+    )
+    this.#removals.set(documentId, settled)
+    try {
+      await removal
+    } finally {
+      if (this.#removals.get(documentId) === settled) {
+        this.#removals.delete(documentId)
+      }
+    }
+  }
+
+  async #removeDoc(documentId: DocumentId, earlier?: Promise<void>) {
+    // Forget before the first await, so saves already running leave the chunk
+    // list and saved heads alone.
     this.forget(documentId)
-    // Let saves that began earlier land first. A compaction's remove() that
-    // landed after the removal could delete a re-import of the same history,
-    // which writes the same snapshot key.
-    await Promise.allSettled(this.#savesInFlight.get(documentId) ?? [])
+    // Let saves issued before this removal land first, including ones still
+    // waiting for an earlier removal. Take them now: a save issued later
+    // waits for this removal instead. A compaction's remove() that landed
+    // after the removal could delete a re-import of the same history, which
+    // writes the same snapshot key.
+    const saves = [...(this.#savesInFlight.get(documentId) ?? [])]
+    await earlier
+    await Promise.allSettled(saves)
     await this.#storageAdapter.removeRange([documentId, "snapshot"])
     await this.#storageAdapter.removeRange([documentId, "incremental"])
     await this.#storageAdapter.removeRange([documentId, "sync-state"])
@@ -477,8 +542,12 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
     storageId: StorageId,
     syncState: A.SyncState
   ): Promise<void> {
+    const removal = this.#removals.get(documentId)
     const key = [documentId, "sync-state", storageId]
-    await this.#storageAdapter.save(key, A.encodeSyncState(syncState))
+    await this.#trackSave(documentId, async () => {
+      if (removal) await removal
+      await this.#storageAdapter.save(key, A.encodeSyncState(syncState))
+    })
   }
 
   /**
