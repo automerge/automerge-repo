@@ -1,26 +1,19 @@
 {
   "default": {
-    "version": "2.6.0-alpha.5",
+    "version": "3.0.0-alpha.3",
     "tagPrefix": "v",
     "packages": [
       "packages/automerge-react",
       "packages/automerge-repo",
-      "packages/automerge-repo-network-broadcastchannel",
-      "packages/automerge-repo-network-messagechannel",
-      "packages/automerge-repo-network-websocket",
       "packages/automerge-repo-react-hooks",
       "packages/automerge-repo-solid-primitives",
-      "packages/automerge-repo-storage-indexeddb",
-      "packages/automerge-repo-storage-nodefs",
+      "packages/automerge-repo-subduction",
+      "packages/automerge-repo-subduction-network-websocket",
+      "packages/automerge-repo-subduction-storage-indexeddb",
       "packages/automerge-repo-svelte-store",
-      "packages/automerge-vanillajs",
-      "packages/create-repo-node-app",
-      "packages/create-vite-app",
-      "examples/react-counter",
-      "examples/react-todo",
-      "examples/react-use-presence",
-      "examples/svelte-counter",
-      "examples/sync-server"
+      "examples/browser-benchmark",
+      "examples/node-benchmark",
+      "examples/react-todo"
     ]
   }
 }
