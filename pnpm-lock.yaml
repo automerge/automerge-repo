@@ -10,8 +10,8 @@ catalogs:
       specifier: 3.5.0
       version: 3.5.0
     '@automerge/subduction':
-      specifier: 0.27.0
-      version: 0.27.0
+      specifier: 0.28.0
+      version: 0.28.0
     '@keyhive/keyhive':
       specifier: 0.8.3
       version: 0.8.3
@@ -160,7 +160,7 @@ importers:
         version: link:../../packages/automerge-repo-subduction-storage-indexeddb
       '@automerge/subduction':
         specifier: 'catalog:'
-        version: 0.27.0
+        version: 0.28.0
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -191,7 +191,7 @@ importers:
         version: link:../../packages/automerge-repo-subduction
       '@automerge/subduction':
         specifier: 'catalog:'
-        version: 0.27.0
+        version: 0.28.0
 
   examples/react-todo:
     dependencies:
@@ -209,7 +209,7 @@ importers:
         version: link:../../packages/automerge-react
       '@automerge/subduction':
         specifier: 'catalog:'
-        version: 0.27.0
+        version: 0.28.0
       autoprefixer:
         specifier: ^10.5.2
         version: 10.6.1(postcss@8.5.28)
@@ -406,7 +406,7 @@ importers:
         version: link:../automerge-repo
       '@automerge/subduction':
         specifier: 'catalog:'
-        version: 0.27.0
+        version: 0.28.0
       cbor-x:
         specifier: 'catalog:'
         version: 1.6.9
@@ -431,7 +431,7 @@ importers:
         version: link:../automerge-repo-subduction
       '@automerge/subduction':
         specifier: 'catalog:'
-        version: 0.27.0
+        version: 0.28.0
       '@keyhive/keyhive':
         specifier: 'catalog:'
         version: 0.8.3
@@ -456,7 +456,7 @@ importers:
         version: link:../automerge-repo-subduction
       '@automerge/subduction':
         specifier: 'catalog:'
-        version: 0.27.0
+        version: 0.28.0
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.1
@@ -513,8 +513,8 @@ packages:
   '@automerge/automerge@3.5.0':
     resolution: {integrity: sha512-ejbqJWfXWM2QbTcUK/5ugYiQiyOP7LYVAp/RuSvthCc07oek0FClMxEuouuhjrLjVPDSI34RP1ftGc45PF7WRA==}
 
-  '@automerge/subduction@0.27.0':
-    resolution: {integrity: sha512-A4EQ9+iiQS8gZ79ZouDvLoaxkuPex2mhzsZ7Aq3JS0KqlKbrWcSfqiAzVCeJ8nvkeVkadFgsT/mozJqCJ+0/OQ==}
+  '@automerge/subduction@0.28.0':
+    resolution: {integrity: sha512-umxJ6p5Q6algS9VQOzl9PZyF33vnghi3S+TcGKVk5du6wry36r28RuxCiQbec1DsRqPhcaai5uZUO2AOt1MaNg==}
 
   '@babel/code-frame@7.29.0':
     resolution: {integrity: sha512-9NhCeYjq9+3uxgdtp20LSiJXJvN0FeCtNGpJxuMFZ1Kv3cWUNb6DOhJwUvcVCzKGR66cw4njwM6hrJLqgOwbcw==}
@@ -3031,7 +3031,7 @@ snapshots:
 
   '@automerge/automerge@3.5.0': {}
 
-  '@automerge/subduction@0.27.0': {}
+  '@automerge/subduction@0.28.0': {}
 
   '@babel/code-frame@7.29.0':
     dependencies:
