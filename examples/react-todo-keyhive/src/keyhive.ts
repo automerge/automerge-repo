@@ -51,7 +51,8 @@ export class ConsoleKeyhive {
   ) {
     this.#channel.onmessage = ({ data }) => {
       if (!data?.name || data.name === this.me) return
-      if (!(data.name in this.peers)) console.info(`[kh] found peer "${data.name}"`)
+      if (!(data.name in this.peers))
+        console.info(`[kh] found peer "${data.name}"`)
       this.peers[data.name] = data.card
       if (data.type === "hello") this.#announce("card")
     }
@@ -88,7 +89,11 @@ export class ConsoleKeyhive {
     const group = this.#groupId()
     if (group) {
       await this.local.receiveContactCard(card)
-      await this.local.addMember(card.id, MemberedId.group(group), powerOf(power))
+      await this.local.addMember(
+        card.id,
+        MemberedId.group(group),
+        powerOf(power)
+      )
       return
     }
     // No group handle on this replica: grant each document directly instead.
@@ -160,12 +165,17 @@ export class ConsoleKeyhive {
     const list = this.#require(this.handle)
     const urls = [list.url, ...(list.doc()?.todos ?? [])]
     const rows = urls.map((url, i) => {
-      let state = { status: "loading" } as QueryState<unknown, KeyhiveExtensions>
+      let state = { status: "loading" } as QueryState<
+        unknown,
+        KeyhiveExtensions
+      >
       this.repo.query(url).subscribe(s => {
         state = s
       })()
       const handle = state.status === "ready" ? state.handle : undefined
-      const doc = handle?.doc() as Partial<State & { content: string }> | undefined
+      const doc = handle?.doc() as
+        | Partial<State & { content: string }>
+        | undefined
       const id = toHex(parseAutomergeUrl(url).binaryDocumentId)
       return {
         doc: i === 0 ? "list" : `todo ${i}`,
