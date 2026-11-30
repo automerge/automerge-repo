@@ -352,7 +352,7 @@ describe("useDocHandle", () => {
     })
 
     it("evicts a rejected wrapper so a later attempt can retry", async () => {
-      const { wrapper } = await setup()
+      const { repo, wrapper } = await setup()
       const url = generateAutomergeUrl() // unavailable document
       const onHandle = vi.fn()
 
@@ -376,7 +376,7 @@ describe("useDocHandle", () => {
       // later render re-fetches instead of replaying the stored rejection.
       await waitFor(() => {
         expect(onHandle).toHaveBeenLastCalledWith(undefined)
-        expect(wrapperCache.has(url)).toBe(false)
+        expect(wrapperCache(repo).has(url)).toBe(false)
       })
     })
 
@@ -392,7 +392,7 @@ describe("useDocHandle", () => {
       const deleted = first.mock.lastCall![0]
       // Something else, such as a pending Suspense render, still holds the
       // settled wrapper.
-      const held = wrapperCache.get(url)
+      const held = wrapperCache(repo).get(url)
       expect(held).toBeDefined()
 
       repo.delete(url)
@@ -421,6 +421,36 @@ describe("useDocHandle", () => {
       }
       expect(find).not.toHaveBeenCalled()
       expect(onHandle).toHaveBeenLastCalledWith(handleA)
+    })
+
+    it("does not hand one repo's handle to a component under another", async () => {
+      const { repo, nonLocalDocUrlD: url, wrapper } = setup()
+      const first = vi.fn()
+      const other = vi.fn()
+
+      render(<NonSuspenseComponent url={url} onHandle={first} />, { wrapper })
+      await waitFor(() =>
+        expect(first).toHaveBeenLastCalledWith(expect.anything())
+      )
+      const loaded = first.mock.lastCall![0]
+      // Something else, such as a pending Suspense render, still holds the
+      // settled wrapper.
+      const held = wrapperCache(repo).get(url)
+      expect(held).toBeDefined()
+
+      const otherRepo = new Repo()
+      const find = vi.spyOn(otherRepo, "find")
+      render(<NonSuspenseComponent url={url} onHandle={other} />, {
+        wrapper: ({ children }) => (
+          <RepoContext.Provider value={otherRepo}>
+            {children}
+          </RepoContext.Provider>
+        ),
+      })
+      expect(find).toHaveBeenCalledTimes(1)
+
+      await act(async () => {})
+      expect(other).not.toHaveBeenCalledWith(loaded)
     })
 
     it("updates the handle when url changes (docs are loaded)", async () => {

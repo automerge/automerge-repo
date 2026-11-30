@@ -17,6 +17,7 @@ export function useDocHandles<T>(
 ): DocHandleMap<T> {
   const idSet = useSet(ids)
   const repo = useRepo()
+  const cache = wrapperCache(repo)
   const [handleMap, setHandleMap] = useState<DocHandleMap<T>>(() => {
     const map = new Map()
 
@@ -49,12 +50,12 @@ export function useDocHandles<T>(
       nextHandleMap.set(id, handle)
       continue
     }
-    let wrapper = wrapperCache.get(id)
+    let wrapper = cache.get(id)
     if (!wrapper) {
       try {
         const promise = repo.find<T>(id)
         wrapper = wrapPromise(promise)
-        wrapperCache.set(id, wrapper)
+        cache.set(id, wrapper)
       } catch (e) {
         continue
       }

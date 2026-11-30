@@ -3,6 +3,7 @@ import {
   AnyDocumentId,
   DocHandle,
   interpretAsDocumentId,
+  Repo,
 } from "@automerge/automerge-repo/slim"
 import { WeakValueMap } from "@automerge/automerge-repo/helpers/WeakValueMap.js"
 import { PromiseWrapper, wrapPromise } from "./wrapPromise.js"
@@ -70,11 +71,17 @@ class WrapperCache {
   }
 }
 
-// Shared with useDocHandles
-export const wrapperCache = new WrapperCache()
-// NB: this is a global cache that isn't keyed on the Repo
-//     so if your app uses the same documents in two Repos
-//     this could cause problems. please let me know if you do.
+const caches = new WeakMap<Repo, WrapperCache>()
+
+/** The wrapper cache for `repo`, shared with useDocHandles. */
+export function wrapperCache(repo: Repo): WrapperCache {
+  let cache = caches.get(repo)
+  if (!cache) {
+    cache = new WrapperCache()
+    caches.set(repo, cache)
+  }
+  return cache
+}
 
 export interface UseDocHandleSuspendingParams {
   suspense: true
@@ -100,6 +107,7 @@ export function useDocHandle<T>(
   { suspense }: UseDocHandleParams = { suspense: false }
 ): DocHandle<T> | undefined {
   const repo = useRepo()
+  const cache = wrapperCache(repo)
   const controllerRef = useRef<AbortController | undefined>(undefined)
   const [handle, setHandle] = useState<DocHandle<T> | undefined>()
   // Suspense keeps no state, so the handle a mounted component last rendered
@@ -138,7 +146,7 @@ export function useDocHandle<T>(
   // A component that already has its handle doesn't look it up again.
   let wrapper =
     id && !currentHandle
-      ? (wrapperCache.get(id) as PromiseWrapper<DocHandle<T>> | undefined)
+      ? (cache.get(id) as PromiseWrapper<DocHandle<T>> | undefined)
       : undefined
   if (!wrapper && id && !currentHandle) {
     controllerRef.current?.abort()
@@ -146,7 +154,7 @@ export function useDocHandle<T>(
 
     const promise = repo.find<T>(id, { signal: controllerRef.current.signal })
     wrapper = wrapPromise(promise)
-    wrapperCache.set(id, wrapper as PromiseWrapper<DocHandle<unknown>>)
+    cache.set(id, wrapper as PromiseWrapper<DocHandle<unknown>>)
   }
 
   /* From here we split into two paths: suspense and not.
@@ -169,15 +177,15 @@ export function useDocHandle<T>(
       .catch(() => {
         // Drop the failed wrapper so a later render retries instead of reusing
         // the rejection.
-        if (id && wrapperCache.get(id) === wrapper) {
-          wrapperCache.delete(id)
+        if (id && cache.get(id) === wrapper) {
+          cache.delete(id)
         }
         if (active) setHandle(undefined)
       })
     return () => {
       active = false
     }
-  }, [currentHandle, suspense, wrapper, id])
+  }, [currentHandle, suspense, wrapper, id, cache])
 
   const result =
     currentHandle || !suspense || !wrapper

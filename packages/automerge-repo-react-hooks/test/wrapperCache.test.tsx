@@ -12,6 +12,7 @@ import {
 const itGC = gcAvailable ? it : it.skip
 
 describe("wrapperCache lifetime", () => {
+  const cache = wrapperCache(new Repo())
   const id = (s: string) => s as AnyDocumentId
   const fakeHandle = () => ({ isDeleted: () => false }) as DocHandle<unknown>
 
@@ -19,9 +20,9 @@ describe("wrapperCache lifetime", () => {
     const wrapper = wrapPromise(
       new Promise<DocHandle<unknown>>(() => {}) // never settles
     )
-    wrapperCache.set(id("pending-doc"), wrapper)
-    expect(wrapperCache.get(id("pending-doc"))).toBe(wrapper)
-    wrapperCache.delete(id("pending-doc"))
+    cache.set(id("pending-doc"), wrapper)
+    expect(cache.get(id("pending-doc"))).toBe(wrapper)
+    cache.delete(id("pending-doc"))
   })
 
   itGC(
@@ -31,13 +32,13 @@ describe("wrapperCache lifetime", () => {
       ;(() => {
         const wrapper = wrapPromise(new Promise<DocHandle<unknown>>(() => {}))
         probe = new WeakRef(wrapper)
-        wrapperCache.set(id("inflight-doc"), wrapper)
+        cache.set(id("inflight-doc"), wrapper)
       })()
 
       await flushGC()
       expect(probe.deref()).toBeDefined()
-      expect(wrapperCache.has(id("inflight-doc"))).toBe(true)
-      wrapperCache.delete(id("inflight-doc"))
+      expect(cache.has(id("inflight-doc"))).toBe(true)
+      cache.delete(id("inflight-doc"))
     }
   )
 
@@ -46,7 +47,7 @@ describe("wrapperCache lifetime", () => {
     docId: AnyDocumentId
   ): Promise<WeakRef<object>> {
     const wrapper = wrapPromise(Promise.resolve(fakeHandle()))
-    wrapperCache.set(docId, wrapper)
+    cache.set(docId, wrapper)
     await wrapper.promise
     return new WeakRef(wrapper)
   }
@@ -55,19 +56,19 @@ describe("wrapperCache lifetime", () => {
     const probe = await makeSettledWrapper(id("settled-doc"))
 
     expect(await waitForGC(probe)).toBe(true)
-    expect(wrapperCache.has(id("settled-doc"))).toBe(false)
+    expect(cache.has(id("settled-doc"))).toBe(false)
   })
 
   itGC(
     "keeps serving a settled wrapper while something references it",
     async () => {
       const wrapper = wrapPromise(Promise.resolve(fakeHandle()))
-      wrapperCache.set(id("held-doc"), wrapper)
+      cache.set(id("held-doc"), wrapper)
       await wrapper.promise
 
       await flushGC()
-      expect(wrapperCache.get(id("held-doc"))).toBe(wrapper)
-      wrapperCache.delete(id("held-doc"))
+      expect(cache.get(id("held-doc"))).toBe(wrapper)
+      cache.delete(id("held-doc"))
     }
   )
 
@@ -75,11 +76,19 @@ describe("wrapperCache lifetime", () => {
     const repo = new Repo()
     const handle = repo.create()
     const wrapper = wrapPromise(Promise.resolve(handle))
-    wrapperCache.set(handle.url, wrapper)
+    wrapperCache(repo).set(handle.url, wrapper)
     await wrapper.promise
-    expect(wrapperCache.get(handle.url)).toBe(wrapper)
+    expect(wrapperCache(repo).get(handle.url)).toBe(wrapper)
 
     repo.delete(handle.url)
-    expect(wrapperCache.get(handle.url)).toBeUndefined()
+    expect(wrapperCache(repo).get(handle.url)).toBeUndefined()
+  })
+
+  it("keeps a separate cache per repo", () => {
+    const wrapper = wrapPromise(new Promise<DocHandle<unknown>>(() => {}))
+    const repo = new Repo()
+    wrapperCache(repo).set(id("shared-doc"), wrapper)
+    expect(wrapperCache(repo).get(id("shared-doc"))).toBe(wrapper)
+    expect(wrapperCache(new Repo()).get(id("shared-doc"))).toBeUndefined()
   })
 })

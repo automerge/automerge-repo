@@ -3,6 +3,7 @@ import {
   AutomergeUrl,
   DocHandle,
   generateAutomergeUrl,
+  Repo,
 } from "@automerge/automerge-repo"
 import { render, screen, waitFor } from "@testing-library/react"
 import "@testing-library/jest-dom"
@@ -11,6 +12,8 @@ import { describe, expect, it, vi } from "vitest"
 import { ErrorBoundary } from "react-error-boundary"
 import { setup, setupPairedRepos } from "./testSetup"
 import { useDocHandles } from "../src/useDocHandles"
+import { wrapperCache } from "../src/useDocHandle"
+import { RepoContext } from "../src/useRepo"
 import { pause } from "../src/helpers/DummyNetworkAdapter"
 
 describe("useDocHandles", () => {
@@ -250,6 +253,38 @@ describe("useDocHandles", () => {
       onHandles(handle)
       return null
     }
+
+    it("does not hand one repo's handle to a component under another", async () => {
+      const { repo, nonLocalDocUrlD: url, wrapper } = setup()
+      const first = mockOnHandles()
+      const other = mockOnHandles()
+
+      render(<Component urls={[url]} onHandles={first} />, { wrapper })
+      await waitFor(() =>
+        expect(first.mock.lastCall?.at(0)?.get(url)).toBeDefined()
+      )
+      const loaded = first.mock.lastCall!.at(0)!.get(url)
+      // Something else, such as a pending Suspense render, still holds the
+      // settled wrapper.
+      const held = wrapperCache(repo).get(url)
+      expect(held).toBeDefined()
+
+      const otherRepo = new Repo()
+      const find = vi.spyOn(otherRepo, "find")
+      render(<Component urls={[url]} onHandles={other} />, {
+        wrapper: ({ children }) => (
+          <RepoContext.Provider value={otherRepo}>
+            {children}
+          </RepoContext.Provider>
+        ),
+      })
+      expect(find).toHaveBeenCalledTimes(1)
+
+      await act(async () => {})
+      for (const [map] of other.mock.calls) {
+        expect(map.get(url)).not.toBe(loaded)
+      }
+    })
 
     it("returns and empty map while loading then resolves to handle", async () => {
       const { repoCreator, wrapper } = await setupPairedRepos()
