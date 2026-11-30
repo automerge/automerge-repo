@@ -42,12 +42,12 @@ pnpm --filter @automerge/automerge-repo-demo-todo-keyhive dev
 
 ## Query parameters
 
-| Parameter | Default               | Meaning                                                   |
-| --------- | --------------------- | --------------------------------------------------------- |
-| `as`      | random `tab-xxxx`     | Replica name: its own IndexedDB, signing key and keyhive  |
-| `log`     | `warn`                | Keyhive log level                                         |
-| `relay`   | key of seed `07…07`   | The server's verifying key (hex), granted Relay           |
-| `server`  | `ws://127.0.0.1:8080` | Subduction server URL                                     |
+| Parameter | Default               | Meaning                                                  |
+| --------- | --------------------- | -------------------------------------------------------- |
+| `as`      | random `tab-xxxx`     | Replica name: its own IndexedDB, signing key and keyhive |
+| `log`     | `warn`                | Keyhive log level                                        |
+| `relay`   | key of seed `07…07`   | The server's verifying key (hex), granted Relay          |
+| `server`  | `ws://127.0.0.1:8080` | Subduction server URL                                    |
 
 ## Try it
 
@@ -57,8 +57,8 @@ pnpm --filter @automerge/automerge-repo-demo-todo-keyhive dev
 3. In Alice's console:
 
    ```js
-   kh.peers                  // { bob: "<contact card>" }, found over BroadcastChannel
-   await kh.share("bob")     // or kh.share("bob", "read")
+   kh.peers // { bob: "<contact card>" }, found over BroadcastChannel
+   await kh.share("bob") // or kh.share("bob", "read")
    ```
 
 4. Bob's tab loads the list. Edits from either tab sync through the server.
