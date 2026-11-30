@@ -1,15 +1,17 @@
 import { spawnSync } from "node:child_process"
-import { readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import path, { dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const ROOT_PACKAGE_PATH = path.join(REPO_ROOT, "package.json")
+const DEFAULT_CHANGELOG_PATH = path.join(REPO_ROOT, "CHANGELOG.md")
 const usage = `Usage:
   version.mjs bump
   version.mjs check [--tag <tag>]
   version.mjs dist-tag <tag>
   version.mjs has-changed [<before commitish>] [<after commitish>]
+  version.mjs notes <tag> [--file <path>]
   version.mjs tag [<commitish>]
   version.mjs help
 
@@ -37,6 +39,11 @@ Commands:
     version when it changed, or print nothing when it did not. The commitishes
     default to HEAD~1 and HEAD.
 
+  notes <tag> [--file <path>]
+    Print the changelog section for a v-prefixed release tag from CHANGELOG.md
+    (or --file). Print nothing when the changelog or section is missing or
+    empty.
+
   tag [<commitish>]
     Create the annotated local tag "v<version>" for a commit, defaulting to
     HEAD, and print its name. Succeed if that tag already targets the commit;
@@ -62,6 +69,8 @@ function main([command, ...args]) {
       return printDistTag(args)
     case "has-changed":
       return hasVersionChanged(args)
+    case "notes":
+      return printReleaseNotes(args)
     case "tag":
       return createTag(args)
     default:
@@ -129,29 +138,113 @@ function checkVersions(args) {
   console.log(`all package versions match ${version}`)
 }
 
-function printDistTag(args) {
-  if (args.length !== 1) throw new Error(usage)
-
-  const [tag] = args
+function parseReleaseTag(tag) {
   const number = "(?:0|[1-9][0-9]*)"
-  const version = `v${number}\\.${number}\\.${number}`
-  const pattern = new RegExp(`^${version}(?:-([a-z][a-z0-9-]*)\\.${number})?$`)
+  const version = `v(${number}\\.${number}\\.${number}(?:-([a-z][a-z0-9-]*)\\.${number})?)`
+  const pattern = new RegExp(`^${version}$`)
   const match = pattern.exec(tag)
   if (!match || match[0] !== tag) {
     throw new Error(`Expected vX.Y.Z or vX.Y.Z-<channel>.n, got: ${tag}`)
   }
 
-  const channel = match[1]
+  const channel = match[2]
   if (channel === "latest" || /^v[0-9]/.test(channel ?? "")) {
     throw new Error(`Invalid prerelease channel: ${channel}`)
   }
 
+  return { version: match[1], channel }
+}
+
+function printDistTag(args) {
+  if (args.length !== 1) throw new Error(usage)
+
+  const { channel } = parseReleaseTag(args[0])
   const distTag = !channel
     ? "latest"
     : ["alpha", "beta", "rc"].includes(channel)
       ? "next"
       : channel
   console.log(distTag)
+}
+
+function printReleaseNotes(args) {
+  let tag
+  let changelogPath = DEFAULT_CHANGELOG_PATH
+  let explicitFile = false
+
+  if (args.length === 1) {
+    ;[tag] = args
+  } else if (args.length === 3 && args[1] === "--file") {
+    ;[tag, , changelogPath] = args
+    explicitFile = true
+  } else {
+    throw new Error(usage)
+  }
+
+  const { version } = parseReleaseTag(tag)
+  if (!explicitFile && !existsSync(changelogPath)) return
+
+  const contents = readFileSync(changelogPath, "utf8")
+  const notes = extractChangelogSection(contents, version)
+  if (notes.length > 0) process.stdout.write(`${notes}\n`)
+}
+
+function extractChangelogSection(contents, version) {
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const targetHeading = new RegExp(
+    `^##\\s+(?:\\[${escaped}\\]|${escaped})(?:\\s|$)`
+  )
+  const lines = contents.replace(/\r\n/g, "\n").split("\n")
+
+  let fence = null
+  let collecting = false
+  const body = []
+
+  for (const line of lines) {
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(line)
+    if (fenceMatch) {
+      if (fence === null) {
+        fence = fenceMatch[1]
+      } else {
+        const trimmed = line.trimEnd()
+        if (
+          trimmed.length >= fence.length &&
+          [...trimmed].every(ch => ch === fence[0])
+        ) {
+          fence = null
+        }
+      }
+    }
+
+    if (fence === null && /^##\s+/.test(line)) {
+      if (collecting) break
+      if (targetHeading.test(line)) {
+        collecting = true
+        continue
+      }
+    }
+
+    if (collecting) body.push(line)
+  }
+
+  if (!collecting) return ""
+
+  // Drop trailing reference-link definitions (e.g. `[Unreleased]: https://...`)
+  // and surrounding blank lines when extracting the final section in the file.
+  let end = body.length
+  while (end > 0) {
+    const line = body[end - 1]
+    if (line.trim() === "" || /^\[[^\]]+\]:\s+\S+/.test(line)) {
+      end -= 1
+    } else {
+      break
+    }
+  }
+
+  let start = 0
+  while (start < end && body[start].trim() === "") start += 1
+
+  return body.slice(start, end).join("\n")
 }
 
 function hasVersionChanged(args) {

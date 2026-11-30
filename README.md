@@ -6,7 +6,8 @@
 > about them)
 
 If you're coming from v2 and wondering what's changed see [what changed from
-v2](./packages/automerge-repo/README.md#changes-from-v2) but the short version
+v2](./packages/automerge-repo/README.md#changes-from-v2) (or the
+[changelog](./CHANGELOG.md)), but the short version
 is that storage and networking is now managed by
 [Subduction](./packages/automerge-repo-subduction/). This beta currently doesn't
 have a migration path from v2, but we will be adding one.

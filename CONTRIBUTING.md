@@ -64,7 +64,8 @@ same dist-tag.
 
 To release a new version:
 
-1. Update the version in the top level `package.json` to the desired version
-2. Run `npm run version:bump` to update the version in all the `package.json` files in the `./packages` directory
-3. Push the changes to a new PR
-4. Merge the PR
+1. Update `CHANGELOG.md`: rename the `Unreleased` entries into a new `## [<version>] - YYYY-MM-DD` section and add an empty `## [Unreleased]` section above it (with matching comparison links at the bottom). The release workflow uses this section for the GitHub release notes, falling back to auto-generated notes if absent.
+2. Update the version in the top level `package.json` to the desired version
+3. Run `pnpm run version:bump` to update the version in all the `package.json` files in the `./packages` directory
+4. Push the changes to a new PR
+5. Merge the PR
