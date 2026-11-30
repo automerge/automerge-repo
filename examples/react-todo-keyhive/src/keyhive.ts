@@ -234,7 +234,7 @@ export class ConsoleKeyhive {
     this.#group = group
     const id = group.toIdentifier()
     await handle.keyhive().addMember(id, Power.edit())
-    handle.change(s => {
+    await handle.change(s => {
       s.keyhiveGroup = toHex(id.toBytes())
     })
   }
