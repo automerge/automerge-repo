@@ -15,7 +15,7 @@ import {
 import type {
   KeyhiveBackend,
   KeyhiveExtensions,
-} from "@automerge/automerge-repo-subduction-keyhive"
+} from "@automerge/automerge-repo-keyhive"
 import {
   ContactCard,
   DocumentId,

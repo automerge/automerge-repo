@@ -11,7 +11,7 @@ import {
   initKeyhiveWasm,
   setKeyhiveLogLevel,
   type KeyhiveExtensions,
-} from "@automerge/automerge-repo-subduction-keyhive"
+} from "@automerge/automerge-repo-keyhive"
 import { WebSocketNetworkAdapter } from "@automerge/automerge-repo-subduction-network-websocket"
 import { IndexedDBStorageAdapter } from "@automerge/automerge-repo-subduction-storage-indexeddb"
 import { createMemorySigner } from "@automerge/subduction/slim"
