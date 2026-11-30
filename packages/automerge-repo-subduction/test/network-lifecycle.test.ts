@@ -413,10 +413,8 @@ describe("authenticated network failure and lifecycle barriers", () => {
     expect(wireB.disconnected).toBe(false)
   }, 20000)
 
-  // Contract: deletion orders after earlier writes, including ingested ones,
-  // and fences old callbacks. Native does neither yet; see the README's known
-  // gaps.
-  it.fails("deleteLocal drains an incoming write in flight", async () => {
+  // Contract: deletion orders after earlier writes, including ingested ones.
+  it("deleteLocal drains an incoming write in flight", async () => {
     const a = peer(),
       b = peer()
     await settledConnection(a, b)
