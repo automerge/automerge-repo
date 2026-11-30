@@ -92,9 +92,10 @@ channel overwrite the same dist-tag.
 
 To release a new version of a release group:
 
-1. Update the group's `version` in `release-groups.json` to the desired version
-2. Run `pnpm version:bump` to update the version in the `package.json` of every package in the group
-3. Push the changes to a new PR
-4. Merge the PR
+1. Update `CHANGELOG.md`: rename the `Unreleased` entries into a new `## [<version>] - YYYY-MM-DD` section and add an empty `## [Unreleased]` section above it (with matching comparison links at the bottom). The release workflow uses this section for the GitHub release notes, falling back to auto-generated notes if absent.
+2. Update the group's `version` in `release-groups.json` to the desired version
+3. Run `pnpm version:bump` to update the version in the `package.json` of every package in the group
+4. Push the changes to a new PR
+5. Merge the PR
 
 Several groups can be released by the same PR; each group gets its own tag and publish run.
