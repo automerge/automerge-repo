@@ -21,7 +21,7 @@ export default defineConfig({
       "@automerge/automerge",
       "@automerge/automerge-repo",
       "@automerge/automerge-repo-subduction",
-      "@automerge/automerge-repo-subduction-keyhive",
+      "@automerge/automerge-repo-keyhive",
       "@automerge/react",
       "@automerge/subduction",
       "@keyhive/keyhive",

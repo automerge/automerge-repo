@@ -32,7 +32,7 @@ From this workspace root:
 pnpm install
 pnpm --filter @automerge/automerge-repo build
 pnpm --filter @automerge/automerge-repo-subduction build
-pnpm --filter @automerge/automerge-repo-subduction-keyhive build
+pnpm --filter @automerge/automerge-repo-keyhive build
 pnpm --filter @automerge/automerge-repo-subduction-network-websocket build
 pnpm --filter @automerge/automerge-repo-subduction-storage-indexeddb build
 pnpm --filter @automerge/automerge-repo-react-hooks build
