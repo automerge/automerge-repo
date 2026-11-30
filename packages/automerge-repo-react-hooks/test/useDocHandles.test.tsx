@@ -53,6 +53,26 @@ describe("useDocHandles", () => {
       expect(result?.get(handleB.url)?.url).toEqual(handleB.url)
     })
 
+    it("does not look handles up again after a handle is deleted", async () => {
+      const { repo, handleA, wrapper } = setup()
+      const onHandles = mockOnHandles()
+      const tree = () => (
+        <Suspense fallback={null}>
+          <Component urls={[handleA.url]} onHandles={onHandles} />
+        </Suspense>
+      )
+
+      const { rerender } = render(tree(), { wrapper })
+      await waitFor(() =>
+        expect(onHandles.mock.lastCall?.at(0)?.get(handleA.url)).toBe(handleA)
+      )
+
+      handleA.delete()
+      const find = vi.spyOn(repo, "find")
+      for (let i = 0; i < 3; i++) rerender(tree())
+      expect(find).not.toHaveBeenCalled()
+    })
+
     it("updates the result map when the url changes", async () => {
       const { wrapper, handleA, handleB } = setup()
       const onHandles = mockOnHandles()

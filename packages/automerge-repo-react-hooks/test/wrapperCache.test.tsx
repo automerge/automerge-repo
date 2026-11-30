@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { Repo } from "@automerge/automerge-repo"
 import type { AnyDocumentId, DocHandle } from "@automerge/automerge-repo"
 import { wrapperCache } from "../src/useDocHandle"
 import { wrapPromise } from "../src/wrapPromise"
@@ -12,7 +13,7 @@ const itGC = gcAvailable ? it : it.skip
 
 describe("wrapperCache lifetime", () => {
   const id = (s: string) => s as AnyDocumentId
-  const fakeHandle = () => ({}) as DocHandle<unknown>
+  const fakeHandle = () => ({ isDeleted: () => false }) as DocHandle<unknown>
 
   it("shares one wrapper per id while the find is in flight", () => {
     const wrapper = wrapPromise(
@@ -69,4 +70,16 @@ describe("wrapperCache lifetime", () => {
       wrapperCache.delete(id("held-doc"))
     }
   )
+
+  it("stops serving a wrapper whose document was deleted", async () => {
+    const repo = new Repo()
+    const handle = repo.create()
+    const wrapper = wrapPromise(Promise.resolve(handle))
+    wrapperCache.set(handle.url, wrapper)
+    await wrapper.promise
+    expect(wrapperCache.get(handle.url)).toBe(wrapper)
+
+    repo.delete(handle.url)
+    expect(wrapperCache.get(handle.url)).toBeUndefined()
+  })
 })

@@ -4,7 +4,6 @@ import {
   DocHandle,
   interpretAsDocumentId,
 } from "@automerge/automerge-repo/slim"
-import { noop } from "@automerge/automerge-repo/helpers/noop.js"
 import { WeakValueMap } from "@automerge/automerge-repo/helpers/WeakValueMap.js"
 import { PromiseWrapper, wrapPromise } from "./wrapPromise.js"
 import { useRepo } from "./useRepo.js"
@@ -14,13 +13,19 @@ import { useEffect, useRef, useState } from "react"
  * Promise wrappers per document id: strong while the find() is in flight
  * (concurrent renders share one request), weak once settled. A settled
  * wrapper stays available for cache hits while something still references
- * it (React's pending suspense promise, a mounted component's state), and
- * releases its DocHandle for repo eviction once nothing does - a permanent
- * strong cache here would pin every document a hook ever resolved.
+ * it (such as React's pending suspense promise), and releases its DocHandle
+ * for repo eviction once nothing does - a permanent strong cache here would
+ * pin every document a hook ever resolved.
  */
 class WrapperCache {
   #inFlight = new Map<string, PromiseWrapper<DocHandle<unknown>>>()
   #settled = new WeakValueMap<string, PromiseWrapper<DocHandle<unknown>>>()
+  // The handle each resolved wrapper holds, so a lookup can skip a document
+  // deleted since.
+  #handles = new WeakMap<
+    PromiseWrapper<DocHandle<unknown>>,
+    DocHandle<unknown>
+  >()
 
   // WeakValueMap keys must be primitives. Every AnyDocumentId form is a
   // branded string except BinaryDocumentId, which is encoded to its
@@ -32,7 +37,12 @@ class WrapperCache {
 
   get(id: AnyDocumentId): PromiseWrapper<DocHandle<unknown>> | undefined {
     const key = this.#key(id)
-    return this.#inFlight.get(key) ?? this.#settled.get(key)
+    const wrapper = this.#inFlight.get(key) ?? this.#settled.get(key)
+    if (wrapper && this.#handles.get(wrapper)?.isDeleted()) {
+      this.#settled.delete(key)
+      return undefined
+    }
+    return wrapper
   }
 
   has(id: AnyDocumentId): boolean {
@@ -43,12 +53,14 @@ class WrapperCache {
     const key = this.#key(id)
     this.#settled.delete(key)
     this.#inFlight.set(key, wrapper)
-    void wrapper.promise.catch(noop).then(() => {
+    const settle = (handle?: DocHandle<unknown>) => {
+      if (handle) this.#handles.set(wrapper, handle)
       if (this.#inFlight.get(key) === wrapper) {
         this.#inFlight.delete(key)
         this.#settled.set(key, wrapper)
       }
-    })
+    }
+    void wrapper.promise.then(settle, () => settle())
   }
 
   delete(id: AnyDocumentId): void {
@@ -90,6 +102,12 @@ export function useDocHandle<T>(
   const repo = useRepo()
   const controllerRef = useRef<AbortController | undefined>(undefined)
   const [handle, setHandle] = useState<DocHandle<T> | undefined>()
+  // Suspense keeps no state, so the handle a mounted component last rendered
+  // is kept here, with its repo, for when the repo has none ready: after its
+  // document is deleted, the cache no longer serves it.
+  const renderedRef = useRef<
+    { repo: typeof repo; handle: DocHandle<T> } | undefined
+  >(undefined)
 
   let currentHandle: DocHandle<T> | undefined =
     // make sure the handle matches the id
@@ -106,10 +124,23 @@ export function useDocHandle<T>(
     }
   }
 
-  let wrapper = id
-    ? (wrapperCache.get(id) as PromiseWrapper<DocHandle<T>> | undefined)
-    : undefined
-  if (!wrapper && id) {
+  const rendered = renderedRef.current
+  if (
+    suspense &&
+    id &&
+    !currentHandle &&
+    rendered?.repo === repo &&
+    rendered.handle.url === anyDocumentIdToAutomergeUrl(id)
+  ) {
+    currentHandle = rendered.handle
+  }
+
+  // A component that already has its handle doesn't look it up again.
+  let wrapper =
+    id && !currentHandle
+      ? (wrapperCache.get(id) as PromiseWrapper<DocHandle<T>> | undefined)
+      : undefined
+  if (!wrapper && id && !currentHandle) {
     controllerRef.current?.abort()
     controllerRef.current = new AbortController()
 
@@ -148,9 +179,14 @@ export function useDocHandle<T>(
     }
   }, [currentHandle, suspense, wrapper, id])
 
-  if (currentHandle || !suspense || !wrapper) {
-    return currentHandle
-  }
+  const result =
+    currentHandle || !suspense || !wrapper
+      ? currentHandle
+      : (wrapper.read() as DocHandle<T>)
 
-  return wrapper.read() as DocHandle<T>
+  useEffect(() => {
+    if (suspense) renderedRef.current = result && { repo, handle: result }
+  }, [suspense, repo, result])
+
+  return result
 }
