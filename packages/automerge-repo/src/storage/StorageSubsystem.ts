@@ -197,6 +197,12 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
     // A removal or reset during the load leaves the chunk list to whoever
     // changed the generation.
     if (this.#chunkGenerations.get(documentId) === generation) {
+      // A save that landed during the load tracked a chunk the load may have
+      // read too early to see; keep it, so a compaction removes it.
+      const read = new Set(chunkInfos.map(c => c.key.join("/")))
+      for (const chunk of this.#chunkInfos.get(documentId) ?? []) {
+        if (!read.has(chunk.key.join("/"))) chunkInfos.push(chunk)
+      }
       // A missing entry reads as "no chunks", so a document storage doesn't
       // hold leaves no entry behind; otherwise every id ever looked up would.
       if (chunkInfos.length > 0) {

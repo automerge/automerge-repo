@@ -1033,6 +1033,35 @@ describe("StorageSubsystem bookkeeping release", () => {
     await storage.saveDoc(documentId, doc)
     assert.equal(adapter.savesStarted, writes, "unchanged doc not rewritten")
   })
+
+  it("keeps tracking a chunk a save wrote while a load was reading", async () => {
+    const adapter = new GatedStorageAdapter()
+    const documentId = parseAutomergeUrl(generateAutomergeUrl()).documentId
+    const doc = A.from({ foo: "bar" })
+    await new StorageSubsystem(adapter).saveDoc(documentId, doc)
+
+    const storage = new StorageSubsystem(adapter)
+    const loadGate = Promise.withResolvers<void>()
+    adapter.gates.loadRange = loadGate.promise
+    const load = storage.loadDoc(documentId)
+    const doc2 = A.change(doc, d => {
+      d.foo = "baz"
+    })
+    await storage.saveDoc(documentId, doc2)
+    loadGate.resolve()
+    await load
+
+    // The next compaction replaces every snapshot, including the one the
+    // load read too early to see.
+    await storage.saveDoc(
+      documentId,
+      A.change(doc2, d => {
+        d.foo = "qux"
+      })
+    )
+    const snapshots = await adapter.loadRange([documentId, "snapshot"])
+    assert.equal(snapshots.length, 1)
+  })
 })
 
 describe("StorageSubsystem compaction recovery", () => {
