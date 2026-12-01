@@ -10,6 +10,7 @@ import * as Uuid from "uuid"
 import { EventEmitter } from "eventemitter3"
 import { encodeHeads } from "../AutomergeUrl.js"
 import { SavedHeads } from "./SavedHeads.js"
+import { kTrackedDocuments } from "../internals.js"
 
 type StorageSubsystemEvents = {
   "document-loaded": (arg: {
@@ -46,13 +47,28 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
   #chunkInfos: Map<DocumentId, ChunkInfo[]> = new Map()
 
   /**
-   * Bumped when {@link StorageSubsystem.saveDoc} stops tracking a document's
-   * chunks. Saves begun under an earlier generation leave the chunk list alone.
-   * Values come from one counter for all documents, so they never repeat even
-   * if an entry is removed.
+   * Changes when {@link StorageSubsystem.saveDoc} stops tracking a document's
+   * chunks or {@link StorageSubsystem.forget} drops them. Saves begun under an
+   * earlier generation leave the chunk list and saved heads alone. Values come
+   * from one counter for all documents, so they never repeat even after an
+   * entry is removed.
    */
   #chunkGenerations: Map<DocumentId, number> = new Map()
   #lastChunkGeneration = 0
+
+  /**
+   * Saves not yet settled, per document, including ones still waiting for an
+   * earlier removal, so a removal can wait for them. The entry goes once the
+   * document's last save settles.
+   */
+  #savesInFlight: Map<DocumentId, Set<Promise<void>>> = new Map()
+
+  /**
+   * The latest removal per document, settled and never rejecting. Saves and
+   * loads issued while it is pending wait for it, so a removal can't delete a
+   * save issued after it or hand a load the data it is deleting.
+   */
+  #removals: Map<DocumentId, Promise<void>> = new Map()
 
   /** Flag to avoid compacting when a compaction is already underway */
   #compacting = false
@@ -141,6 +157,8 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
    * Loads and combines document chunks from storage, with snapshots first.
    */
   async loadDocData(documentId: DocumentId): Promise<Uint8Array | null> {
+    if (this.#removals.has(documentId)) await this.#afterRemoval(documentId)
+    const generation = this.#chunkGeneration(documentId)
     // Load snapshots first
     const snapshotChunks = await this.#storageAdapter.loadRange([
       documentId,
@@ -176,8 +194,28 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
       binaries.push(chunk.data)
     }
 
-    // Store chunk infos for future reference
-    this.#chunkInfos.set(documentId, chunkInfos)
+    // A removal or reset during the load leaves the chunk list to whoever
+    // changed the generation.
+    if (this.#chunkGenerations.get(documentId) === generation) {
+      // A save that landed during the load tracked a chunk the load may have
+      // read too early to see; keep it, so a compaction removes it.
+      const read = new Set(chunkInfos.map(c => c.key.join("/")))
+      for (const chunk of this.#chunkInfos.get(documentId) ?? []) {
+        if (!read.has(chunk.key.join("/"))) chunkInfos.push(chunk)
+      }
+      // A missing entry reads as "no chunks", so a document storage doesn't
+      // hold leaves no entry behind; otherwise every id ever looked up would.
+      if (chunkInfos.length > 0) {
+        this.#chunkInfos.set(documentId, chunkInfos)
+      } else {
+        this.#chunkInfos.delete(documentId)
+        // A save still writing shares this generation; keep it so that save
+        // tracks its chunk and records its heads.
+        if (!this.#savesInFlight.has(documentId)) {
+          this.#chunkGenerations.delete(documentId)
+        }
+      }
+    }
 
     // If no chunks were found, return null
     if (binaries.length === 0) {
@@ -192,7 +230,9 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
    * Loads the Automerge document with the given ID from storage.
    */
   async loadDoc<T>(documentId: DocumentId): Promise<A.Doc<T> | null> {
+    if (this.#removals.has(documentId)) await this.#afterRemoval(documentId)
     const headsHandle = this.#storedHeads.lastSavedHeads(documentId)
+    const generation = this.#chunkGeneration(documentId)
     // Load and combine chunks
     const binary = await this.loadDocData(documentId)
     if (!binary) return null
@@ -207,8 +247,11 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
       ...A.stats(newDoc),
     })
 
-    // Record the latest heads for the document
-    headsHandle.update(A.getHeads(newDoc))
+    // Record the latest heads for the document, unless a removal or reset
+    // overtook the load
+    if (this.#chunkGenerations.get(documentId) === generation) {
+      headsHandle.update(A.getHeads(newDoc))
+    }
 
     return newDoc
   }
@@ -221,6 +264,50 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
    * snapshot size, at which point the document is compacted into a single snapshot.
    */
   async saveDoc(documentId: DocumentId, doc: A.Doc<unknown>): Promise<void> {
+    const removal = this.#removals.get(documentId)
+    await this.#trackSave(documentId, async () => {
+      if (removal) await removal
+      await this.#writeDoc(documentId, doc)
+    })
+  }
+
+  /**
+   * Runs a save of the document, after the removal pending when it was
+   * issued, if any. The save is registered before it starts, so a removal
+   * issued later (even from a listener on the save's own synchronous events)
+   * waits for it and then deletes what it wrote. Without a pending removal,
+   * the write starts synchronously.
+   */
+  async #trackSave(
+    documentId: DocumentId,
+    save: () => Promise<void>
+  ): Promise<void> {
+    const settled = Promise.withResolvers<void>()
+    let saves = this.#savesInFlight.get(documentId)
+    if (!saves) {
+      saves = new Set()
+      this.#savesInFlight.set(documentId, saves)
+    }
+    saves.add(settled.promise)
+    try {
+      await save()
+    } finally {
+      settled.resolve()
+      saves.delete(settled.promise)
+      if (saves.size === 0) this.#savesInFlight.delete(documentId)
+    }
+  }
+
+  /**
+   * Waits until no removal of the document is pending. Callers check
+   * `#removals` first, so an uncontended load starts without yielding.
+   */
+  async #afterRemoval(documentId: DocumentId): Promise<void> {
+    let removal: Promise<void> | undefined
+    while ((removal = this.#removals.get(documentId))) await removal
+  }
+
+  async #writeDoc(documentId: DocumentId, doc: A.Doc<unknown>): Promise<void> {
     // Don't bother saving if the document hasn't changed
     if (!this.#shouldSave(documentId, doc)) return
 
@@ -250,12 +337,89 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
   }
 
   /**
-   * Removes the Automerge document with the given ID from storage
+   * Removes the Automerge document with the given ID from storage.
+   *
+   * @remarks
+   * Saves issued before it finish first; saves, loads and sync-state writes
+   * issued meanwhile wait until the removal is done. A save that never
+   * settles therefore holds up the removal, and with it later saves and
+   * loads of this document.
    */
   async removeDoc(documentId: DocumentId) {
+    const earlier = this.#removals.get(documentId)
+    const removal = this.#removeDoc(documentId, earlier)
+    const settled = removal.then(
+      () => {},
+      () => {}
+    )
+    this.#removals.set(documentId, settled)
+    try {
+      await removal
+    } finally {
+      if (this.#removals.get(documentId) === settled) {
+        this.#removals.delete(documentId)
+      }
+    }
+  }
+
+  async #removeDoc(documentId: DocumentId, earlier?: Promise<void>) {
+    // Forget before the first await, so saves already running leave the chunk
+    // list and saved heads alone.
+    this.forget(documentId)
+    // Let saves issued before this removal land first, including ones still
+    // waiting for an earlier removal. Take them now: a save issued later
+    // waits for this removal instead. A compaction's remove() that landed
+    // after the removal could delete a re-import of the same history, which
+    // writes the same snapshot key.
+    const saves = [...(this.#savesInFlight.get(documentId) ?? [])]
+    await earlier
+    await Promise.allSettled(saves)
     await this.#storageAdapter.removeRange([documentId, "snapshot"])
     await this.#storageAdapter.removeRange([documentId, "incremental"])
     await this.#storageAdapter.removeRange([documentId, "sync-state"])
+    // Anything that began before this point (a load, a save, or a re-import
+    // flushed while the removal was running) may have recorded heads or chunks
+    // for data that is now gone. Forget them again, and leave a heads floor
+    // that outranks them rather than no entry, which an older handle would
+    // overwrite.
+    this.forget(documentId)
+    this.#storedHeads.reset(documentId)
+  }
+
+  /**
+   * Drop the in-memory bookkeeping (last saved heads and known chunks) for a
+   * document. The next load rebuilds both from storage, and a save without
+   * them writes a full snapshot instead of an incremental. A save already in
+   * flight leaves its chunk untracked, so a later compaction can't delete it.
+   *
+   * @hidden
+   */
+  forget(documentId: DocumentId): void {
+    this.#storedHeads.delete(documentId)
+    this.#chunkInfos.delete(documentId)
+    this.#chunkGenerations.delete(documentId)
+  }
+
+  /**
+   * The document's chunk generation, assigned on first use. A save tracks its
+   * chunk only if the generation is unchanged once the write lands.
+   */
+  #chunkGeneration(documentId: DocumentId): number {
+    let generation = this.#chunkGenerations.get(documentId)
+    if (generation === undefined) {
+      generation = ++this.#lastChunkGeneration
+      this.#chunkGenerations.set(documentId, generation)
+    }
+    return generation
+  }
+
+  /**
+   * Number of documents with tracked chunks. For tests.
+   *
+   * @internal
+   */
+  get [kTrackedDocuments](): number {
+    return this.#chunkInfos.size
   }
 
   /**
@@ -266,7 +430,7 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
     doc: A.Doc<unknown>
   ): Promise<void> {
     const headsHandle = this.#storedHeads.lastSavedHeads(documentId)
-    const generation = this.#chunkGenerations.get(documentId)
+    const generation = this.#chunkGeneration(documentId)
     const sinceHeads = headsHandle.value
     if (!sinceHeads || sinceHeads.length === 0) {
       // No prior save recorded — save a full snapshot instead of calling
@@ -301,8 +465,8 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
           type: "incremental",
           size: binary.length,
         })
+        headsHandle.update(A.getHeads(doc))
       }
-      headsHandle.update(A.getHeads(doc))
     } else {
       return Promise.resolve()
     }
@@ -319,7 +483,7 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
     this.#compacting = true
     try {
       const headsHandle = this.#storedHeads.lastSavedHeads(documentId)
-      const generation = this.#chunkGenerations.get(documentId)
+      const generation = this.#chunkGeneration(documentId)
 
       const start = performance.now()
       const binary = A.save(doc)
@@ -342,6 +506,9 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
       await this.#storageAdapter.save(key, binary)
 
       for (const key of oldKeys) {
+        // Once the chunks are reset or forgotten, the old keys are no longer
+        // this save's to remove: a re-import may have written one again.
+        if (this.#chunkGenerations.get(documentId) !== generation) break
         await this.#storageAdapter.remove(key)
       }
 
@@ -352,8 +519,8 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
         newChunkInfos.push({ key, type: "snapshot", size: binary.length })
 
         this.#chunkInfos.set(documentId, newChunkInfos)
+        headsHandle.update(A.getHeads(doc))
       }
-      headsHandle.update(A.getHeads(doc))
     } finally {
       this.#compacting = false
     }
@@ -381,8 +548,12 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
     storageId: StorageId,
     syncState: A.SyncState
   ): Promise<void> {
+    const removal = this.#removals.get(documentId)
     const key = [documentId, "sync-state", storageId]
-    await this.#storageAdapter.save(key, A.encodeSyncState(syncState))
+    await this.#trackSave(documentId, async () => {
+      if (removal) await removal
+      await this.#storageAdapter.save(key, A.encodeSyncState(syncState))
+    })
   }
 
   /**
