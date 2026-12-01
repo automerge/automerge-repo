@@ -31,8 +31,8 @@ const EMPTY = new Uint8Array(0)
 
 /** Subduction's storage callbacks over a storage adapter. Stores exactly what
  * Subduction sends, keyed by tree and head; Subduction verifies on admission
- * and checks blob agreement on load. Each record is a signed/blob key pair,
- * written atomically by `saveBatch`.
+ * and checks blob agreement on full load. Each record is a signed/blob key
+ * pair, written atomically by `saveBatch`.
  */
 export class StorageBridge implements N.SedimentreeStorage {
   constructor(private readonly storage: SubductionStorageAdapterInterface) {}
@@ -85,6 +85,24 @@ export class StorageBridge implements N.SedimentreeStorage {
     })
   }
 
+  /** The signed envelopes of a kind's records, without reading their blobs.
+   * Rejects an incomplete record, as {@link #loadAll} does. */
+  async #loadAllSigned(tree: string, kind: Kind): Promise<Uint8Array[]> {
+    const signedPrefix = partPrefix(tree, kind, "signed")
+    const blobPrefix = partPrefix(tree, kind, "blob")
+    const [entries, blobKeys] = await Promise.all([
+      this.storage.loadPrefix(signedPrefix),
+      this.storage.list(blobPrefix),
+    ])
+    const blobs = new Set(blobKeys.map(key => key.slice(blobPrefix.length)))
+    if (
+      blobs.size !== entries.length ||
+      entries.some(([key]) => !blobs.has(key.slice(signedPrefix.length)))
+    )
+      throw new Error("Incomplete stored record")
+    return entries.map(([, signed]) => signed)
+  }
+
   #removeRecord(tree: string, kind: Kind, head: string) {
     return this.storage.removeBatch(recordKeys(tree, kind, head))
   }
@@ -122,6 +140,9 @@ export class StorageBridge implements N.SedimentreeStorage {
   loadAllCommits(tree: N.SedimentreeId) {
     return this.#loadAll(tree, "commits")
   }
+  loadAllCommitMetas(tree: N.SedimentreeId) {
+    return this.#loadAllSigned(tree, "commits")
+  }
   deleteCommit(tree: N.SedimentreeId, head: N.CommitId) {
     return this.#removeRecord(tree, "commits", head)
   }
@@ -147,6 +168,9 @@ export class StorageBridge implements N.SedimentreeStorage {
   }
   loadAllFragments(tree: N.SedimentreeId) {
     return this.#loadAll(tree, "fragments")
+  }
+  loadAllFragmentMetas(tree: N.SedimentreeId) {
+    return this.#loadAllSigned(tree, "fragments")
   }
   deleteFragment(tree: N.SedimentreeId, head: N.CommitId) {
     return this.#removeRecord(tree, "fragments", head)

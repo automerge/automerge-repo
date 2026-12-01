@@ -76,6 +76,22 @@ describe("StorageBridge", () => {
       ])
     })
 
+    it("loads every signed envelope without reading blobs", async () => {
+      const store = new CountingStore()
+      const bridge = new StorageBridge(store)
+      await save(bridge, head(1), bytes(1), bytes(11))
+      await save(bridge, head(2), bytes(2), bytes(12))
+      store.calls.length = 0
+      expect(await bridge[`loadAll${singular}Metas`](tree)).toEqual([
+        bytes(1),
+        bytes(2),
+      ])
+      expect(store.calls).toEqual([
+        `loadPrefix:${root}/${kind}/signed/`,
+        `list:${root}/${kind}/blob/`,
+      ])
+    })
+
     it("lists, loads and deletes per tree", async () => {
       const bridge = new StorageBridge(new DummySubductionStorageAdapter())
       await save(bridge, head(1), bytes(1), bytes(11))
@@ -107,6 +123,9 @@ describe("StorageBridge", () => {
           "Incomplete stored record"
         )
         await expect(bridge[`loadAll${plural}`](tree)).rejects.toThrow(
+          "Incomplete stored record"
+        )
+        await expect(bridge[`loadAll${singular}Metas`](tree)).rejects.toThrow(
           "Incomplete stored record"
         )
       }
