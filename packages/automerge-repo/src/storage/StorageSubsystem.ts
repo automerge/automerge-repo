@@ -194,7 +194,11 @@ export class StorageSubsystem extends EventEmitter<StorageSubsystemEvents> {
         this.#chunkInfos.set(documentId, chunkInfos)
       } else {
         this.#chunkInfos.delete(documentId)
-        this.#chunkGenerations.delete(documentId)
+        // A save still writing shares this generation; keep it so that save
+        // tracks its chunk and records its heads.
+        if (!this.#savesInFlight.has(documentId)) {
+          this.#chunkGenerations.delete(documentId)
+        }
       }
     }
 

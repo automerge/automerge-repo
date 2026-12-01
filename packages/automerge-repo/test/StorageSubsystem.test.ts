@@ -561,7 +561,17 @@ class GatedStorageAdapter extends DummyStorageAdapter {
     removeRange?: Promise<void>
     loadRange?: Promise<void>
     remove?: Promise<void>
+    save?: Promise<void>
   } = {}
+
+  /** Number of save() calls made, including any still held. */
+  savesStarted = 0
+
+  async save(key: StorageKey, data: Uint8Array): Promise<void> {
+    this.savesStarted++
+    await this.gates.save
+    return super.save(key, data)
+  }
 
   /** Hold only the removeRange() of this chunk type, if set. */
   removeRangeType?: string
@@ -887,6 +897,30 @@ describe("StorageSubsystem bookkeeping release", () => {
 
     assert.equal(await storage.loadDoc(documentId), null)
     assert.equal(storage[kTrackedDocuments], 0)
+  })
+
+  // find() on a document storage doesn't hold yet, while sync delivers it.
+  it("keeps a save that lands after an empty load tracked", async () => {
+    const adapter = new GatedStorageAdapter()
+    const storage = new StorageSubsystem(adapter)
+    const documentId = parseAutomergeUrl(generateAutomergeUrl()).documentId
+    const doc = A.from({ foo: "bar" })
+
+    const loadGate = Promise.withResolvers<void>()
+    const saveGate = Promise.withResolvers<void>()
+    adapter.gates.loadRange = loadGate.promise
+    adapter.gates.save = saveGate.promise
+    const load = storage.loadDoc(documentId)
+    const save = storage.saveDoc(documentId, doc)
+    loadGate.resolve()
+    assert.equal(await load, null)
+    saveGate.resolve()
+    await save
+
+    assert.equal(storage[kTrackedDocuments], 1, "the save tracks its chunk")
+    const writes = adapter.savesStarted
+    await storage.saveDoc(documentId, doc)
+    assert.equal(adapter.savesStarted, writes, "unchanged doc not rewritten")
   })
 })
 
