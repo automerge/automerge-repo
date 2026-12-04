@@ -5,7 +5,6 @@ import type {
   SedimentreeEvent as CoreEvent,
   SedimentreeId,
   SedimentreeSession,
-  SyncRoundResult,
 } from "../../src/sedimentree/index.js"
 
 /** Any event a session may yield, extension events of any kind included. */
@@ -23,11 +22,9 @@ export interface ScriptedSession {
   end(event?: SedimentreeEvent): Promise<void>
 }
 
-export const noPeers = (): SyncRoundResult => ({
-  roundId: "scripted",
-  marker: { sequence: 0, heads: [] },
-  outcome: "no-peers",
-  peers: [],
+export const lookupProgress = (state: "searching" | "idle") => ({
+  type: "lookup-progress" as const,
+  state,
 })
 
 /**

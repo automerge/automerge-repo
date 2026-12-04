@@ -89,6 +89,9 @@ describe("public Repo with native Subduction", () => {
         close() {
           updates.close()
         },
+        stopLookup() {
+          updates.stopLookup()
+        },
       }
     })
     return () => openings
@@ -207,6 +210,17 @@ describe("public Repo with native Subduction", () => {
     const receiver = await b.repo.find<State>(source.url)
     await ready(receiver, { count: 0 })
     const created = await fragmentKeys(a)
+    // Compaction is timer-driven. Hold fragment admission, rather than
+    // assuming the receiver observes every loose edit before the timer fires.
+    const fragments = deferred()
+    gates.push(fragments)
+    const engine = nodeOf(a.backend)
+    const add = engine.add.bind(engine)
+    vi.spyOn(engine, "add").mockImplementation((id, batch, options) =>
+      batch.fragments?.length
+        ? fragments.promise.then(() => add(id, batch, options))
+        : add(id, batch, options)
+    )
     let boundaries = 0
     while (boundaries < 2) {
       await source.change(doc => {
@@ -218,6 +232,7 @@ describe("public Repo with native Subduction", () => {
     // Loose commits sync before any compaction.
     await ready(receiver, { count })
     expect(await fragmentKeys(a)).toEqual(created)
+    fragments.resolve()
     // The writer compacts; the receiver gets its fragments pushed.
     await a.repo.flush()
     for (const p of [a, b])
@@ -240,7 +255,7 @@ describe("public Repo with native Subduction", () => {
     }
   }, 60000)
 
-  it("pushes single edits and a single compacted fragment without sync rounds", async () => {
+  it("pushes single edits and a single compacted fragment without a host round", async () => {
     const a = peer(),
       b = peer()
     const source = await a.repo.create<State>({ count: 0 })
@@ -249,7 +264,7 @@ describe("public Repo with native Subduction", () => {
     await ready(receiver, { count: 0 })
     const engine = nodeOf(a.backend)
     const rounds = vi.spyOn(engine, "syncWithAllPeers")
-    const pushedFragments = vi.spyOn(engine, "addFragment")
+    const writes = vi.spyOn(engine, "add")
     // Edit until exactly one boundary commit is due for compaction.
     do
       await source.change(doc => {
@@ -259,7 +274,15 @@ describe("public Repo with native Subduction", () => {
     const count = source.doc()!.count
     await ready(receiver, { count })
     await a.repo.flush()
-    expect(pushedFragments).toHaveBeenCalledOnce()
+    expect(
+      writes.mock.calls.filter(([, batch]) => batch.fragments?.length)
+    ).toEqual([
+      [
+        expect.any(String),
+        { commits: [], fragments: [expect.any(Object)] },
+        { sync: "forward" },
+      ],
+    ])
     await vi.waitFor(async () => {
       expect(
         (await b.storage.list("subduction/")).some(key =>
@@ -273,7 +296,7 @@ describe("public Repo with native Subduction", () => {
     expect(A.getHeads(reloaded.fullDoc())).toEqual(A.getHeads(source.fullDoc()))
   }, 60000)
 
-  it("propagates an import into an existing document with one sync round", async () => {
+  it("forwards an import into an existing document without a host round", async () => {
     const a = peer(),
       b = peer()
     const source = await a.repo.create<State>({ count: 0 })
@@ -290,7 +313,7 @@ describe("public Repo with native Subduction", () => {
     const { documentId } = parseAutomergeUrl(source.url)
     await a.repo.import<State>(A.save(fork), { docId: documentId })
     await ready(receiver, { count: 0, left: 3 })
-    expect(rounds).toHaveBeenCalledOnce()
+    expect(rounds).not.toHaveBeenCalled()
   }, 20000)
 
   it("syncs a boundary left loose by a crash alongside a later compacted fragment", async () => {
@@ -619,17 +642,34 @@ describe("public Repo with native Subduction", () => {
       b = peer()
     await connect(a, b)
     const engine = nodeOf(b.backend)
-    const sync = engine.syncWithAllPeers.bind(engine)
-    vi.spyOn(engine, "syncWithAllPeers").mockImplementation(async (...args) => {
-      const results = await sync(...args)
-      for (const response of Object.values(results)) response.success = false
-      return results
+    const load = engine.loadAndWatch.bind(engine)
+    vi.spyOn(engine, "loadAndWatch").mockImplementation((...args) => {
+      const updates = load(...args)
+      return {
+        async next() {
+          const next = await updates.next()
+          if (next.value?.type === "peerStates")
+            for (const peer of next.value.peers)
+              if (peer.status.state === "synced")
+                peer.status = { state: "unavailable" }
+          return next
+        },
+        [Symbol.asyncIterator]() {
+          return this
+        },
+        close() {
+          updates.close()
+        },
+        stopLookup() {
+          updates.stopLookup()
+        },
+      }
     })
     const url = generateAutomergeUrl()
     await expect(b.repo.find(url)).rejects.toThrow("unavailable")
   }, 10000)
 
-  it("still finds a present document after the empty-load round", async () => {
+  it("finds a present document after an empty local load", async () => {
     const a = peer(),
       b = peer()
     const source = await a.repo.create<State>({ count: 2 })
@@ -648,7 +688,7 @@ describe("public Repo with native Subduction", () => {
     }
   }, 10000)
 
-  it("loads a missing document from a peer with one explicit round", async () => {
+  it("loads a missing document from a peer without an explicit round", async () => {
     const a = peer(),
       b = peer()
     const source = await a.repo.create<State>({ count: 3 })
@@ -663,8 +703,8 @@ describe("public Repo with native Subduction", () => {
       doc.count = 4
     })
     await ready(receiver, { count: 4 })
-    // Only the empty-load round; loadAndWatch supplies the data and updates.
-    expect(rounds).toHaveBeenCalledOnce()
+    // loadAndWatch supplies data, completion, and subsequent updates.
+    expect(rounds).not.toHaveBeenCalled()
   }, 10000)
 
   it("returns stale local history immediately, then catches up from a peer", async () => {

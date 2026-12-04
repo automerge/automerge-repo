@@ -1,4 +1,4 @@
-import * as A from "@automerge/automerge"
+import "@automerge/automerge"
 import * as N from "@automerge/subduction"
 import { Repo } from "@automerge/automerge-repo/slim"
 import { sedimentreeId } from "@automerge/automerge-repo/sedimentree"
@@ -16,8 +16,7 @@ import {
   type TestSigner,
 } from "./transport.js"
 import { deferred } from "./storage.js"
-import { nodeOf, optionsOf } from "./native.js"
-import { extractRecords } from "@automerge/automerge-repo/sedimentree/automerge"
+import { nodeOf } from "./native.js"
 
 const tree = sedimentreeId("71".repeat(16) + "00".repeat(16))
 // Same shortened native Topic.toString(), different complete topic.
@@ -92,15 +91,6 @@ describe("real native ephemerals", () => {
       nodeOf(b.backend).getConnectedPeerIds(),
     ])
     return pair
-  }
-  function deliver(
-    callback: Function,
-    p: ReturnType<typeof peer>,
-    envelope: EphemeralEnvelope,
-    id = tree,
-    bytes = encodeEphemeral(envelope)
-  ) {
-    callback(id, p.signer.peerId(), bytes)
   }
   afterEach(async () => {
     releases.splice(0).forEach(release => release())
@@ -241,26 +231,16 @@ describe("real native ephemerals", () => {
     const left = await observe(a),
       right = await observe(b)
     const [wire] = await connect(a, b)
-    const unsubscribed = deferred(),
-      release = deferred()
-    releases.push(release.resolve)
     const native = nodeOf(a.backend)
-    const unsubscribe = native.unsubscribeEphemeral.bind(native)
-    vi.spyOn(native, "unsubscribeEphemeral").mockImplementation(
-      async topics => {
-        unsubscribed.resolve()
-        await release.promise
-        return unsubscribe(topics)
-      }
-    )
-    const subscribed = vi.spyOn(native, "subscribeEphemeral")
+    const control = vi.spyOn(wire, "sendBytes")
+    wire.pause()
     await left.session.close()
-    await unsubscribed.promise
+    await vi.waitFor(() => expect(control).toHaveBeenCalled(), wait)
     const fresh = await observe(a)
     await a.backend.store(tree, [])
     await a.backend.flush()
-    release.resolve()
-    await vi.waitFor(() => expect(subscribed).toHaveBeenCalledOnce(), wait)
+    wire.resume()
+    await settle()
     wire.pause()
     const sent = vi.spyOn(wire, "sendBytes")
     const publishing = fresh.session.publishEphemeral(message())
@@ -331,13 +311,15 @@ describe("real native ephemerals", () => {
     )
   })
 
-  it("gives each session its own payload and shares frozen metadata", async () => {
+  it("gives each session its own payload and freezes identity metadata", async () => {
     const a = peer(),
       b = peer()
     const one = await observe(b),
       two = await observe(b)
     const sent = message()
-    deliver(optionsOf(b.backend).onEphemeral!, a, sent)
+    const publishing = await observe(a)
+    await connect(a, b)
+    await publishing.session.publishEphemeral(sent)
     await vi.waitFor(() => {
       expect(ephemerals(one.events)).toHaveLength(1)
       expect(ephemerals(two.events)).toHaveLength(1)
@@ -349,81 +331,70 @@ describe("real native ephemerals", () => {
     expect(second.message.payload.buffer).not.toBe(first.message.payload.buffer)
     first.message.payload.fill(9)
     expect(second.message.payload).toEqual(sent.payload)
-    expect(second.message.origin).toBe(first.message.origin)
-    expect(second.sender).toBe(first.sender)
+    expect(second.message.origin).toEqual(first.message.origin)
+    expect(second.sender).toEqual(first.sender)
     expect(() => (first.message.origin.path as string[]).push("x")).toThrow(
       TypeError
     )
     expect(() => (first.sender.path as string[]).push("x")).toThrow(TypeError)
   })
 
-  it("drops malformed, inactive, and post-close callbacks synchronously", async () => {
+  it("drops malformed payloads and never observes an unrelated topic", async () => {
     const a = peer(),
       b = peer()
     const observed = await observe(b)
-    const callback = optionsOf(b.backend).onEphemeral!
-    deliver(callback, a, message(), tree, new Uint8Array([255]))
-    deliver(callback, a, message(), tree, new Uint8Array(65537))
-    deliver(callback, a, message(), other)
-    expect(ephemerals(observed.events)).toHaveLength(0)
-    await observed.session.close()
-    deliver(callback, a, message())
-    await b.backend.close()
-    deliver(callback, a, message())
-    expect(ephemerals(observed.events)).toHaveLength(0)
-  })
-
-  it("releases interests on iterator return and session close", async () => {
-    const a = peer()
-    const native = nodeOf(a.backend)
-    const subscribe = vi.spyOn(native, "subscribeEphemeral")
-    const unsubscribe = vi.spyOn(native, "unsubscribeEphemeral")
-    const first = await observe(a)
-    await observe(a)
-    expect(subscribe).toHaveBeenCalledOnce()
-    await first.session.close()
-    await a.backend.flush()
-    expect(unsubscribe).not.toHaveBeenCalled()
-    await iterators[1].return?.()
-    await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce(), wait)
-    const third = await observe(a)
-    await expect(
-      third.session.publishEphemeral(message())
-    ).resolves.toBeUndefined()
-    expect(unsubscribe).toHaveBeenCalledOnce()
-    const doc = A.change(
-      A.init<{ count: number }>({ actor: "aabbcc" }),
-      { time: 0 },
-      d => {
-        d.count = 1
-      }
-    )
-    const records = extractRecords(doc)
-    await a.backend.store(tree, records)
+    await connect(a, b)
+    const sender = nodeOf(a.backend)
+    await sender.publishEphemeral(tree, new Uint8Array([255]))
+    await sender.publishEphemeral(other, encodeEphemeral(message()))
+    await sender.publishEphemeral(tree, encodeEphemeral(message()))
     await vi.waitFor(
-      () =>
-        expect(
-          third.events.flatMap(e => (e.type === "records" ? e.records : []))
-        ).toEqual(records),
+      () => expect(ephemerals(observed.events)).toHaveLength(1),
       wait
     )
-    await third.session.close()
-    await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledTimes(2), wait)
+  })
+
+  it("shares one interest until the last watch closes, then reacquires it", async () => {
+    const a = peer(),
+      b = peer()
+    const first = await observe(a)
+    const second = await observe(a)
+    await connect(a, b)
+    const sender = nodeOf(b.backend)
+    const send = () => sender.publishEphemeral(tree, encodeEphemeral(message()))
+    await first.session.close()
+    await send()
+    await vi.waitFor(
+      () => expect(ephemerals(second.events)).toHaveLength(1),
+      wait
+    )
+    await iterators[1].return?.()
+    await settle()
+    const wire = wires[1]
+    const frames = vi.spyOn(wire, "sendBytes")
+    await send()
+    expect(frames).not.toHaveBeenCalled()
     const reopened = await observe(a)
-    expect(subscribe).toHaveBeenCalledTimes(3)
-    await expect(
-      reopened.session.publishEphemeral(message())
-    ).resolves.toBeUndefined()
+    await vi.waitFor(async () => {
+      await send()
+      expect(ephemerals(reopened.events).length).toBeGreaterThan(0)
+    }, wait)
+    await a.backend.deleteLocal(tree)
+    await settle()
+    frames.mockClear()
+    await send()
+    expect(frames).not.toHaveBeenCalled()
   })
 
   it("deleting another document leaves this session's ephemerals working", async () => {
     const a = peer(),
       b = peer()
     const observed = await observe(a)
-    const callback = optionsOf(a.backend).onEphemeral!
+    const remote = await observe(b)
+    await connect(a, b)
     const deleting = a.backend.deleteLocal(other)
     const publishing = observed.session.publishEphemeral(message())
-    deliver(callback, b, message())
+    await remote.session.publishEphemeral(message())
     await expect(publishing).resolves.toBeUndefined()
     await deleting
     await vi.waitFor(

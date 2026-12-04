@@ -175,16 +175,16 @@ describe("MemoryBackend exact-representation / no-network model", () => {
       })
       await backend.store(treeId(), [commit(n + 3)])
     }
-    expect(await event(iterator, "local-load-complete")).toMatchObject({
-      marker: { sequence: first.sequence, heads: [cid(1), cid(2), cid(3)] },
+    expect(await event(iterator, "local-load-complete")).toEqual({
+      type: "local-load-complete",
+      found: true,
     })
+    let sequence = first.sequence
     for (const n of [4, 5, 6]) {
       const live = await event(iterator, "records")
       expect(live).toMatchObject({ phase: "live", records: [commit(n)] })
-      expect(live.sequence).toBeGreaterThan(first.sequence)
-      expect(
-        (await event(iterator, "history-marker")).marker.sequence
-      ).toBeGreaterThan(live.sequence)
+      expect(live.sequence).toBeGreaterThan(sequence)
+      sequence = live.sequence
     }
   })
 
@@ -198,18 +198,17 @@ describe("MemoryBackend exact-representation / no-network model", () => {
     expect((await event(iterator, "records")).records).toEqual([
       commit(4, [cid(2), cid(3)]),
     ])
-    await event(iterator, "history-marker")
     await backend.store(treeId(), [input])
     await expectPending(iterator.next())
   })
 
-  it("does not prune readiness targets using unverified fragment boundaries", async () => {
+  it("delivers records without pruning commits on unverified fragment boundaries", async () => {
     const backend = create()
     await backend.store(treeId(), [commit(4, [cid(3)]), fragment(5)])
     const loaded = await initial(
       backend.open(treeId()).events[Symbol.asyncIterator]()
     )
-    expect(loaded.complete.marker.heads).toEqual([cid(4), cid(5)])
+    expect(loaded.records).toEqual([commit(4, [cid(3)]), fragment(5)])
   })
 
   it("retains a commit and fragment with the same head as distinct records", async () => {
@@ -327,26 +326,22 @@ describe("MemoryBackend exact-representation / no-network model", () => {
       backend.open(treeId()).events[Symbol.asyncIterator]()
     )
     expect(load.records).toEqual([child, f])
-    expect(load.complete.marker.heads).toEqual([cid(3), cid(4)])
     await backend.store(treeId(), [commit(2, [cid(1)]), commit(1)])
     load = await initial(backend.open(treeId()).events[Symbol.asyncIterator]())
     expect(load.records).toEqual([child, f, commit(2, [cid(1)]), commit(1)])
-    expect(load.complete.marker.heads).toEqual([cid(3), cid(4)])
   })
 
-  it("orders live history markers after data on every session", async () => {
+  it("delivers the same live batch after the local cut on every session", async () => {
     const backend = create()
     const iterators = [backend.open(treeId()), backend.open(treeId())].map(s =>
       s.events[Symbol.asyncIterator]()
     )
-    const cuts = await Promise.all(iterators.map(initial))
+    await Promise.all(iterators.map(initial))
     await backend.store(treeId(), [commit(2), commit(1)])
-    for (const [i, iterator] of iterators.entries()) {
+    for (const iterator of iterators) {
       const records = await event(iterator, "records")
-      const marker = await event(iterator, "history-marker")
-      expect(cuts[i].complete.marker.sequence).toBeLessThan(records.sequence)
-      expect(records.sequence).toBeLessThan(marker.marker.sequence)
-      expect(marker.marker.heads).toEqual([cid(1), cid(2)])
+      expect(records.phase).toBe("live")
+      expect(records.records).toEqual([commit(2), commit(1)])
     }
   })
 
@@ -360,7 +355,6 @@ describe("MemoryBackend exact-representation / no-network model", () => {
     await settled(backend.flush())
     await write
     await event(iterator, "records")
-    await event(iterator, "history-marker")
     await expectPending(iterator.next())
   })
 
@@ -371,7 +365,6 @@ describe("MemoryBackend exact-representation / no-network model", () => {
     for (let n = 1; n <= 20; n++) await backend.store(treeId(), [commit(n)])
     for (let n = 1; n <= 20; n++) {
       expect((await event(iterator, "records")).records).toEqual([commit(n)])
-      await event(iterator, "history-marker")
     }
     await expectPending(iterator.next())
   })
@@ -383,9 +376,7 @@ describe("MemoryBackend exact-representation / no-network model", () => {
     expect((await event(iterator, "records")).records).toEqual([commit(1)])
     await backend.store(treeId(), [commit(3)])
     expect((await event(iterator, "records")).records).toEqual([commit(2)])
-    expect((await event(iterator, "local-load-complete")).marker.heads).toEqual(
-      [cid(1), cid(2)]
-    )
+    expect((await event(iterator, "local-load-complete")).found).toBe(true)
     const live = await event(iterator, "records")
     expect(live.phase).toBe("live")
     expect(live.records).toEqual([commit(3)])
