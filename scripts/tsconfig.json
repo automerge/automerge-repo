@@ -4,7 +4,11 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    // The scripts run directly with Node's type stripping, which only accepts
+    // erasable syntax and needs type-only imports to be marked as such.
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true
   },
   "include": ["**/*.ts"]
 }

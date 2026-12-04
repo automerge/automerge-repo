@@ -45,7 +45,7 @@ jobs:
           registry-url: "https://registry.npmjs.org"
           cache: pnpm
       - name: Test release scripts
-        run: node --test scripts/version.test.mjs
+        run: node --test scripts/version.test.ts
       - name: Install
         run: pnpm install
       - name: Build

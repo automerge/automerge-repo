@@ -1,6 +1,5 @@
 {
   "name": "@automerge/automerge-repo-monorepo",
-  "version": "2.6.0-alpha.5",
   "description": "Automerge Repo monorepo",
   "main": "packages/automerge-repo/dist/index.js",
   "repository": "https://github.com/automerge/automerge-repo",
@@ -9,7 +8,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "version:bump": "node scripts/version.mjs bump",
+    "version:bump": "node scripts/version.ts bump",
     "build": "pnpm -r build && pnpm run check:bundles",
     "build:docs": "typedoc",
     "dev:demo": "pnpm -F @automerge/automerge-repo-demo-todo dev",

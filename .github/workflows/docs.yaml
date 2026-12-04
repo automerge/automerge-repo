@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - package.json
+      - release-groups.json
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   check-version:
-    name: Check for a version change
+    name: Check for a release
     runs-on: ubuntu-latest
     outputs:
       changed: ${{ steps.version.outputs.changed }}
@@ -28,9 +28,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Detect version change
+      - name: Detect changed release groups
         id: version
-        uses: ./.github/actions/detect-version-change
+        uses: ./.github/actions/detect-changed-groups
         with:
           before: ${{ github.event.before }}
           after: ${{ github.sha }}
