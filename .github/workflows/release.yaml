@@ -6,10 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The existing v-prefixed tag to publish
+        description: The existing release tag (<tagPrefix><version>) to publish
         required: true
         type: string
-  # Keep the tag trigger so tags pushed by a maintainer are handled too.
+  # Keep the tag trigger so tags pushed by a maintainer are handled too. List
+  # one "<tagPrefix>*" pattern per group in release-groups.json;
+  # `version.ts check` fails if one is missing.
   push:
     tags:
       - "v*"
@@ -18,7 +20,7 @@ permissions:
   contents: write
   id-token: write
 
-# Serialize releases because versions can share npm dist-tags.
+# Serialize releases because versions of a group share npm dist-tags.
 concurrency:
   group: publish-release
   cancel-in-progress: false
@@ -26,7 +28,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Publish packages
+    name: Publish release group
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
@@ -51,17 +53,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          node scripts/version.mjs check --tag "$RELEASE_TAG"
-
-      - name: Select npm dist-tag
-        id: channel
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          channel="$(node scripts/version.mjs dist-tag "$RELEASE_TAG")"
-
-          echo "dist-tag=$channel" >> "$GITHUB_OUTPUT"
+          node scripts/version.ts check --tag "$RELEASE_TAG"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -72,10 +64,10 @@ jobs:
       - name: Run tests
         run: pnpm test
 
+      # Builds and tests cover the whole workspace, but only the tag's group
+      # is published, under the npm dist-tag selected from its version.
       - name: Publish packages
-        env:
-          NPM_DIST_TAG: ${{ steps.channel.outputs.dist-tag }}
-        run: pnpm -r publish --no-git-checks --tag "$NPM_DIST_TAG"
+        run: node scripts/version.ts publish "$RELEASE_TAG" --no-git-checks
 
       - name: Create GitHub release
         env:

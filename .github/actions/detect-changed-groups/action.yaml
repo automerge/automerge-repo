@@ -1,0 +1,30 @@
+name: Detect changed release groups
+description: List the release groups whose version changed between two commits
+
+inputs:
+  before:
+    description: Commitish containing the previous versions
+    default: HEAD~1
+  after:
+    description: Commitish containing the new versions
+    default: HEAD
+
+outputs:
+  changed:
+    description: Whether any group's version changed
+    value: ${{ steps.detect.outputs.changed }}
+  groups:
+    description: Space-separated names of the groups whose version changed
+    value: ${{ steps.detect.outputs.groups }}
+
+runs:
+  using: composite
+  steps:
+    - id: detect
+      shell: bash
+      env:
+        BEFORE: ${{ inputs.before }}
+        AFTER: ${{ inputs.after }}
+      run: >-
+        node "$GITHUB_WORKSPACE/scripts/version.ts"
+        changed --github-output "$BEFORE" "$AFTER"

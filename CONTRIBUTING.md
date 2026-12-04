@@ -33,16 +33,43 @@ There are two things you might want to know here. Firstly "how do I release a ne
 
 ### What is a release
 
-This package is a monorepo. Every directory in `./packages` is a separate package which is released on `npm`. At the moment we version all of these packages together. The version in the top level `package.json` is the version that is used for all of the packages.
+This package is a monorepo. Every directory in `./packages` is a separate package which is released on `npm`. Packages are versioned in _release groups_: every package in a group shares the group's version and is released together with the rest of the group. Release groups are defined in [`release-groups.json`](./release-groups.json), which maps each group's name to:
 
-We use GitHub Actions to actually automate the release process. There is a github action which publishes the whole monorepo to `npm` any time a new tag of the form `v*` is pushed to the repository and the tag matches the version in the top level `package.json`. (This action also checks that the tag matches the version in the `package.json` in each package directory.)
+- `version`: the group's version, either `X.Y.Z` or `X.Y.Z-<channel>.n`.
+- `tagPrefix`: the prefix of the group's Git tags, either `v` or `<name>-v`. A release is tagged `<tagPrefix><version>`.
+- `packages`: the group's workspace package directories, each written out relative to the repository root (for example `packages/automerge-repo`).
 
-If we were just to have this action then releasing a new package would involve manually updating all the versions in all the `package.json` files, then merging a PR, then pushing a tag. This is all very onerous and automatable though. To make it easier we do a few things:
+At the moment there is a single group, `default`, which contains every package and example and is tagged `v<version>`. Every workspace package must be listed in exactly one group, so adding a package means adding its directory to a group; CI fails otherwise. To give a package its own version, add a group for it, move the package's directory from `default` to the new group, and add a `"<tagPrefix>*"` tag pattern to `on.push.tags` in [`release.yaml`](./.github/workflows/release.yaml) (also enforced by CI). For example, with `default` abridged:
 
-- Use the `./scripts/version.mjs` script to update the version in all the `package.json` files to match that in the top level `package.json`
-- Any time the `package.json` version on `main` changes there is a github action which (again using the `./scripts/version.mjs` script) checks if there is a new version and if so creates a new tag
+```json
+{
+  "default": {
+    "version": "3.0.0",
+    "tagPrefix": "v",
+    "packages": [
+      "packages/automerge-repo",
+      "packages/automerge-repo-subduction",
+      "examples/react-todo"
+    ]
+  },
+  "keyhive": {
+    "version": "0.9.0",
+    "tagPrefix": "keyhive-v",
+    "packages": ["packages/automerge-repo-keyhive"]
+  }
+}
+```
 
-The final step is a slight lie. Tags created by GitHub Actions don't trigger further actions. This means that the publish action doesn't run when tags are created by the merge PR action. Thus in the merge PR action we programmatically trigger the publish action as well as creating the new tag.
+We use GitHub Actions to automate the release process. The publish workflow runs whenever a release tag is pushed. It checks that the tag is `<tagPrefix><version>` for one group's current version and that every package in that group has that version, builds and tests the whole monorepo, and then publishes only that group's packages to `npm`.
+
+If we just had this workflow, releasing a group would involve manually updating all the versions in its `package.json` files, then merging a PR, then pushing a tag. This is onerous and automatable, so we do a few things:
+
+- Use the `./scripts/version.ts` script (`pnpm version:bump`) to update the version in each package's `package.json` to match its group's version in `release-groups.json`
+- Any time `release-groups.json` changes on `main`, a GitHub Actions workflow (again using `./scripts/version.ts`) works out which groups' versions changed and creates a release tag for each of them
+
+The last step is a slight simplification. Tags created by GitHub Actions don't trigger further workflows, so the tag-creating workflow also explicitly starts the publish workflow for each tag it creates.
+
+Run `node scripts/version.ts help` for the script's full documentation.
 
 ### npm release channels
 
@@ -58,15 +85,18 @@ letters, digits, or hyphens, and a nonnegative integer suffix without leading
 zeros. `latest` is reserved for stable releases. Channels starting with `v` and a
 digit are rejected to avoid npm's version-range naming restrictions.
 
-Publishing moves the selected dist-tag even if it currently points to a higher
-version. Releases from different branches that share a channel overwrite the
-same dist-tag.
+npm dist-tags belong to each package, so groups never move each other's
+dist-tags. Publishing moves the selected dist-tag even if it currently points to
+a higher version. Releases of a group from different branches that share a
+channel overwrite the same dist-tag.
 
 ### How to release
 
-To release a new version:
+To release a new version of a release group:
 
-1. Update the version in the top level `package.json` to the desired version
-2. Run `npm run version:bump` to update the version in all the `package.json` files in the `./packages` directory
+1. Update the group's `version` in `release-groups.json` to the desired version
+2. Run `pnpm version:bump` to update the version in the `package.json` of every package in the group
 3. Push the changes to a new PR
 4. Merge the PR
+
+Several groups can be released by the same PR; each group gets its own tag and publish run.
