@@ -1,0 +1,90 @@
+# Changelog
+
+All packages in this monorepo share one version. This changelog follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) from v3 onward.
+For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/automerge-repo/releases).
+
+## [Unreleased]
+
+None
+
+## [3.0.0-beta.0] - 2026-11-27
+
+First beta of Automerge Repo v3, built around a unified Sedimentree backend
+interface and the Subduction backend. See
+[Changes from v2](https://github.com/automerge/automerge-repo/blob/v3.0.0-beta.0/packages/automerge-repo/README.md#changes-from-v2)
+for the v2-to-v3 reference table.
+
+### Breaking
+
+- Replaced `Repo` options `network`, `storage`, `sharePolicy`, `shareConfig`,
+  and `denylist` with a single `backend` option implementing the Sedimentree
+  backend contract (defaults to `MemoryBackend`).
+- Made `repo.create()`, `repo.import()`, `repo.clone()`, `repo.delete()`,
+  `handle.change()`, and `handle.changeAt()` asynchronous. `handle.change()`
+  resolves once the edit is stored locally; write failures reject rather than
+  retrying, block further local edits on that document, and cause
+  `repo.flush()` to reject.
+- Split `RepoConfig.peerId` / `repo.peerId` into `RepoConfig.id` / `repo.id`
+  (a `RepoId`) and the backend's authenticated `backend.peerId`. Removed
+  `repo.peers`, `StorageId`, `doc-metrics`, `ephemeral-message-outbound`,
+  `handle.whenReady()`, and `handle.inState()`.
+- Moved ephemeral messaging (`handle.broadcast()`, `ephemeral-message` event)
+  from core `DocHandle` into a backend handle extension provided by
+  `@automerge/automerge-repo-subduction`. `ephemeral-message` payloads now
+  carry both authenticated `senderId` and `originId` (`EphemeralMessagePayload`
+  from `@automerge/automerge-repo-subduction`).
+- Updated `Presence` to key peers by `originId` and accept any
+  `PresenceHandle` (`Presence<State>` instead of `Presence<State, DocType>`).
+- Widened document IDs to 32 bytes. Existing 16-byte IDs and URLs remain
+  accepted and keep their URLs.
+- Renamed `remote-heads` payload `storageId` to `peerId` and replaced
+  `getRemoteHeads(storageId)` / `getSyncInfo(storageId)` with
+  `getSyncInfo(peerId)`.
+- Reported the underlying Automerge operation in `change` events'
+  `patchInfo.source` (`"change"`, `"changeAt"`, `"merge"`, or
+  `"loadIncremental"`) instead of always `"change"`.
+- `react-hooks` / `@automerge/react`: removed `useLocalAwareness` and
+  `useRemoteAwareness` (use `usePresence`); `useDocument`'s change function now
+  returns `Promise<void>`.
+- `svelte-store`: `store.change()` now returns `Promise<void>`.
+
+### Added
+
+- `repo.query(id)` returning an observable `DocumentQuery` (`state()` and
+  `subscribe()`) for tracking document loading states (`loading`, `ready`,
+  `unavailable`, `deleted`, `failed`), and `AbortSignal` support on
+  `repo.find(id, { signal })`.
+- `handle.hasHeads(heads)` to check whether a document contains given heads.
+- Pluggable document types (`DocType`) via `repo.create(init, { docType })`,
+  `repo.find(id, { docType })`, and `repo.query(id, { docType })`.
+- Typed backend handle extensions (`HandleExtensionSpec`, `HandleOf<Repo, T>`)
+  so handles returned by `Repo` expose backend-specific methods and events.
+- Subduction backend packages: `@automerge/automerge-repo-subduction` (with
+  signal-based `syncPolicy` and configurable `mintDocumentId`),
+  `@automerge/automerge-repo-subduction-storage-indexeddb`, and
+  `@automerge/automerge-repo-subduction-network-websocket`.
+- `react-hooks` / `@automerge/react`: `createRepoHooks(repo)` factory returning
+  a repo-scoped `RepoProvider` and hooks typed with the backend's handle
+  extensions.
+- `solid-primitives`: `createRepoPrimitives(repo)` factory returning a
+  repo-scoped `RepoProvider` and primitives typed with the backend's handle
+  extensions.
+
+### Deprecated
+
+- `repo.findWithProgress()` in favour of `repo.query()`.
+
+### Removed
+
+- Legacy v2 network and storage adapter packages:
+  `@automerge/automerge-repo-network-websocket`,
+  `@automerge/automerge-repo-network-broadcastchannel`,
+  `@automerge/automerge-repo-network-messagechannel`,
+  `@automerge/automerge-repo-storage-indexeddb`, and
+  `@automerge/automerge-repo-storage-nodefs`.
+- Legacy wrappers and starter templates: `@automerge/automerge-vanillajs`,
+  `create-repo-node-app`, and `create-vite-app`.
+
+[Unreleased]: https://github.com/automerge/automerge-repo/compare/v3.0.0-beta.0...HEAD
+[3.0.0-beta.0]: https://github.com/automerge/automerge-repo/releases/tag/v3.0.0-beta.0

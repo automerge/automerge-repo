@@ -20,7 +20,12 @@
 
 import { spawnSync } from "node:child_process"
 import type { SpawnSyncReturns } from "node:child_process"
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import path, { dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -28,6 +33,7 @@ const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const ROOT_PACKAGE_PATH = path.join(REPO_ROOT, "package.json")
 const CONFIG_FILE = "release-groups.json"
 const CONFIG_PATH = path.join(REPO_ROOT, CONFIG_FILE)
+const DEFAULT_CHANGELOG_PATH = path.join(REPO_ROOT, "CHANGELOG.md")
 const RELEASE_WORKFLOW_PATH = path.join(
   REPO_ROOT,
   ".github",
@@ -40,6 +46,7 @@ const usage = `Usage:
   version.ts check [--tag <tag>]
   version.ts dist-tag <tag>
   version.ts changed [--github-output] [<before commitish>] [<after commitish>]
+  version.ts notes <tag> [--file <path>]
   version.ts tag <group> [<commitish>]
   version.ts publish <tag> [<pnpm publish argument>...]
   version.ts help
@@ -85,6 +92,11 @@ Commands:
     file named by $GITHUB_OUTPUT: "changed" (true or false) and "groups"
     (the space-separated group names), and print a summary.
 
+  notes <tag> [--file <path>]
+    Print the changelog section for a release tag's version from
+    CHANGELOG.md (or --file). Print nothing when the changelog or section is
+    missing or empty.
+
   tag <group> [<commitish>]
     Create the annotated local release tag of a group's version at a commit,
     defaulting to HEAD, and print its name. Succeed if that tag already
@@ -112,6 +124,7 @@ type Command =
   | { kind: "check"; tag: string | undefined }
   | { kind: "dist-tag"; tag: string }
   | { kind: "changed"; githubOutput: boolean; before: string; after: string }
+  | { kind: "notes"; tag: string; file: string | undefined }
   | { kind: "tag"; group: string; commitish: string }
   | { kind: "publish"; tag: string; pnpmArgs: string[] }
 
@@ -147,6 +160,13 @@ function parseCommand([name, ...args]: string[]): Command {
       const [before = "HEAD~1", after = "HEAD"] = commitishes
       return { kind: "changed", githubOutput, before, after }
     }
+    case "notes":
+      if (args.length === 1)
+        return { kind: "notes", tag: args[0], file: undefined }
+      if (args.length === 3 && args[1] === "--file") {
+        return { kind: "notes", tag: args[0], file: args[2] }
+      }
+      throw new UsageError()
     case "tag":
       if (args.length < 1 || args.length > 2) throw new UsageError()
       return { kind: "tag", group: args[0], commitish: args[1] ?? "HEAD" }
@@ -170,6 +190,8 @@ function execute(command: Command): void {
       return console.log(parseTag(command.tag, readConfig()).version.distTag)
     case "changed":
       return changed(command)
+    case "notes":
+      return printReleaseNotes(command.tag, command.file)
     case "tag":
       return createTag(command.group, command.commitish)
     case "publish":
@@ -244,6 +266,75 @@ function changed({
       ? `Release groups with a new version: ${names.join(" ")}`
       : "No release group version changed"
   )
+}
+
+function printReleaseNotes(tag: string, file: string | undefined): void {
+  const { version } = parseTag(tag, readConfig())
+  const changelogPath = file ?? DEFAULT_CHANGELOG_PATH
+  if (file === undefined && !existsSync(changelogPath)) return
+
+  const contents = readFileSync(changelogPath, "utf8")
+  const notes = extractChangelogSection(contents, version.text)
+  if (notes.length > 0) process.stdout.write(`${notes}\n`)
+}
+
+function extractChangelogSection(contents: string, version: string): string {
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const targetHeading = new RegExp(
+    `^##\\s+(?:\\[${escaped}\\]|${escaped})(?:\\s|$)`
+  )
+  const lines = contents.replace(/\r\n/g, "\n").split("\n")
+
+  let fence: string | null = null
+  let collecting = false
+  const body: string[] = []
+
+  for (const line of lines) {
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(line)
+    if (fenceMatch) {
+      if (fence === null) {
+        fence = fenceMatch[1]
+      } else {
+        // A closing fence is only the opening character, at least as long.
+        const trimmed = line.trimEnd()
+        if (
+          trimmed.length >= fence.length &&
+          trimmed === fence[0].repeat(trimmed.length)
+        ) {
+          fence = null
+        }
+      }
+    }
+
+    if (fence === null && /^##\s+/.test(line)) {
+      if (collecting) break
+      if (targetHeading.test(line)) {
+        collecting = true
+        continue
+      }
+    }
+
+    if (collecting) body.push(line)
+  }
+
+  if (!collecting) return ""
+
+  // Drop trailing reference-link definitions (e.g. `[Unreleased]: https://...`)
+  // and surrounding blank lines when extracting the final section in the file.
+  let end = body.length
+  while (end > 0) {
+    const line = body[end - 1]
+    if (line.trim() === "" || /^\[[^\]]+\]:\s+\S+/.test(line)) {
+      end -= 1
+    } else {
+      break
+    }
+  }
+
+  let start = 0
+  while (start < end && body[start].trim() === "") start += 1
+
+  return body.slice(start, end).join("\n")
 }
 
 function createTag(name: string, commitish: string): void {
