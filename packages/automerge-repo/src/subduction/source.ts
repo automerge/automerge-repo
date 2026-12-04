@@ -22,7 +22,6 @@ import { ConnectionManager } from "./ConnectionManager.js"
 import type { StorageId } from "../storage/types.js"
 import type { UrlHeads } from "../types.js"
 import { mergeArrays } from "../helpers/mergeArrays.js"
-import { semaphore } from "../helpers/semaphore.js"
 import { throttle, type ThrottledFunction } from "../helpers/throttle.js"
 import { makeYielder, yieldToMacrotask } from "../helpers/yield.js"
 import { makeLogger, type Logger } from "../Logger.js"
@@ -61,15 +60,6 @@ const SHUTDOWN_SYNC_TIMEOUT_MS = 5_000
  */
 const SHUTDOWN_IDLE_TIMEOUT_MS = 5_000
 
-/**
- * Default cap on how many stale-blob deletes run concurrently during a
- * compaction pass. A long-lived doc can accumulate a large stale set, and
- * without a cap every delete would fire at once and flood the storage
- * adapter. Override per-Repo via
- * `RepoConfig.subductionCompactionDeleteConcurrency`.
- */
-const DEFAULT_COMPACTION_DELETE_CONCURRENCY = 16
-
 // ── Per-sedimentree state ───────────────────────────────────────────────
 //
 // `initializing`: suppress individual commit-saved events. The handle
@@ -106,7 +96,7 @@ interface SedimentreeEntry {
   // Save tracking
   lastSavedHeads: Set<string>
   /**
-   * Hashes that subduction is known to have (either we pushed them, or
+   * Loose-commit hashes that subduction is known to have (either we pushed them, or
    * subduction received them from a peer and fired `commit-saved` /
    * `fragment-saved`). Used in two places:
    *
@@ -122,33 +112,17 @@ interface SedimentreeEntry {
    * so the set's logical size is `loose commits + fragment heads` —
    * bounded by automerge's compaction policy, not by total history.
    */
-  knownHashes: Set<string>
+  knownCommits: Set<string>
   /**
-   * Hashes of commits we currently believe are persisted to local
-   * storage as loose-commit records (not as part of a fragment).
-   *
-   * Updated:
-   *  - After `storeBuiltBatch` succeeds in `#saveNewCommits`, for each new
-   *    commit we just wrote.
-   *  - In the `commit-saved` event handler, for commits the bridge
-   *    persisted on our behalf (typically inbound from peers).
-   *
-   * Drained by `#compactAbsorbed`: after every successful save we
-   * diff this set against `Automerge.getCommits(doc)` and `remove`
-   * any hash that's no longer reported by automerge (i.e. has been
-   * absorbed into a fragment). The disk footprint then shrinks to
-   * track the level-0 layer, not the full history of commits we
-   * ever wrote.
+   * Same as `knownCommits`, for fragment heads. Kept separate because a
+   * loose commit and a fragment can share a head hash: when a save cuts
+   * into a fragment, the commit at the cut ("little C") is pushed as a
+   * loose commit, and later the whole fragment ending there ("big C") is
+   * pushed under the same hash. One set would make each hide the other.
    */
-  persistedCommitHashes: Set<string>
+  knownFragments: Set<string>
   /**
-   * Symmetric counterpart to `persistedCommitHashes` for fragment
-   * records. Fragments get absorbed into higher-level fragments the
-   * same way commits do; this set lets us garbage-collect those too.
-   */
-  persistedFragmentHashes: Set<string>
-  /**
-   * Promise for the in-flight `#compactAbsorbed` pass, or `null` if
+   * Promise for the in-flight `#compact` pass, or `null` if
    * none is running. Compaction is fire-and-forget from the save
    * loop's perspective — the save returns as soon as `storeBuiltBatch`
    * resolves — but `flush()` awaits this so callers can observe a
@@ -193,8 +167,9 @@ interface SedimentreeEntry {
   /**
    * Hashes of blobs that arrived and were persisted but that the interceptor
    * could not transform yet (their decryption key had not arrived).
-   * `#compactAbsorbed` would otherwise classify them as absorbed into a fragment
-   * and delete them before we are able to decrypt them.
+   * `#compact` skips the entry while this is non-empty, so a blob whose
+   * key arrives after the retention window is not deleted before we can
+   * decrypt it.
    */
   untransformedHashes: Set<string>
 
@@ -293,6 +268,13 @@ export interface SubductionTimeouts {
   healMaxAttempts?: number
 }
 
+/** A stored blob with the record it belongs to. */
+type KeyedBlob = {
+  kind: "commit" | "fragment"
+  idHex: string
+  blob: Uint8Array
+}
+
 /** Intercepts and transforms incoming and outgoing blobs (e.g., for E2EE). */
 export interface BlobInterceptor {
   /**
@@ -364,10 +346,18 @@ export interface SubductionSourceOptions {
   timeouts?: SubductionTimeouts
 
   /**
-   * Max number of stale-blob deletes to run concurrently during a compaction
-   * pass. Defaults to {@link DEFAULT_COMPACTION_DELETE_CONCURRENCY}.
+   * @deprecated Ignored. Compaction now runs inside Subduction
+   * (`Subduction.compact`), which issues its own deletes.
    */
   compactionDeleteConcurrency?: number
+
+  /**
+   * How long, in milliseconds, compaction keeps a loose commit or
+   * fragment after a deeper fragment first covers it. While kept, a peer
+   * that still holds those loose commits can be recognised and sent what
+   * it needs to prune them. Defaults to Subduction's default (24 hours).
+   */
+  compactRetainMs?: number
 
   blobInterceptor?: BlobInterceptor
 }
@@ -383,7 +373,7 @@ export class SubductionSource implements DocumentSource {
   #scheduler: SyncScheduler
   #syncTimeoutMs: number
   #syncTimeout: number | null
-  #compactionDeleteConcurrency: number
+  #compactRetainMs: number | undefined
   #blobInterceptor?: BlobInterceptor
   #onRemoteHeadsChanged?: OnRemoteHeadsChanged
   #onConnectionChanged?: (connected: boolean) => void
@@ -416,7 +406,7 @@ export class SubductionSource implements DocumentSource {
     priority = 2,
     policy,
     timeouts,
-    compactionDeleteConcurrency = DEFAULT_COMPACTION_DELETE_CONCURRENCY,
+    compactRetainMs,
     blobInterceptor,
   }: SubductionSourceOptions) {
     this.#blobInterceptor = blobInterceptor
@@ -424,7 +414,7 @@ export class SubductionSource implements DocumentSource {
     this.priority = priority
     this.#syncTimeoutMs = timeouts?.syncMs ?? DEFAULT_SYNC_TIMEOUT_MS
     this.#syncTimeout = this.#syncTimeoutMs
-    this.#compactionDeleteConcurrency = compactionDeleteConcurrency
+    this.#compactRetainMs = compactRetainMs
     // Default roundtrip deadline forwarded to the Subduction constructor.
     // The field must be *omitted* (not passed as `undefined`) to get the
     // wasm built-in default (30 s) — passing `undefined` is coerced to a
@@ -520,14 +510,10 @@ export class SubductionSource implements DocumentSource {
     }
 
     this.#storage.on("commit-saved", (sid, commitId, blob) => {
-      const entry = this.#entries.get(sid.toString())
-      if (entry) entry.persistedCommitHashes.add(commitId.toHexString())
-      this.#handleDataFound(sid, commitId, blob)
+      this.#handleDataFound(sid, commitId, blob, "commit")
     })
     this.#storage.on("fragment-saved", (sid, fragmentHead, blob) => {
-      const entry = this.#entries.get(sid.toString())
-      if (entry) entry.persistedFragmentHashes.add(fragmentHead.toHexString())
-      this.#handleDataFound(sid, fragmentHead, blob)
+      this.#handleDataFound(sid, fragmentHead, blob, "fragment")
     })
 
     // ── Sync scheduler ────────────────────────────────────────────────
@@ -615,7 +601,12 @@ export class SubductionSource implements DocumentSource {
 
   // ── Storage events ──────────────────────────────────────────────────
 
-  #handleDataFound(id: SedimentreeId, commitId: CommitId, blob: Uint8Array) {
+  #handleDataFound(
+    id: SedimentreeId,
+    commitId: CommitId,
+    blob: Uint8Array,
+    kind: "commit" | "fragment"
+  ) {
     const entry = this.#entries.get(id.toString())
     if (!entry) return
 
@@ -643,12 +634,13 @@ export class SubductionSource implements DocumentSource {
     //   (b) a duplicate delivery (e.g. both sync backends delivered the
     //       same commit). Already buffered or applied.
     const hex = commitId.toHexString()
-    if (entry.knownHashes.has(hex)) return
+    const known = kind === "commit" ? entry.knownCommits : entry.knownFragments
+    if (known.has(hex)) return
 
     // Record the hash synchronously so concurrent saves and duplicate
     // deliveries see it immediately, even before the microtask flush
     // applies the blob to the handle.
-    entry.knownHashes.add(hex)
+    known.add(hex)
 
     if (this.#blobInterceptor) {
       // E2EE path: each blob has to be async-transformed before it can
@@ -780,10 +772,9 @@ export class SubductionSource implements DocumentSource {
       needsResync: false,
       syncSettled: Promise.resolve(),
       lastSavedHeads: new Set(),
-      knownHashes: new Set(),
-      persistedCommitHashes: new Set(),
+      knownCommits: new Set(),
+      knownFragments: new Set(),
       untransformedHashes: new Set(),
-      persistedFragmentHashes: new Set(),
       compactionInFlight: null,
       flushSave: throttledSave,
       saveSettled,
@@ -813,13 +804,10 @@ export class SubductionSource implements DocumentSource {
       }
     })()
 
-    // Seed `persistedCommitHashes` / `persistedFragmentHashes` from
-    // what's already on disk so the first compaction pass can clean
-    // up defunct records left over from a previous process. Without
-    // this, the sets would only ever reflect saves observed by this
-    // process; data hydrated from disk would be invisible to
-    // compaction even though it may be defunct relative to the
-    // current minimal sedimentree.
+    // Seed `knownCommits` / `knownFragments` from what's already on
+    // disk so a reload attach does not re-persist records it already
+    // has, then run a compaction pass for records a previous process
+    // left behind.
     void (async () => {
       try {
         const entry = this.#entries.get(sidStr)
@@ -830,28 +818,22 @@ export class SubductionSource implements DocumentSource {
         ])
         for (const c of commitIds) {
           const hex = c.toHexString()
-          entry.persistedCommitHashes.add(hex)
-          // Mirror into knownHashes so a reload attach does not re-persist
+          // Mirror into knownCommits so a reload attach does not re-persist
           // commits already on disk (same hex as Automerge fragment metadata).
-          entry.knownHashes.add(hex)
+          entry.knownCommits.add(hex)
         }
         for (const f of fragmentIds) {
           const hex = f.toHexString()
-          entry.persistedFragmentHashes.add(hex)
-          entry.knownHashes.add(hex)
+          entry.knownFragments.add(hex)
         }
-        if (
-          entry.persistedCommitHashes.size > 0 ||
-          entry.persistedFragmentHashes.size > 0
-        ) {
-          // Kick compaction for defunct on-disk records. `#compactAbsorbed`
-          // defers while `syncState === "initializing"`; the pass after
-          // `#loadBlobsAndTransition` hydrates the handle.
+        if (commitIds.length > 0 || fragmentIds.length > 0) {
+          // `#compact` defers while `syncState === "initializing"`; the
+          // pass after `#loadBlobsAndTransition` hydrates the handle.
           this.#scheduleCompaction(entry)
         }
       } catch (e) {
         this.#log.debug(
-          `failed to seed persistedHashes for ${sidStr.slice(0, 8)}: %O`,
+          `failed to seed known hashes for ${sidStr.slice(0, 8)}: %O`,
           e
         )
       }
@@ -1188,20 +1170,22 @@ export class SubductionSource implements DocumentSource {
    */
   async #idKeyedBlobs(
     entry: SedimentreeEntry
-  ): Promise<Array<{ idHex: string; blob: Uint8Array }>> {
+  ): Promise<Array<KeyedBlob>> {
     const [commits, fragments] = await Promise.all([
       this.#storage.loadAllCommits(entry.sedimentreeId),
       this.#storage.loadAllFragments(entry.sedimentreeId),
     ])
-    const out: Array<{ idHex: string; blob: Uint8Array }> = []
+    const out: Array<KeyedBlob> = []
     for (const c of commits) {
       out.push({
+        kind: "commit",
         idHex: c.signed.payload.commitId.toHexString(),
         blob: new Uint8Array(c.blob),
       })
     }
     for (const f of fragments) {
       out.push({
+        kind: "fragment",
         idHex: f.signed.payload.head.toHexString(),
         blob: new Uint8Array(f.blob),
       })
@@ -1237,7 +1221,7 @@ export class SubductionSource implements DocumentSource {
 
     // Prefer the id-keyed view of the same blobs. Fall back to the id-less one
     // if it does not cover everything subduction reports.
-    let blobsWithIds: Array<{ idHex: string; blob: Uint8Array }> | null = null
+    let blobsWithIds: Array<KeyedBlob> | null = null
     try {
       const keyed = await this.#idKeyedBlobs(entry)
       if (keyed.length >= allBlobs.length) blobsWithIds = keyed
@@ -1247,13 +1231,16 @@ export class SubductionSource implements DocumentSource {
         e
       )
     }
-    if (!blobsWithIds) blobsWithIds = allBlobs.map(blob => ({ idHex: "", blob }))
+    if (!blobsWithIds)
+      blobsWithIds = allBlobs.map(blob => ({ kind: "commit", idHex: "", blob }))
     blobsWithIds.sort((a, b) => b.blob.byteLength - a.blob.byteLength)
 
     // Record these IDs as known hashes since nothing in subduction's storage
     // should be re-encrypted and re-saved.
     for (const u of blobsWithIds) {
-      if (u.idHex) entry.knownHashes.add(u.idHex)
+      if (!u.idHex) continue
+      if (u.kind === "commit") entry.knownCommits.add(u.idHex)
+      else entry.knownFragments.add(u.idHex)
     }
 
     let toApply = blobsWithIds.map(u => u.blob)
@@ -1267,7 +1254,7 @@ export class SubductionSource implements DocumentSource {
       let prevPendingLen = pending.length + 1
       while (pending.length > 0 && pending.length < prevPendingLen) {
         prevPendingLen = pending.length
-        const stillPending: Array<{ idHex: string; blob: Uint8Array }> = []
+        const stillPending: Array<KeyedBlob> = []
         for (const unit of pending) {
           const result = await this.#blobInterceptor.transformIncoming(
             entry.query.documentId,
@@ -1542,25 +1529,43 @@ export class SubductionSource implements DocumentSource {
     // fragment in the doc, and bundling is O(N) per item — so calling
     // them on every throttled save gives O(N × #items) work on each
     // tick, of which we then throw 99% away by filtering against
-    // `knownHashes`. At ~12k changes that's ~30 s of wasted bundle
+    // `knownCommits`. At ~12k changes that's ~30 s of wasted bundle
     // work per tick, and the resulting allocation churn inside
     // automerge_wasm reliably overflows its 4 GiB linear-memory heap
     // (panics in `slab/writer.rs` / `change/collector.rs`) somewhere
     // around 12k–15k changes.
     //
     // Instead, we read just the metadata (cheap: a few ms even at
-    // 12k changes), filter against `knownHashes` first, and bundle
+    // 12k changes), filter against the known sets first, and bundle
     // only the small handful of newly-formed commits/fragments per
     // tick. See proposals/bundle-fragments-single-walk.md for the
     // matching automerge-core fix.
-    const commitMetas = Automerge.getFragmentMetadata(doc, 0)
-    const fragmentMetas = Automerge.getFragmentMetadata(doc, { start: 1 })
+    //
+    // Loose commits come from everything after `lastSavedHeads` in
+    // partial mode, not from the level-0 view. When the last save cut
+    // into a fragment, partial mode emits each change past the cut as
+    // a level-0 piece, including the one at the fragment's head
+    // ("little C"). The level-0 view never shows that commit, because
+    // it sits at a level-1+ boundary, so peers that already hold the
+    // commits before the cut would otherwise never get it as a loose
+    // commit and could not prune. Whole fragments still come from the
+    // level-1+ view, which also picks up fragments that close over
+    // commits saved loose earlier.
+    const afterMetas = Automerge.getFragments(doc, {
+      after: [...entry.lastSavedHeads],
+      partial: true,
+      bytes: false,
+    })
+    const fragmentMetas = Automerge.getFragments(doc, {
+      levels: { start: 1 },
+      bytes: false,
+    })
 
-    const newCommitMetas = commitMetas.filter(
-      m => !entry.knownHashes.has(m.head)
+    const newCommitMetas = afterMetas.filter(
+      m => m.level === 0 && !entry.knownCommits.has(m.head)
     )
     const newFragmentMetas = fragmentMetas.filter(
-      m => !entry.knownHashes.has(m.head)
+      m => !entry.knownFragments.has(m.head)
     )
 
     if (newCommitMetas.length === 0 && newFragmentMetas.length === 0) {
@@ -1588,7 +1593,8 @@ export class SubductionSource implements DocumentSource {
       bytes: newFragmentBytes[i],
     }))
 
-    const acceptedHashes: string[] = []
+    const acceptedCommits: string[] = []
+    const acceptedFragments: string[] = []
     const commitInputs: CommitInput[] = []
     const fragmentInputs: FragmentInput[] = []
     const prepErrors: unknown[] = []
@@ -1626,7 +1632,7 @@ export class SubductionSource implements DocumentSource {
           new BlobMeta(commitBytes)
         )
         commitInputs.push(new CommitInput(looseCommit, commitBytes))
-        acceptedHashes.push(c.head)
+        acceptedCommits.push(c.head)
       } catch (e) {
         this.#log.warn(`commit input prep failed for ${c.head}:`, e)
         prepErrors.push(e)
@@ -1664,7 +1670,7 @@ export class SubductionSource implements DocumentSource {
           new BlobMeta(fragmentBytes)
         )
         fragmentInputs.push(new FragmentInput(fragment, fragmentBytes))
-        acceptedHashes.push(f.head)
+        acceptedFragments.push(f.head)
       } catch (e) {
         this.#log.warn(`fragment input prep failed for ${f.head}:`, e)
         prepErrors.push(e)
@@ -1690,7 +1696,8 @@ export class SubductionSource implements DocumentSource {
     // `commit-saved` / `fragment-saved` events fired from the storage
     // bridge (which run before `storeBuiltBatch` resolves) find them
     // and skip the `#handleDataFound` apply path.
-    for (const hash of acceptedHashes) entry.knownHashes.add(hash)
+    for (const hash of acceptedCommits) entry.knownCommits.add(hash)
+    for (const hash of acceptedFragments) entry.knownFragments.add(hash)
 
     try {
       // Store-only (no broadcast). `addBatch` would also run a
@@ -1707,7 +1714,8 @@ export class SubductionSource implements DocumentSource {
       // On failure, roll the set entries back so the next save can
       // retry. `#save` separately keeps `entry.lastSavedHeads` at its
       // previous value when this rejects.
-      for (const hash of acceptedHashes) entry.knownHashes.delete(hash)
+      for (const hash of acceptedCommits) entry.knownCommits.delete(hash)
+      for (const hash of acceptedFragments) entry.knownFragments.delete(hash)
       this.#log.warn(
         `storeBuiltBatch failed for ${entry.sedimentreeId
           .toString()
@@ -1737,130 +1745,51 @@ export class SubductionSource implements DocumentSource {
    */
   #scheduleCompaction(entry: SedimentreeEntry): void {
     if (entry.compactionInFlight) return
-    const p = this.#compactAbsorbed(entry).finally(() => {
+    const p = this.#compact(entry).finally(() => {
       if (entry.compactionInFlight === p) entry.compactionInFlight = null
     })
     entry.compactionInFlight = p
   }
 
   /**
-   * Delete on-disk records for commits and fragments that automerge
-   * core has absorbed into higher-level fragments. Without this
-   * subduction's storage grows roughly with `total history written`
-   * rather than with `current minimal sedimentree`, since the wasm
-   * `Subduction.storeBuiltBatch` writes new records but never deletes the
-   * ones they supersede.
+   * Run Subduction's own compaction for this sedimentree.
    *
-   * We use automerge as the source of truth: any persisted hash that
-   * is no longer in `getCommits` / `getFragments` is by definition
-   * absorbed and safe to drop. Subduction core has already minimized
-   * its in-memory tree at the end of `storeBuiltBatch`, so this only ever
-   * removes data that is provably redundant on the local node.
-   *
-   * IMPORTANT: we sample `handle.doc()` here rather than reusing the
-   * snapshot from the save loop. Under concurrent writes the handle
-   * may have advanced between `storeBuiltBatch` and this call; deleting
-   * against a stale snapshot would clobber freshly-persisted commits
-   * that are still live at the level-0 layer, forcing the next save
-   * to re-persist them and (a) wasting I/O, (b) inflating apparent
-   * disk usage. Using the current handle snapshot is monotonic: a
-   * commit reported by `getCommits` now will never go un-absorbed
-   * later, so the diff is always a strict subset of garbage.
+   * `Subduction.compact` deletes stored loose commits and fragments that
+   * a deeper fragment covers, but only once they have been covered for
+   * `compactRetainMs`. Until then they stay on disk and in Subduction's
+   * index, so a peer that still holds them can be recognised and sent
+   * the loose commit at the fragment head it needs to prune. Deleting
+   * them as soon as automerge reports them absorbed (what this pass did
+   * before) loses that index, and on reload loses it for good.
    *
    * Callers shouldn't invoke this directly — go through
    * `#scheduleCompaction` so overlapping passes don't pile up.
    */
-  async #compactAbsorbed(entry: SedimentreeEntry): Promise<void> {
-    if (
-      entry.persistedCommitHashes.size === 0 &&
-      entry.persistedFragmentHashes.size === 0
-    ) {
-      return
-    }
-
-    // Sync writes commits to storage (and records them in
-    // `persistedCommitHashes`) before the handle is hydrated:
-    // `#handleDataFound` is skipped during "initializing", and
-    // `#loadBlobsAndTransition` performs the atomic first load.
-    // Comparing an empty handle against those hashes would delete
-    // live data that `getBlobs` still needs.
+  async #compact(entry: SedimentreeEntry): Promise<void> {
+    // Sync writes records before the handle is hydrated, and the
+    // atomic first load in `#loadBlobsAndTransition` still needs them.
     if (entry.syncState === "initializing" || entry.blobLoadInFlight) {
       return
     }
 
-    const doc = entry.handle.doc()
-    if (!doc) return
-
-    if (
-      Automerge.getHeads(doc).length === 0 &&
-      (entry.persistedCommitHashes.size > 0 ||
-        entry.persistedFragmentHashes.size > 0)
-    ) {
-      return
-    }
-
-    // Metadata-only: we just need the hashes to compute the stale
-    // set, so avoid `getCommits` / `getFragments` which would
-    // re-bundle every item (O(N × #items) wasted work per compaction
-    // pass — same trap that bit `#saveNewCommits`).
-    const liveCommits = new Set<string>(
-      Automerge.getFragmentMetadata(doc, 0).map(m => m.head)
-    )
-    const liveFragments = new Set<string>(
-      Automerge.getFragmentMetadata(doc, { start: 1 }).map(m => m.head)
-    )
-
-    const staleCommits: string[] = []
-    for (const hex of entry.persistedCommitHashes) {
-      if (!liveCommits.has(hex) && !entry.untransformedHashes.has(hex)) {
-        staleCommits.push(hex)
-      }
-    }
-    const staleFragments: string[] = []
-    for (const hex of entry.persistedFragmentHashes) {
-      if (!liveFragments.has(hex) && !entry.untransformedHashes.has(hex)) {
-        staleFragments.push(hex)
-      }
-    }
-
-    if (staleCommits.length === 0 && staleFragments.length === 0) return
+    // Blobs we hold but cannot decrypt yet must outlive the retention
+    // window: the key can arrive later than that, and once deleted the
+    // blob is gone until a peer sends it again. `untransformedHashes`
+    // holds commit and fragment ids together, so this is conservative
+    // when a loose commit and a fragment share a head.
+    if (entry.untransformedHashes.size > 0) return
 
     const sid = entry.sedimentreeId
-    // Bounded fan-out: a long-lived doc can accumulate a large stale set,
-    // and firing every delete at once would flood the storage adapter in a
-    // single burst (the shutdown final-sync pool bounds its rounds for the
-    // same reason). Cap how many deletes run concurrently.
-    const limit = semaphore(this.#compactionDeleteConcurrency)
-    const ops: Array<Promise<unknown>> = []
-    for (const hex of staleCommits) {
-      ops.push(
-        limit(() =>
-          this.#storage.deleteCommit(sid, CommitId.fromHexString(hex))
-        )
-      )
-    }
-    for (const hex of staleFragments) {
-      ops.push(
-        limit(() =>
-          this.#storage.deleteFragment(sid, CommitId.fromHexString(hex))
-        )
-      )
-    }
-
     try {
-      await Promise.all(ops)
-      for (const hex of staleCommits) entry.persistedCommitHashes.delete(hex)
-      for (const hex of staleFragments)
-        entry.persistedFragmentHashes.delete(hex)
-      this.#log.debug(
-        `compacted ${sid.toString().slice(0, 8)}: -${
-          staleCommits.length
-        } commits, -${staleFragments.length} fragments`
-      )
+      const subduction = await this.#subduction
+      const deleted = await subduction.compact(sid, this.#compactRetainMs)
+      if (deleted > 0) {
+        this.#log.debug(
+          `compacted ${sid.toString().slice(0, 8)}: -${deleted} records`
+        )
+      }
     } catch (e) {
-      // A failed delete just means the data sticks around until the
-      // next compaction attempt; nothing breaks on the read side
-      // because automerge will simply re-apply the redundant bytes.
+      // A failed pass leaves the records in place until the next one.
       this.#log.debug(
         `compaction failed for ${sid.toString().slice(0, 8)}: %O`,
         e

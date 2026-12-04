@@ -135,6 +135,7 @@ export class Repo extends EventEmitter<RepoEvents> {
     subductionAdapters,
     subductionTimeouts,
     subductionCompactionDeleteConcurrency,
+    subductionCompactRetainMs,
     subductionBlobInterceptor,
   }: RepoConfig = {}) {
     super()
@@ -212,6 +213,7 @@ export class Repo extends EventEmitter<RepoEvents> {
       policy: subductionPolicy,
       timeouts: subductionTimeouts,
       compactionDeleteConcurrency: subductionCompactionDeleteConcurrency,
+      compactRetainMs: subductionCompactRetainMs,
       blobInterceptor: subductionBlobInterceptor,
       onRemoteHeadsChanged: (documentId, storageId, heads, timestamp) => {
         const handle = this.#queries[documentId]?.handle
@@ -1071,12 +1073,15 @@ export interface RepoConfig {
    */
   subductionTimeouts?: SubductionTimeouts
 
-  /**
-   * Max number of stale-blob deletes Subduction runs concurrently during a
-   * compaction pass. Defaults to 16. Raise it if your storage adapter
-   * handles many parallel deletes well; lower it to reduce burst load.
-   */
+  /** @deprecated Ignored; Subduction's compaction issues its own deletes. */
   subductionCompactionDeleteConcurrency?: number
+
+  /**
+   * How long, in milliseconds, Subduction keeps a stored loose commit or
+   * fragment after a deeper fragment first covers it, before compaction
+   * deletes it. Defaults to 24 hours.
+   */
+  subductionCompactRetainMs?: number
 
   /**
    * Optional interceptor for transforming incoming and outgoing blobs (e.g.,
