@@ -2655,6 +2655,62 @@ describe("Repo", () => {
     })
   })
 
+  describe("deleting a document while storage is slow", () => {
+    it("keeps a document imported under the id of one still being removed", async () => {
+      class SlowRemoveStorage extends DummyStorageAdapter {
+        gate = Promise.withResolvers<void>()
+        async removeRange(keyPrefix: StorageKey) {
+          await this.gate.promise
+          return super.removeRange(keyPrefix)
+        }
+      }
+      const storage = new SlowRemoveStorage()
+      const repo = new Repo({ storage })
+      const handle = repo.create<TestDoc>({ foo: "bar" })
+      await repo.flush()
+      const binary = A.save(handle.doc())
+
+      repo.delete(handle.documentId)
+      repo.import<TestDoc>(binary, { docId: handle.documentId })
+      const flushed = repo.flush()
+      storage.gate.resolve()
+      await flushed
+      await repo.shutdown()
+
+      const repo2 = new Repo({ storage })
+      const found = await repo2.find<TestDoc>(handle.url)
+      assert.deepStrictEqual(found.doc(), { foo: "bar" })
+      await repo2.shutdown()
+    })
+
+    it("keeps a document deleted again after a re-import", async () => {
+      class SlowRemoveStorage extends DummyStorageAdapter {
+        gate = Promise.withResolvers<void>()
+        async removeRange(keyPrefix: StorageKey) {
+          await this.gate.promise
+          return super.removeRange(keyPrefix)
+        }
+      }
+      const storage = new SlowRemoveStorage()
+      const repo = new Repo({ storage })
+      const handle = repo.create<TestDoc>({ foo: "bar" })
+      await repo.flush()
+      const binary = A.save(handle.doc())
+
+      repo.delete(handle.documentId)
+      repo.import<TestDoc>(binary, { docId: handle.documentId })
+      const flushed = repo.flush()
+      repo.delete(handle.documentId)
+      storage.gate.resolve()
+      await flushed
+      await repo.shutdown()
+
+      const repo2 = new Repo({ storage })
+      await assert.rejects(repo2.find<TestDoc>(handle.url))
+      await repo2.shutdown()
+    })
+  })
+
   describe("storage persistence", () => {
     beforeEach(() => {
       vi.useFakeTimers()

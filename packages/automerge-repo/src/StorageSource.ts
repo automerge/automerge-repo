@@ -21,6 +21,25 @@ export class StorageSource implements DocumentSource {
     DocumentId,
     (payload: DocHandleEncodedChangePayload<any>) => void
   > = {}
+  /**
+   * Number of live save listeners per document. Usually one; after
+   * removeFromCache() or delete(), a handle kept by the app still holds the
+   * old listener while finding the id again makes a new one.
+   */
+  #liveSaveFns = new Map<DocumentId, number>()
+  /**
+   * Forgets a document's storage bookkeeping once its last save listener is
+   * collected. Holds the id, not the listener; collection is best-effort.
+   */
+  #forgetOnCollect = new FinalizationRegistry<DocumentId>(documentId => {
+    const live = (this.#liveSaveFns.get(documentId) ?? 1) - 1
+    if (live > 0) {
+      this.#liveSaveFns.set(documentId, live)
+      return
+    }
+    this.#liveSaveFns.delete(documentId)
+    this.#storage.forget(documentId)
+  })
   #log = makeLogger("automerge-repo:storage-source")
 
   constructor(
@@ -94,6 +113,9 @@ export class StorageSource implements DocumentSource {
           doc,
           handle,
         }: DocHandleEncodedChangePayload<any>): Promise<void> => {
+          // Skip a throttled save that hasn't started by the time the document
+          // is deleted. A write already in flight still lands.
+          if (handle.isDeleted()) return
           try {
             await this.#storage.saveDoc(handle.documentId, doc)
           } catch (err) {
@@ -111,6 +133,11 @@ export class StorageSource implements DocumentSource {
         },
         this.#saveDebounceRate
       )
+      this.#liveSaveFns.set(
+        documentId,
+        (this.#liveSaveFns.get(documentId) ?? 0) + 1
+      )
+      this.#forgetOnCollect.register(fn, documentId)
     }
     return fn
   }
