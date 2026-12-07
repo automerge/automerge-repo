@@ -1,6 +1,6 @@
 {
   "default": {
-    "version": "3.0.0-beta.0",
+    "version": "3.0.0-beta.1",
     "tagPrefix": "v",
     "packages": [
       "packages/automerge-react",
@@ -15,5 +15,10 @@
       "examples/node-benchmark",
       "examples/react-todo"
     ]
+  },
+  "keyhive": {
+    "version": "0.9.0-alpha.0",
+    "tagPrefix": "keyhive-v",
+    "packages": ["packages/automerge-repo-keyhive"]
   }
 }

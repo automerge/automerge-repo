@@ -1,8 +1,10 @@
 {
   "name": "@automerge/automerge-repo-keyhive",
-  "version": "3.0.0-alpha.1",
+  "version": "0.9.0-alpha.0",
   "description": "Keyhive access control and E2EE for Automerge Repo",
-  "private": true,
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/automerge/automerge-repo.git",
