@@ -37,7 +37,7 @@ This package is a monorepo. Every directory in `./packages` is a separate packag
 - `tagPrefix`: the prefix of the group's Git tags, either `v` or `<name>-v`. A release is tagged `<tagPrefix><version>`.
 - `packages`: the group's workspace package directories, each written out relative to the repository root (for example `packages/automerge-repo`).
 
-At the moment there is a single group, `default`, which contains every package and example and is tagged `v<version>`. Every workspace package must be listed in exactly one group, so adding a package means adding its directory to a group; CI fails otherwise. To give a package its own version, add a group for it, move the package's directory from `default` to the new group, and add a `"<tagPrefix>*"` tag pattern to `on.push.tags` in [`release.yaml`](./.github/workflows/release.yaml) (also enforced by CI). For example, with `default` abridged:
+The `default` group contains most packages and all examples and is tagged `v<version>`. The `keyhive` group contains only `@automerge/automerge-repo-keyhive` and is tagged `keyhive-v<version>`. Every workspace package must be listed in exactly one group, so adding a package means adding its directory to a group; CI fails otherwise. To give a package its own version, add a group for it, move the package's directory from `default` to the new group, and add a `"<tagPrefix>*"` tag pattern to `on.push.tags` in [`release.yaml`](./.github/workflows/release.yaml) (also enforced by CI). For example, with `default` abridged:
 
 ```json
 {
@@ -99,3 +99,10 @@ To release a new version of a release group:
 5. Merge the PR
 
 Several groups can be released by the same PR; each group gets its own tag and publish run.
+
+For a release from a branch other than `main`, commit the version and changelog
+changes, then create the tags with `node scripts/version.ts tag <group>` and
+push them manually. If releasing both groups, push the `default` tag first and
+wait for its npm publish to succeed before pushing the `keyhive` tag. Keyhive's
+`workspace:*` dependencies on Repo and the Subduction backend resolve to the
+exact versions from the tagged commit.

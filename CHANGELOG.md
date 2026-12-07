@@ -1,12 +1,27 @@
 # Changelog
 
-All packages in this monorepo share one version. This changelog follows
+The default release group and the Keyhive release group are versioned separately.
+This changelog follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) from v3 onward.
 For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/automerge-repo/releases).
 
 ## [Unreleased]
 
 None
+
+## [3.0.0-beta.1] - 2026-12-07
+
+### Changed
+
+- Updated the Subduction backend to `@automerge/subduction` `0.29.0-automerge-repo-niceties.0`.
+- Updated the Sedimentree backend contract so Repo can load metadata before
+  fetching document blobs.
+
+## [0.9.0-alpha.0] - 2026-12-07
+
+First independent release of `@automerge/automerge-repo-keyhive` for Repo v3.
+It provides a `KeyhiveBackend` for access control and end-to-end encryption
+and depends on Automerge Repo and its Subduction backend at `3.0.0-beta.1`.
 
 ## [3.0.0-beta.0] - 2026-11-27
 
@@ -86,5 +101,7 @@ for the v2-to-v3 reference table.
 - Legacy wrappers and starter templates: `@automerge/automerge-vanillajs`,
   `create-repo-node-app`, and `create-vite-app`.
 
-[Unreleased]: https://github.com/automerge/automerge-repo/compare/v3.0.0-beta.0...HEAD
+[Unreleased]: https://github.com/automerge/automerge-repo/compare/v3.0.0-beta.1...HEAD
+[3.0.0-beta.1]: https://github.com/automerge/automerge-repo/compare/v3.0.0-beta.0...v3.0.0-beta.1
+[0.9.0-alpha.0]: https://github.com/automerge/automerge-repo/releases/tag/keyhive-v0.9.0-alpha.0
 [3.0.0-beta.0]: https://github.com/automerge/automerge-repo/releases/tag/v3.0.0-beta.0

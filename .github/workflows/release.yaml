@@ -15,6 +15,7 @@ on:
   push:
     tags:
       - "v*"
+      - "keyhive-v*"
 
 permissions:
   contents: write
@@ -81,8 +82,9 @@ jobs:
             exit 0
           fi
 
+          dist_tag="$(node scripts/version.ts dist-tag "$RELEASE_TAG")"
           release_args=()
-          if [[ "$RELEASE_TAG" == *-* ]]; then
+          if [[ "$dist_tag" != latest ]]; then
             release_args+=(--prerelease --latest=false)
           fi
 

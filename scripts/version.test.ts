@@ -69,7 +69,7 @@ for (const tag of [
     assert.equal(result.stdout, "")
     assert.match(
       result.stderr,
-      /Expected <prefix>X.Y.Z or <prefix>X.Y.Z-<channel>.n with a group tag prefix \(v\)/
+      /Expected <prefix>X.Y.Z or <prefix>X.Y.Z-<channel>.n with a group tag prefix/
     )
   })
 }
@@ -84,9 +84,9 @@ for (const args of [[], ["v3.0.0", "extra"]]) {
 }
 
 await test("dist-tag rejects a tag whose prefix is not a group's", () => {
-  const result = distTag("keyhive-v1.0.0")
+  const result = distTag("unknown-v1.0.0")
   assert.equal(result.status, 1)
-  assert.match(result.stderr, /group tag prefix \(v\)/)
+  assert.match(result.stderr, /group tag prefix/)
 })
 
 await test("the repository's release groups are valid", () => {
