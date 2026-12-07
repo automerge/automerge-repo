@@ -44,6 +44,11 @@ export function useDocHandles<T>(
   // Check if we need any new wrappers
   for (const id of idSet.values()) {
     let handle = handleMap.get(id)
+    // A handle this component already has isn't looked up again.
+    if (handle) {
+      nextHandleMap.set(id, handle)
+      continue
+    }
     let wrapper = wrapperCache.get(id)
     if (!wrapper) {
       try {

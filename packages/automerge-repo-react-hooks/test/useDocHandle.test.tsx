@@ -3,6 +3,7 @@ import {
   AutomergeUrl,
   DocHandle,
   generateAutomergeUrl,
+  Repo,
 } from "@automerge/automerge-repo"
 import { render, screen, waitFor } from "@testing-library/react"
 import "@testing-library/jest-dom"
@@ -11,6 +12,7 @@ import { describe, expect, it, vi } from "vitest"
 import { useDocHandle, wrapperCache } from "../src/useDocHandle"
 import { ErrorBoundary } from "react-error-boundary"
 import { setup, setupPairedRepos } from "./testSetup"
+import { RepoContext } from "../src/useRepo"
 import { pause } from "../src/helpers/DummyNetworkAdapter"
 
 describe("useDocHandle", () => {
@@ -188,7 +190,104 @@ describe("useDocHandle", () => {
     })
   })
 
+  it("keeps a mounted component on its handle after the document is deleted", async () => {
+    const { repo, handleA, wrapper } = setup()
+    const onHandle = vi.fn()
+
+    const { rerender } = render(
+      <Suspense fallback={<div>fallback</div>}>
+        <Component url={handleA.url} onHandle={onHandle} />
+      </Suspense>,
+      { wrapper }
+    )
+    await waitFor(() => expect(onHandle).toHaveBeenLastCalledWith(handleA))
+
+    repo.delete(handleA.url)
+    const find = vi.spyOn(repo, "find")
+    rerender(
+      <Suspense fallback={<div>fallback</div>}>
+        <Component url={handleA.url} onHandle={onHandle} />
+      </Suspense>
+    )
+    expect(find).not.toHaveBeenCalled()
+    expect(screen.queryByText("fallback")).toBeNull()
+    expect(onHandle).toHaveBeenLastCalledWith(handleA)
+  })
+
+  it("switches a mounted component to a document re-imported after a delete", async () => {
+    const { repo, handleA, wrapper } = setup()
+    const onHandle = vi.fn()
+    const tree = () => (
+      <Suspense fallback={null}>
+        <Component url={handleA.url} onHandle={onHandle} />
+      </Suspense>
+    )
+    const { rerender } = render(tree(), { wrapper })
+    await waitFor(() => expect(onHandle).toHaveBeenLastCalledWith(handleA))
+
+    const binary = (await repo.export(handleA.url))!
+    repo.delete(handleA.url)
+    const reimported = repo.import(binary, { docId: handleA.documentId })
+    rerender(tree())
+    expect(onHandle).toHaveBeenLastCalledWith(reimported)
+  })
+
+  describe("when the repo changes", () => {
+    const tree = (
+      repo: Repo,
+      onHandle: (handle: DocHandle<unknown>) => void,
+      url: AutomergeUrl
+    ) => (
+      <RepoContext.Provider value={repo}>
+        <ErrorBoundary fallback={<div>error</div>}>
+          <Suspense fallback={<div>fallback</div>}>
+            <Component url={url} onHandle={onHandle} />
+          </Suspense>
+        </ErrorBoundary>
+      </RepoContext.Provider>
+    )
+
+    it("switches a mounted component to the new repo's handle", async () => {
+      const { repo, handleA } = setup()
+      const otherRepo = new Repo()
+      const binary = (await repo.export(handleA.url))!
+      const other = otherRepo.import(binary, { docId: handleA.documentId })
+      const onHandle = vi.fn()
+
+      const { rerender } = render(tree(repo, onHandle, handleA.url))
+      await waitFor(() => expect(onHandle).toHaveBeenLastCalledWith(handleA))
+
+      rerender(tree(otherRepo, onHandle, handleA.url))
+      expect(onHandle).toHaveBeenLastCalledWith(other)
+    })
+
+    it("doesn't keep the old repo's handle when the new repo lacks it", async () => {
+      const { repo, handleA } = setup()
+      const onHandle = vi.fn()
+
+      const { rerender } = render(tree(repo, onHandle, handleA.url))
+      await waitFor(() => expect(onHandle).toHaveBeenLastCalledWith(handleA))
+      const calls = onHandle.mock.calls.length
+
+      rerender(tree(new Repo(), onHandle, handleA.url))
+      expect(onHandle).toHaveBeenCalledTimes(calls)
+      expect(screen.getByText("fallback")).toBeInTheDocument()
+    })
+  })
+
   describe("with suspense: false", () => {
+    const NonSuspenseComponent = ({
+      url,
+      onHandle,
+    }: {
+      url: AutomergeUrl
+      onHandle: (handle: DocHandle<unknown> | undefined) => void
+    }) => {
+      const handle = useDocHandle(url, { suspense: false })
+      onHandle(handle)
+      return null
+    }
+
     it("returns undefined while loading then resolves to handle", async () => {
       const { repoCreator, wrapper } = setupPairedRepos()
       const handleA = repoCreator.create({ foo: "A" })
@@ -279,6 +378,49 @@ describe("useDocHandle", () => {
         expect(onHandle).toHaveBeenLastCalledWith(undefined)
         expect(wrapperCache.has(url)).toBe(false)
       })
+    })
+
+    it("does not hand a deleted document's handle to a later mount", async () => {
+      const { repo, nonLocalDocUrlD: url, wrapper } = setup()
+      const first = vi.fn()
+      const later = vi.fn()
+
+      render(<NonSuspenseComponent url={url} onHandle={first} />, { wrapper })
+      await waitFor(() =>
+        expect(first).toHaveBeenLastCalledWith(expect.anything())
+      )
+      const deleted = first.mock.lastCall![0]
+      // Something else, such as a pending Suspense render, still holds the
+      // settled wrapper.
+      const held = wrapperCache.get(url)
+      expect(held).toBeDefined()
+
+      repo.delete(url)
+      const find = vi.spyOn(repo, "find")
+      render(<NonSuspenseComponent url={url} onHandle={later} />, { wrapper })
+      expect(find).toHaveBeenCalledTimes(1)
+
+      await act(async () => {})
+      expect(later).not.toHaveBeenCalledWith(deleted)
+    })
+
+    it("does not look a handle up again after the handle is deleted", async () => {
+      const { repo, handleA, wrapper } = setup()
+      const onHandle = vi.fn()
+
+      const { rerender } = render(
+        <NonSuspenseComponent url={handleA.url} onHandle={onHandle} />,
+        { wrapper }
+      )
+      await waitFor(() => expect(onHandle).toHaveBeenLastCalledWith(handleA))
+
+      handleA.delete()
+      const find = vi.spyOn(repo, "find")
+      for (let i = 0; i < 3; i++) {
+        rerender(<NonSuspenseComponent url={handleA.url} onHandle={onHandle} />)
+      }
+      expect(find).not.toHaveBeenCalled()
+      expect(onHandle).toHaveBeenLastCalledWith(handleA)
     })
 
     it("updates the handle when url changes (docs are loaded)", async () => {
