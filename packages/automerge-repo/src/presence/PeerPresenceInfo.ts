@@ -1,6 +1,6 @@
 import { RepoId, PeerId } from "../types.js"
-import { PeerStateView } from "./PeerStateView.js"
-import { PresenceState } from "./types.js"
+import { PeerStateView, peerStateKey } from "./PeerStateView.js"
+import { PeerSource, PresenceState } from "./types.js"
 
 export class PeerPresenceInfo<State extends PresenceState> {
   #peerStates = new PeerStateView<State>({})
@@ -13,24 +13,25 @@ export class PeerPresenceInfo<State extends PresenceState> {
    */
   constructor(readonly ttl: number) {}
 
-  has(originId: RepoId) {
-    return originId in this.#peerStates.value
+  has(source: PeerSource) {
+    return peerStateKey(source) in this.#peerStates.value
   }
 
   /**
    * Record that we've seen the given peer recently.
    *
-   * @param originId
+   * @param source
    */
-  markSeen(originId: RepoId) {
-    if (!(originId in this.#peerStates.value)) {
+  markSeen(source: PeerSource) {
+    const key = peerStateKey(source)
+    if (!(key in this.#peerStates.value)) {
       // Ignore heartbeats from peers we have not seen before: they will send a snapshot
       return
     }
     this.#peerStates = new PeerStateView<State>({
       ...this.#peerStates.value,
-      [originId]: {
-        ...this.#peerStates.value[originId],
+      [key]: {
+        ...this.#peerStates.value[key],
         lastSeenAt: Date.now(),
       },
     })
@@ -53,12 +54,13 @@ export class PeerPresenceInfo<State extends PresenceState> {
     originId: RepoId
     value: Partial<State>
   }) {
-    const peerState = this.#peerStates.value[originId]
+    const key = peerStateKey({ senderId, originId })
+    const peerState = this.#peerStates.value[key]
     const existingState = peerState?.value ?? ({} as State)
     const now = Date.now()
     this.#peerStates = new PeerStateView<State>({
       ...this.#peerStates.value,
-      [originId]: {
+      [key]: {
         senderId,
         originId,
         lastSeenAt: now,
@@ -74,13 +76,14 @@ export class PeerPresenceInfo<State extends PresenceState> {
   /**
    * Forget the given peer.
    *
-   * @param originId
+   * @param source
    */
-  delete(originId: RepoId) {
+  delete(source: PeerSource) {
+    const key = peerStateKey(source)
     this.#peerStates = new PeerStateView<State>(
       Object.fromEntries(
-        Object.entries(this.#peerStates.value).filter(([existingId]) => {
-          return existingId != originId
+        Object.entries(this.#peerStates.value).filter(([existingKey]) => {
+          return existingKey !== key
         })
       )
     )
@@ -92,13 +95,13 @@ export class PeerPresenceInfo<State extends PresenceState> {
    */
   prune() {
     const threshold = Date.now() - this.ttl
-    const pruned: RepoId[] = []
+    const pruned: PeerSource[] = []
     this.#peerStates = new PeerStateView<State>(
       Object.fromEntries(
-        Object.entries(this.#peerStates.value).filter(([id, state]) => {
+        Object.entries(this.#peerStates.value).filter(([, state]) => {
           const keep = state.lastSeenAt >= threshold
           if (!keep) {
-            pruned.push(id as RepoId)
+            pruned.push({ senderId: state.senderId, originId: state.originId })
           }
           return keep
         })

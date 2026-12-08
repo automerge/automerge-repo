@@ -1,5 +1,6 @@
 import {
   Presence,
+  peerStateKey,
   type PeerId,
   type PresenceHandle,
   type PresenceInbound,
@@ -38,6 +39,10 @@ class FakePresenceHandle implements PresenceHandle {
       })
   }
 }
+
+/** The entry key for a peer `receive`d as `id`. */
+const keyOf = (id: string) =>
+  peerStateKey({ senderId: id as PeerId, originId: id as RepoId })
 
 const isPresenceEnvelope = (msg: unknown): msg is PresenceEnvelope =>
   typeof msg === "object" && msg !== null && "__presence" in msg
@@ -140,7 +145,7 @@ describe("usePresence", () => {
     expect(on.mock.calls.length).toBe(attached)
 
     handle.receive("peer-1", { type: "snapshot", state: { status: "here" } })
-    expect(api.peerStates.value["peer-1" as RepoId]?.value).toEqual({
+    expect(api.peerStates.value[keyOf("peer-1")]?.value).toEqual({
       status: "here",
     })
   })
@@ -150,7 +155,7 @@ describe("usePresence", () => {
     const api = renderPresence(handle, { heartbeatMs: 10, peerTtlMs: 50 })
 
     handle.receive("peer-1", { type: "snapshot", state: { status: "here" } })
-    expect(Object.keys(api.peerStates.value)).toEqual(["peer-1"])
+    expect(Object.keys(api.peerStates.value)).toEqual([keyOf("peer-1")])
 
     vi.advanceTimersByTime(100)
     expect(Object.keys(api.peerStates.value)).toEqual([])

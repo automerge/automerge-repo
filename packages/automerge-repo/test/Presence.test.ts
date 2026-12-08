@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { Presence } from "../src/presence/Presence.js"
 import {
   originIdentity,
+  peerStateKey,
   senderIdentity,
 } from "../src/presence/PeerStateView.js"
 import type {
@@ -12,7 +13,7 @@ import type {
 import { Repo } from "../src/Repo.js"
 import { setLoggerFactory } from "../src/Logger.js"
 import type { DocHandle } from "../src/types/DocHandle.js"
-import type { RepoId } from "../src/types.js"
+import type { PeerId, RepoId } from "../src/types.js"
 import { EphemeralHub, type HubExtensions } from "./helpers/ephemeralHub.js"
 
 type PresenceState = { position: number }
@@ -207,6 +208,75 @@ describe("Presence", () => {
     })
   })
 
+  describe("unverified originId", () => {
+    it("keeps another sender's claim to an originId as a separate entry", async () => {
+      const { alice, bob } = await setup({ alice: "alice", bob: "bob" })
+      alice.presence.start({ initialState: { position: 1 } })
+      bob.presence.start({ initialState: { position: 2 } })
+      await vi.waitFor(() =>
+        expect(positions(bob.presence)).toEqual({ alice: 1 })
+      )
+
+      // Mallory claims alice's originId while publishing as herself. Live
+      // Repos should have distinct IDs; this one breaks that on purpose.
+      const mallory = new Repo({
+        backend: hub.backend("mallory"),
+        id: alice.repo.id,
+      })
+      repos.push(mallory)
+      const presence = new Presence<PresenceState>({
+        handle: await mallory.find(alice.handle.url),
+      })
+      presences.push(presence)
+      presence.start({ initialState: { position: 666 } })
+
+      const alicesEntry = expect.objectContaining({
+        senderId: "alice",
+        originId: alice.repo.id,
+        value: { position: 1 },
+      })
+      await vi.waitFor(() =>
+        expect(states(bob.presence)).toEqual([
+          alicesEntry,
+          expect.objectContaining({
+            senderId: "mallory",
+            originId: alice.repo.id,
+            value: { position: 666 },
+          }),
+        ])
+      )
+      const view = bob.presence.getPeerStates()
+      expect(Object.keys(view.getStates()).sort()).toEqual(
+        [
+          peerStateKey({
+            senderId: "alice" as PeerId,
+            originId: alice.repo.id,
+          }),
+          peerStateKey({
+            senderId: "mallory" as PeerId,
+            originId: alice.repo.id,
+          }),
+        ].sort()
+      )
+
+      // Mallory's goodbye removes only her own entry.
+      const goodbye = vi.fn()
+      bob.presence.on("goodbye", goodbye)
+      presence.stop()
+      await vi.waitFor(() =>
+        expect(states(bob.presence)).toEqual([alicesEntry])
+      )
+      expect(goodbye).toHaveBeenCalledWith(
+        expect.objectContaining({ senderId: "mallory", originId: "alice" })
+      )
+
+      alice.presence.broadcast("position", 3)
+      await vi.waitFor(() =>
+        expect(positions(bob.presence)).toEqual({ alice: 3 })
+      )
+    })
+  })
+
   describe("Repos sharing one sender", () => {
     const senders = { tab1: "device", tab2: "device", bob: "bob" }
 
@@ -245,7 +315,10 @@ describe("Presence", () => {
 
       const view = bob.presence.getPeerStates()
       const byOrigin = view.getStates()
-      expect(Object.keys(byOrigin).sort()).toEqual(["tab1", "tab2"])
+      expect(Object.keys(byOrigin).sort()).toEqual([
+        peerStateKey({ senderId: "device" as PeerId, originId: tab1.repo.id }),
+        peerStateKey({ senderId: "device" as PeerId, originId: tab2.repo.id }),
+      ])
       expect(view.getStates({ groupingFn: originIdentity })).toEqual(byOrigin)
       const bySender = view.getStates({ groupingFn: senderIdentity })
       expect(Object.keys(bySender)).toEqual(["device"])
@@ -311,7 +384,9 @@ describe("Presence", () => {
       await vi.advanceTimersByTimeAsync(100)
 
       expect(positions(bob.presence)).toEqual({ tab2: 2 })
-      expect(pruning).toEqual([{ pruned: ["tab1"] }])
+      expect(pruning).toEqual([
+        { pruned: [{ senderId: "device", originId: "tab1" }] },
+      ])
     })
   })
 })

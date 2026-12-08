@@ -85,19 +85,22 @@ export class Presence<
       }
 
       const message = envelope[PRESENCE_MESSAGE_MARKER]
+      // originId is claimed, so entries are kept per authenticated sender:
+      // one sender cannot update or remove another's.
       const { senderId, originId } = e
+      const source = { senderId, originId }
 
-      if (!this.#peers.has(originId)) {
+      if (!this.#peers.has(source)) {
         this.#announce()
       }
 
       switch (message.type) {
         case "heartbeat":
-          this.#peers.markSeen(originId)
+          this.#peers.markSeen(source)
           this.emit("heartbeat", { type: "heartbeat", senderId, originId })
           break
         case "goodbye":
-          this.#peers.delete(originId)
+          this.#peers.delete(source)
           this.emit("goodbye", { type: "goodbye", senderId, originId })
           break
         case "update":
