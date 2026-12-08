@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest"
 import { Repo } from "../../automerge-repo/src/Repo.js"
 import { Presence } from "../../automerge-repo/src/presence/Presence.js"
 import { peerStateKey } from "../../automerge-repo/src/presence/PeerStateView.js"
-import type { PeerId } from "../../automerge-repo/src/types.js"
 import { automerge } from "../../automerge-repo/src/automerge/docType.js"
 // The acceptance suite and the G-Counter live in the core package's sources;
 // neither is exported.
@@ -91,11 +90,11 @@ describe("gcounter with Subduction backend extensions", () => {
       )
 
       const aKey = peerStateKey({
-        senderId: aBackend.peerId as PeerId,
+        senderId: aBackend.peerId,
         originId: a.id,
       })
       const bKey = peerStateKey({
-        senderId: bBackend.peerId as PeerId,
+        senderId: bBackend.peerId,
         originId: b.id,
       })
       const presenceA = new Presence({ handle: counterA as any })

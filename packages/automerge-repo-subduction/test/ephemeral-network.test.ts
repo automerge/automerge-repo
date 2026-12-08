@@ -1,6 +1,6 @@
 import "@automerge/automerge"
 import * as N from "@automerge/subduction"
-import { Repo } from "@automerge/automerge-repo/slim"
+import { Repo, type RepoId } from "@automerge/automerge-repo/slim"
 import { sedimentreeId } from "@automerge/automerge-repo/sedimentree"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { SubductionBackend, type SubductionEvent } from "../src/index.js"
@@ -22,11 +22,9 @@ const tree = sedimentreeId("71".repeat(16) + "00".repeat(16))
 // Same shortened native Topic.toString(), different complete topic.
 const other = sedimentreeId("71".repeat(4) + "72".repeat(12) + "00".repeat(16))
 const wait = { timeout: 8000, interval: 10 }
-const message = (
-  messageId: string = crypto.randomUUID()
-): EphemeralEnvelope => ({
-  messageId,
-  origin: { kind: "repo", id: "claimed", path: ["child"] },
+/** `origin` doubles as a label to tell messages apart. */
+const message = (origin = "claimed"): EphemeralEnvelope => ({
+  origin: origin as RepoId,
   payload: new Uint8Array([1, 2, 3]),
 })
 
@@ -117,7 +115,7 @@ describe("real native ephemerals", () => {
     )
     expect(ephemerals(right.events)[0]).toMatchObject({
       message: outgoing,
-      sender: { kind: "subduction", id: a.signer.peerId(), path: [] },
+      sender: a.signer.peerId(),
     })
     await settle()
     expect(ephemerals(right.events)).toHaveLength(1)
@@ -175,7 +173,7 @@ describe("real native ephemerals", () => {
     )
     await settle()
     expect(ephemerals(fresh.events)).toHaveLength(2)
-    expect(ephemerals(fresh.events).map(e => e.message.messageId)).toEqual([
+    expect(ephemerals(fresh.events).map(e => e.message.origin)).toEqual([
       "reconnected",
       "restored",
     ])
@@ -199,10 +197,8 @@ describe("real native ephemerals", () => {
         () => expect(ephemerals(right.events)).toHaveLength(1),
         wait
       )
-      expect(ephemerals(right.events)[0].sender.id).toBe(a.signer.peerId())
-      expect(ephemerals(right.events)[0].sender.id).not.toBe(
-        relay.signer.peerId()
-      )
+      expect(ephemerals(right.events)[0].sender).toBe(a.signer.peerId())
+      expect(ephemerals(right.events)[0].sender).not.toBe(relay.signer.peerId())
       expect(ephemerals(right.events)[0].message).toEqual(outgoing)
       expect(ephemerals(left.events)).toHaveLength(0)
       await vi.waitFor(
@@ -285,7 +281,6 @@ describe("real native ephemerals", () => {
     const input = message()
     const work = left.session.publishEphemeral(input)
     input.payload.fill(8)
-    ;(input.origin.path as string[]).push("mutated")
     await work
     await vi.waitFor(
       () => expect(ephemerals(right.events)).toHaveLength(1),
@@ -294,7 +289,6 @@ describe("real native ephemerals", () => {
     expect(ephemerals(right.events)[0].message.payload).toEqual(
       new Uint8Array([1, 2, 3])
     )
-    expect(ephemerals(right.events)[0].message.origin.path).toEqual(["child"])
     const large = message()
     const overhead =
       encodeEphemeral({ ...large, payload: new Uint8Array(65000) }).length -
@@ -311,7 +305,7 @@ describe("real native ephemerals", () => {
     )
   })
 
-  it("gives each session its own payload and freezes identity metadata", async () => {
+  it("gives each session its own payload and freezes the envelope", async () => {
     const a = peer(),
       b = peer()
     const one = await observe(b),
@@ -333,10 +327,7 @@ describe("real native ephemerals", () => {
     expect(second.message.payload).toEqual(sent.payload)
     expect(second.message.origin).toEqual(first.message.origin)
     expect(second.sender).toEqual(first.sender)
-    expect(() => (first.message.origin.path as string[]).push("x")).toThrow(
-      TypeError
-    )
-    expect(() => (first.sender.path as string[]).push("x")).toThrow(TypeError)
+    expect(Object.isFrozen(first.message)).toBe(true)
   })
 
   it("drops malformed payloads and never observes an unrelated topic", async () => {

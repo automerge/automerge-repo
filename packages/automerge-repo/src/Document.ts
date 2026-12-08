@@ -2,7 +2,7 @@ import type { AnyHandleKind, DocHandle } from "./types/DocHandle.js"
 import type { Handle as BaseHandle } from "./Handle.js"
 import { DocumentState } from "./DocumentState.js"
 import type { RootQuery } from "./DocumentQuery.js"
-import type { DocumentId, RepoId, PeerId } from "./types.js"
+import type { DocumentId, RepoId } from "./types.js"
 import {
   checkpointForCommit,
   fragmentRequests,
@@ -452,7 +452,7 @@ export class Document {
         else this.fail(event.error)
         break
       case "remote-heads":
-        this.state.recordRemoteHeads(event.remote.id as PeerId, event.heads)
+        this.state.recordRemoteHeads(event.remote, event.heads)
         break
     }
   }

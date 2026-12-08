@@ -1,31 +1,41 @@
 import { Encoder } from "cbor-x"
+import type { RepoId } from "@automerge/automerge-repo/slim"
 import { describe, expect, it } from "vitest"
 import { decodeEphemeral, encodeEphemeral } from "../src/ephemeral.js"
 
 const message = {
-  messageId: "message",
-  origin: { kind: "repo", id: "origin", path: ["child"] },
+  origin: "origin" as RepoId,
   payload: new Uint8Array([1, 2, 3]),
 }
 
 describe("private ephemeral codec", () => {
-  it("uses a versioned tuple with an untagged payload in every environment", () => {
+  it("uses a map with an untagged payload in every environment", () => {
     const bytes = encodeEphemeral({
       ...message,
-      origin: { ...message.origin, extra: "dropped" } as typeof message.origin,
-    })
+      extra: "dropped",
+    } as typeof message)
     expect(Buffer.from(bytes).toString("hex")).toBe(
-      "8401676d657373616765b90003646b696e64647265706f626964666f726967696e" +
-        "647061746881656368696c6443010203"
+      "b90002666f726967696e666f726967696e677061796c6f616443010203"
     )
     expect(decodeEphemeral(bytes)).toEqual(message)
   })
 
-  it("freezes decoded metadata", () => {
+  it("ignores unknown keys when decoding", () => {
+    const encoder = new Encoder({ useRecords: false, tagUint8Array: false })
+    const bytes = encoder.encode({
+      origin: message.origin,
+      payload: Buffer.from(message.payload),
+      added: [1, 2],
+    })
+    const decoded = decodeEphemeral(bytes)!
+    expect(decoded.origin).toBe(message.origin)
+    expect([...decoded.payload]).toEqual([...message.payload])
+    expect(Object.keys(decoded)).toEqual(["origin", "payload"])
+  })
+
+  it("freezes the decoded envelope", () => {
     const decoded = decodeEphemeral(encodeEphemeral(message))!
     expect(Object.isFrozen(decoded)).toBe(true)
-    expect(Object.isFrozen(decoded.origin)).toBe(true)
-    expect(Object.isFrozen(decoded.origin.path)).toBe(true)
   })
 
   it("limits the complete encoding, not just the payload", () => {
@@ -47,26 +57,19 @@ describe("private ephemeral codec", () => {
     expect(decodeEphemeral(new Uint8Array(65537))).toBeUndefined()
   })
 
-  it("rejects malformed tuples and bounded metadata", () => {
+  it("rejects malformed envelopes", () => {
     const encoder = new Encoder({ useRecords: false })
-    for (const tuple of [
+    for (const value of [
       [],
-      [2, message.messageId, message.origin, message.payload],
-      [1, "", message.origin, message.payload],
-      [1, "x".repeat(257), message.origin, message.payload],
-      [1, "ok", { ...message.origin, kind: "" }, message.payload],
-      [1, "ok", { ...message.origin, id: "x".repeat(257) }, message.payload],
-      [
-        1,
-        "ok",
-        { ...message.origin, path: Array(17).fill("a") },
-        message.payload,
-      ],
-      [1, "ok", { ...message.origin, path: [""] }, message.payload],
-      [1, "ok", message.origin, [1]],
-      [1, "ok", message.origin, message.payload, 5],
+      [message.origin, message.payload],
+      { payload: message.payload },
+      { origin: message.origin },
+      { origin: "", payload: message.payload },
+      { origin: "x".repeat(257), payload: message.payload },
+      { origin: 5, payload: message.payload },
+      { origin: message.origin, payload: [1] },
     ])
-      expect(decodeEphemeral(encoder.encode(tuple))).toBeUndefined()
+      expect(decodeEphemeral(encoder.encode(value))).toBeUndefined()
     expect(decodeEphemeral(new Uint8Array([255]))).toBeUndefined()
     const bytes = encodeEphemeral(message)
     expect(decodeEphemeral(new Uint8Array([...bytes, 1]))).toBeUndefined()

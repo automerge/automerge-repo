@@ -39,7 +39,7 @@ const heads = (doc: A.Doc<unknown>) => A.getHeads(doc).map(commitId)
 const remoteHeads = (peer: string, heads: ReturnType<typeof commitId>[]) => ({
   type: "remote-heads" as const,
   sequence: 1,
-  remote: { kind: "test", id: peer, path: [] },
+  remote: peer as PeerId,
   heads,
 })
 
@@ -47,7 +47,7 @@ const peerStates = (...entries: [string, PeerSyncState][]) => ({
   type: "peer-states" as const,
   sequence: 1,
   peers: entries.map(([id, state]) => ({
-    peer: { kind: "test", id, path: [] },
+    peer: id as PeerId,
     state,
   })),
 })

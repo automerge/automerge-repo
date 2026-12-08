@@ -313,9 +313,7 @@ describe("authenticated network failure and lifecycle barriers", () => {
       const synced = right.events.findIndex(
         e =>
           e.type === "peer-states" &&
-          e.peers.some(
-            p => p.peer.id === a.backend.peerId && p.state === "synced"
-          )
+          e.peers.some(p => p.peer === a.backend.peerId && p.state === "synced")
       )
       expect(synced).toBeGreaterThan(0)
       const accepted = right.events

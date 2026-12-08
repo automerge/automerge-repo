@@ -675,10 +675,10 @@ describe("real local Subduction", () => {
         type: "peer-states",
         peers: [
           {
-            peer: { kind: "subduction", id: somePeer, path: [] },
+            peer: somePeer,
             state: "syncing",
           },
-          { peer: { id: other }, state: "syncing" },
+          { peer: other, state: "syncing" },
         ],
       })
       await script.emit({
@@ -696,7 +696,7 @@ describe("real local Subduction", () => {
         { type: "records", records: [record(1)] },
         {
           type: "peer-states",
-          peers: [{ peer: { id: somePeer }, state: "synced" }],
+          peers: [{ peer: somePeer, state: "synced" }],
         },
       ])
       await script.snapshot([])
