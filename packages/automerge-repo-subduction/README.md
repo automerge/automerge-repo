@@ -136,8 +136,9 @@ a `Repo<SubductionExtensions>`. The handles work with
 - `senderId` is the peer ID of the backend that signed the message, even when it arrives via a
   relay. Several Repos can share one, e.g. browser tabs using one signer.
 - `originId` is the sending Repo's `repo.id`; the sender sets it and it is not verified.
-- On the wire, a message is a CBOR map `{ origin, payload }`, where `payload` is the encoded
-  message. Receivers ignore other keys. Repo 2.x and 3.0.0-beta.0/beta.1 can't read it.
+- On the wire, a message is one CBOR map `{ origin, message }`. The handle extension encodes and
+  decodes it; the backend only carries the bytes. Receivers ignore other keys. Repo 2.x and
+  3.0.0-beta.0/beta.1 can't read it.
 - Encoded messages are limited to 64 KiB.
 - `broadcast` throws for a message it can't encode, such as a function or a circular object.
 - After `repo.shutdown()`, `broadcast` does nothing.

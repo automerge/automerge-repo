@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   Presence,
   Repo,
-  cbor,
   documentIdToBinary,
   setLoggerFactory,
   type PeerId,
@@ -18,13 +17,14 @@ import {
 } from "@automerge/automerge-repo/sedimentree"
 import {
   SubductionBackend,
-  type EphemeralEnvelope,
   type SubductionEvent,
   type SubductionSession,
 } from "../src/index.js"
+import { decodeEphemeral, encodeEphemeral } from "../src/ephemeral.js"
 import { DummySubductionStorageAdapter } from "../src/helpers/DummySubductionStorageAdapter.js"
 
-const { encode, decode } = cbor
+/** A published or delivered envelope, decoded. */
+const opened = (bytes: Uint8Array) => decodeEphemeral(bytes)!
 
 // Real history observation, with ephemeral traffic injected and captured.
 class ControlledBackend extends SubductionBackend {
@@ -33,9 +33,7 @@ class ControlledBackend extends SubductionBackend {
   }
   sessions: {
     inject: (event: SubductionEvent) => void
-    publish: ReturnType<
-      typeof vi.fn<(message: EphemeralEnvelope) => Promise<void>>
-    >
+    publish: ReturnType<typeof vi.fn<(bytes: Uint8Array) => Promise<void>>>
   }[] = []
 
   override open(id: SedimentreeId): SubductionSession {
@@ -55,7 +53,7 @@ class ControlledBackend extends SubductionBackend {
         wake?.()
       }
     })()
-    const publish = vi.fn(async (_message: EphemeralEnvelope) => {})
+    const publish = vi.fn(async (_bytes: Uint8Array) => {})
     this.sessions.push({ inject, publish })
     return {
       events: (async function* () {
@@ -76,21 +74,16 @@ class ControlledBackend extends SubductionBackend {
   }
 }
 
+/** An ephemeral event from a remote peer, carrying `message` or raw `bytes`. */
 function inbound(
   message: unknown,
-  envelope: EphemeralEnvelope = {
-    origin: "untrusted" as RepoId,
-    payload: new Uint8Array(encode(message)),
-  }
+  bytes = encodeEphemeral({ origin: "untrusted" as RepoId, message })
 ): SubductionEvent {
   return {
     type: "extension",
     kind: "ephemeral",
     sequence: 0,
-    payload: {
-      message: envelope,
-      sender: "signed-originator" as PeerId,
-    },
+    payload: { sender: "signed-originator" as PeerId, bytes },
   }
 }
 
@@ -119,17 +112,17 @@ describe("ephemeral handle extension", () => {
     expect(sub.broadcast(message)).toBeUndefined()
     message.bytes.fill(9)
     const sent = backend.sessions[0].publish.mock.calls[0][0]
-    expect(decode(sent.payload)).toEqual({ bytes: new Uint8Array([3, 4]) })
+    expect(opened(sent).message).toEqual({ bytes: new Uint8Array([3, 4]) })
     handle.broadcast("next")
     const next = backend.sessions[0].publish.mock.calls[1][0]
-    expect(next.origin).toEqual(sent.origin)
+    expect(opened(next).origin).toEqual(opened(sent).origin)
     expect(echo).not.toHaveBeenCalled()
     const separate = setup()
     const other = await separate.repo.create({ count: 0 })
     other.broadcast(null)
     expect(
-      separate.backend.sessions[0].publish.mock.calls[0][0].origin
-    ).not.toBe(sent.origin)
+      opened(separate.backend.sessions[0].publish.mock.calls[0][0]).origin
+    ).not.toBe(opened(sent).origin)
   })
 
   it("publishes under a configured Repo id", async () => {
@@ -139,7 +132,9 @@ describe("ephemeral handle extension", () => {
     expect(repo.id).toBe("tab-1")
     const handle = await repo.create({ count: 0 })
     handle.broadcast("hello")
-    expect(backend.sessions[0].publish.mock.calls[0][0].origin).toBe("tab-1")
+    expect(opened(backend.sessions[0].publish.mock.calls[0][0]).origin).toBe(
+      "tab-1"
+    )
     expect(setup().repo.id).toMatch(/^[0-9a-f-]{36}$/)
   })
 
@@ -187,7 +182,7 @@ describe("ephemeral handle extension", () => {
     presence.start({ initialState: { name: "local" } })
     try {
       const sent = backend.sessions[0].publish.mock.calls[0][0]
-      expect(decode(sent.payload)).toEqual({
+      expect(opened(sent).message).toEqual({
         __presence: { type: "snapshot", state: { name: "local" } },
       })
       backend.sessions[0].inject(
@@ -235,12 +230,7 @@ describe("ephemeral handle extension", () => {
         subListener = vi.fn()
       handle.on("ephemeral-message", listener)
       handle.sub("count").on("ephemeral-message", subListener)
-      backend.sessions[0].inject(
-        inbound(null, {
-          origin: "untrusted" as RepoId,
-          payload: new Uint8Array([0x58]),
-        })
-      )
+      backend.sessions[0].inject(inbound(null, new Uint8Array([0x58])))
       backend.sessions[0].inject(inbound("valid"))
       const remote = A.change(A.clone(handle.fullDoc()), doc => {
         doc.count = 7
