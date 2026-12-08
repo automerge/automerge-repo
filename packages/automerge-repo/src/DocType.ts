@@ -1,5 +1,5 @@
 import type { BinaryDocumentId, DocumentId, RepoId, UrlHeads } from "./types.js"
-import type { DocumentState } from "./DocumentState.js"
+import type { DocState } from "./DocState.js"
 import type { AnyHandle, Handle, HandleOptions } from "./Handle.js"
 import type { DocTypeHelpers } from "./docTypeKinds.js"
 import type {
@@ -25,7 +25,7 @@ export type {
 
 /** A class of handles: constructed by the Repo, never by apps. */
 export type HandleClass = new (
-  state: DocumentState,
+  state: DocState,
   options?: HandleOptions
 ) => Handle<any, any, any>
 

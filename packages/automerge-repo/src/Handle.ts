@@ -3,7 +3,7 @@ import {
   encodeHeads,
   stringifyDocumentUrl,
 } from "./DocumentUrl.js"
-import type { DocumentState } from "./DocumentState.js"
+import type { DocState } from "./DocState.js"
 import { mergeStates, requireView } from "./DocType.js"
 import type {
   DocumentId,
@@ -94,7 +94,7 @@ export type HandleOptions = {
   heads?: UrlHeads
 }
 
-let stateOf: (handle: AnyHandle) => DocumentState
+let stateOf: (handle: AnyHandle) => DocState
 let fixedHeadsOf: (handle: AnyHandle) => UrlHeads | undefined
 let changeEventPayloadOf: (
   handle: AnyHandle,
@@ -143,12 +143,12 @@ export class Handle<
   declare readonly "~spec"?: {}
 
   /** Shared per-document state. Every handle into the same doc shares one. */
-  readonly #state: DocumentState
+  readonly #state: DocState
   /** If set, this handle shows the document only at these heads. */
   readonly #heads?: UrlHeads
 
   /** @internal Handles are obtained from a {@link Repo} or another handle. */
-  constructor(state: DocumentState, options: HandleOptions = {}) {
+  constructor(state: DocState, options: HandleOptions = {}) {
     this.#state = state
     this.#heads = options.heads
   }

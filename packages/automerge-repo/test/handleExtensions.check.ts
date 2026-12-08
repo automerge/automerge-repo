@@ -5,7 +5,7 @@ import { Repo } from "../src/Repo.js"
 import { DocHandle } from "../src/types/DocHandle.js"
 import type { HandleOf } from "../src/Repo.js"
 import type { DocHandleChangePayload } from "../src/automerge/events.js"
-import type { DocumentQuery, QueryState } from "../src/DocumentQuery.js"
+import type { DocQuery, QueryState } from "../src/DocQuery.js"
 import type { UrlHeads } from "../src/types.js"
 import type { AnyHandleKind } from "../src/types/DocHandle.js"
 import type {
@@ -76,8 +76,8 @@ const ok: [
   DocHandle<Doc, ASpec>,
   DocHandle<Doc, ASpec>,
   DocHandle<Doc>[],
-  DocumentQuery<Doc>,
-  DocumentQuery<Doc, ASpec>,
+  DocQuery<Doc>,
+  DocQuery<Doc, ASpec>,
   QueryState<Doc>,
   EventEmitter,
 ] = [
@@ -107,7 +107,7 @@ const bad3: DocHandle<Doc, ASpec> = hPlain
 // @ts-expect-error
 const bad4: DocHandle<Doc, ASpec & BSpec> = hA
 // @ts-expect-error
-const bad5: DocumentQuery<Doc, ASpec> = plainRepo.query<Doc>(url)
+const bad5: DocQuery<Doc, ASpec> = plainRepo.query<Doc>(url)
 // @ts-expect-error a backend typed loosely gives a plain Repo
 const bad6: Repo<ASpec> = repoLoose
 // Known gap: annotating a construction asserts the spec. The annotation is

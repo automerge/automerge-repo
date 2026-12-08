@@ -16,8 +16,8 @@ import {
   recordRef,
   storedRef,
   type ContentRef,
-  type DocumentRefs,
-} from "./DocumentRefs.js"
+  type DocRefs,
+} from "./DocRefs.js"
 import type { LocalKeyhive } from "./LocalKeyhive.js"
 import { log } from "./logging.js"
 import { PromiseQueue } from "./PromiseQueue.js"
@@ -57,7 +57,7 @@ export interface SessionContext {
   /** Whether this replica's access to the document is at most Relay. */
   readonly atMostRelay: () => Promise<boolean>
   /** Shared by every session of the document. */
-  readonly refs: DocumentRefs
+  readonly refs: DocRefs
   readonly onClose: () => void
 }
 

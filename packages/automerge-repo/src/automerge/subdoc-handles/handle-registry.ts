@@ -2,7 +2,7 @@ import { next as A } from "@automerge/automerge/slim"
 import type { Prop } from "@automerge/automerge/slim"
 import type { UrlHeads } from "../../types.js"
 import { scopedValueAt } from "./path-ops.js"
-import type { DocumentState } from "../../DocumentState.js"
+import type { DocState } from "../../DocState.js"
 import type { StateChange } from "../../Handle.js"
 import type { DocHandle } from "../../types/DocHandle.js"
 import { patchSourceOf } from "../helpers.js"
@@ -32,10 +32,10 @@ type ScopedChange = { patches: A.Patch[]; scopeReplaced: boolean }
  * Dispatch walks the trie once per patch and bulk-resolves crossed pattern
  * edges - N refs sharing a pattern at the same path cost the same as one.
  */
-const registries = new WeakMap<DocumentState, HandleRegistry>()
+const registries = new WeakMap<DocState, HandleRegistry>()
 
 /** The registry of an Automerge document's handles, made on first use. */
-export function registryOf(state: DocumentState): HandleRegistry {
+export function registryOf(state: DocState): HandleRegistry {
   let registry = registries.get(state)
   if (!registry) registries.set(state, (registry = new HandleRegistry(state)))
   return registry
@@ -74,7 +74,7 @@ export class HandleRegistry {
     }
   >()
 
-  constructor(readonly state: DocumentState) {}
+  constructor(readonly state: DocState) {}
 
   // Tracking live handles
 

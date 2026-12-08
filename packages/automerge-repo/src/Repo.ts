@@ -27,14 +27,14 @@ import {
   type AnyHandleKind,
   type DocHandle,
 } from "./types/DocHandle.js"
-import { Document } from "./Document.js"
+import { Doc } from "./Doc.js"
 import {
   queryAtHeads,
   queryMapped,
   waitUntilReady,
-  type DocumentQuery,
-} from "./DocumentQuery.js"
-import { toProgress, type DocumentProgress } from "./DocumentProgress.js"
+  type DocQuery,
+} from "./DocQuery.js"
+import { toProgress, type DocProgress } from "./DocProgress.js"
 import { makeLogger } from "./Logger.js"
 import { automerge, type AutomergeKind } from "./automerge/docType.js"
 import {
@@ -70,7 +70,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   RepoEvents<X>
 > {
   #log = makeLogger("automerge-repo:repo")
-  #documents = new Map<DocumentId, Document>()
+  #documents = new Map<DocumentId, Doc>()
   #backend: SedimentreeBackend
   #operations = new Set<Promise<unknown>>()
   #closed = false
@@ -137,7 +137,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   ): Promise<DocHandle<any, X, any>> {
     this.#checkOpen()
     const state = docType.create(initialValue, { repoId: this.#id })
-    return this.#track(this.#createDocument(state, undefined, docType))
+    return this.#track(this.#createDoc(state, undefined, docType))
   }
 
   /** Copy a document, with its history, under a new ID. Automerge only. */
@@ -146,9 +146,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     if (!isHandleOf(handle, automerge))
       throw new Error("Only Automerge documents can be cloned")
     return this.#track(
-      this.#createDocument(
-        ensureAutomergeCommit(cloneAutomerge(handle.fullDoc()))
-      )
+      this.#createDoc(ensureAutomergeCommit(cloneAutomerge(handle.fullDoc())))
     )
   }
 
@@ -163,15 +161,15 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   >(
     id: AnyDocumentId<SchemeOf<D>>,
     options: AbortOptions & { docType: Of<D, S> }
-  ): DocumentProgress<S, X, KindOf<D>>
+  ): DocProgress<S, X, KindOf<D>>
   findWithProgress<T>(
     id: AnyDocumentId<"automerge">,
     options?: AbortOptions
-  ): DocumentProgress<T, X>
+  ): DocProgress<T, X>
   findWithProgress(
     id: AnyDocumentId,
     options: AbortOptions & { docType?: AnyDocType } = {}
-  ): DocumentProgress<any, X, any> {
+  ): DocProgress<any, X, any> {
     return toProgress(this.query(id, options as { docType: AnyDocType }))
   }
 
@@ -205,12 +203,12 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   query<_T = unknown, D extends AnyDocType = AnyDocType, S = unknown>(
     id: AnyDocumentId<SchemeOf<D>>,
     options: { docType: Of<D, S> }
-  ): DocumentQuery<S, X, KindOf<D>>
-  query<T>(id: AnyDocumentId<"automerge">): DocumentQuery<T, X>
+  ): DocQuery<S, X, KindOf<D>>
+  query<T>(id: AnyDocumentId<"automerge">): DocQuery<T, X>
   query(
     id: AnyDocumentId,
     { docType = automerge }: { docType?: AnyDocType } = {}
-  ): DocumentQuery<any, X, any> {
+  ): DocQuery<any, X, any> {
     this.#checkOpen()
     let documentId: DocumentId
     let target: UrlTarget | undefined
@@ -252,7 +250,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
         `Document ${documentId} is already open as ${existing.docType.scheme}, not ${docType.scheme}`
       )
     const document = existing ?? this.#register(documentId, undefined, docType)
-    let query = document.query as DocumentQuery<any, X, any>
+    let query = document.query as DocQuery<any, X, any>
     if (target?.heads) {
       query = queryAtHeads(query, target.heads, fn =>
         document.state.onHeadsChanged(fn)
@@ -289,14 +287,14 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     this.#checkOpen()
     const doc = loadAutomerge(binary)
     const id = args?.docId && interpretAsDocumentId(args.docId)
-    return this.#track(this.#importDocument(doc, id))
+    return this.#track(this.#importDoc(doc, id))
   }
 
-  async #importDocument<T>(
+  async #importDoc<T>(
     doc: AutomergeDoc,
     id?: DocumentId
   ): Promise<DocHandle<T, X>> {
-    if (!id) return this.#createDocument(ensureAutomergeCommit(doc))
+    if (!id) return this.#createDoc(ensureAutomergeCommit(doc))
     const existing = this.#documents.get(id)
     if (existing && existing.docType !== automerge)
       throw new Error(`Document ${id} is not an Automerge document`)
@@ -309,7 +307,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
       return this.#handle(existing)
     }
     try {
-      return await this.#createDocument(ensureAutomergeCommit(doc), id)
+      return await this.#createDoc(ensureAutomergeCommit(doc), id)
     } catch (error) {
       // A creation conflict means stored history exists, not that import should replace it.
       if (!(error instanceof BackendError && error.code === "conflict"))
@@ -326,7 +324,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     }
   }
 
-  async #createDocument<T>(
+  async #createDoc<T>(
     state: unknown,
     requested?: DocumentId,
     docType: AnyDocType = automerge
@@ -355,7 +353,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   }
 
   /** The root handle, typed with the backend's extensions. */
-  #handle<T>(document: Document): DocHandle<T, X> {
+  #handle<T>(document: Doc): DocHandle<T, X> {
     return document.handle as unknown as DocHandle<T, X>
   }
 
@@ -369,8 +367,8 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     id: DocumentId,
     initial?: unknown,
     docType: AnyDocType = automerge
-  ): Document {
-    const document = new Document(
+  ): Doc {
+    const document = new Doc(
       this.#backendId(id),
       id,
       this.#backend,

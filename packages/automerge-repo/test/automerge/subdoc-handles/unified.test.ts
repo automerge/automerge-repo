@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest"
 import * as Automerge from "@automerge/automerge"
 import { Repo } from "../../../src/Repo.js"
 import { DocHandle } from "../../../src/types/DocHandle.js"
-import { createTestDocument } from "../../helpers/testHandle.js"
+import { createTestDoc } from "../../helpers/testHandle.js"
 import {
   registryOf,
   type HandleRegistry,
@@ -675,7 +675,7 @@ describe("unified DocHandle / Ref", () => {
     let registry: HandleRegistry
     let listeners: Listeners
     beforeEach(() => {
-      const created = createTestDocument<any>(handle.documentId)
+      const created = createTestDoc<any>(handle.documentId)
       handle = created.handle
       registry = registryOf(created.state)
       listeners = created.state.listeners

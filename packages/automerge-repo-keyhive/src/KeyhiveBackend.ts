@@ -35,12 +35,12 @@ import {
 import { keyhive } from "./extension.js"
 import {
   contentRef,
-  DocumentRefs,
+  DocRefs,
   recordRef,
   refBytes,
   storedRef,
   type ContentRef,
-} from "./DocumentRefs.js"
+} from "./DocRefs.js"
 import {
   KeyhiveSession,
   pendingHead,
@@ -122,7 +122,7 @@ export class KeyhiveBackend implements SedimentreeBackend {
    * them like any other record. Its fragments are kept because later writes
    * list them as predecessors. They are also kept while no session is open.
    */
-  readonly #refs = new Map<SedimentreeId, DocumentRefs>()
+  readonly #refs = new Map<SedimentreeId, DocRefs>()
   readonly #sessions = new Set<KeyhiveSession>()
   /**
    * Stores whose records cannot all be encrypted yet, oldest first. They are
@@ -434,10 +434,10 @@ export class KeyhiveBackend implements SedimentreeBackend {
     return false
   }
 
-  #refsOf(id: SedimentreeId): DocumentRefs {
+  #refsOf(id: SedimentreeId): DocRefs {
     let refs = this.#refs.get(id)
     if (!refs) {
-      refs = new DocumentRefs()
+      refs = new DocRefs()
       this.#refs.set(id, refs)
     }
     return refs

@@ -11,16 +11,16 @@ import {
   type StateChange,
 } from "./Handle.js"
 import { extendHandle } from "./DocHandle.js"
-import { RootQuery } from "./DocumentQuery.js"
-import type { Document } from "./Document.js"
+import { RootQuery } from "./DocQuery.js"
+import type { Doc } from "./Doc.js"
 import type { ExtensionContext } from "./sedimentree/extension.js"
 import type { AnyDocType, DocTypeContext } from "./DocType.js"
 import type { Handle } from "./Handle.js"
 import { automerge } from "./automerge/docType.js"
 
-/** What a {@link DocumentState} asks of the {@link Document} that owns it. */
-type Owner = Pick<Document, "commit"> &
-  Partial<Pick<Document, "Handle" | "extensionContext" | "docType" | "repoId">>
+/** What a {@link DocState} asks of the {@link Doc} that owns it. */
+type Owner = Pick<Doc, "commit"> &
+  Partial<Pick<Doc, "Handle" | "extensionContext" | "docType" | "repoId">>
 
 /**
  * Per-document shared state - one per `documentId`, referenced by every
@@ -28,12 +28,12 @@ type Owner = Pick<Document, "commit"> &
  * current state, the root handle, its readiness query, and the
  * {@link Listeners} of every handle. The state is opaque here: only the doc
  * type's functions read or change it.
- * Local edits go out through its owning {@link Document}. Not part of the
+ * Local edits go out through its owning {@link Doc}. Not part of the
  * public API.
  *
  * @internal
  */
-export class DocumentState {
+export class DocState {
   readonly documentId: DocumentId
   /** How the state is stored, read and changed. */
   readonly docType: AnyDocType
@@ -55,7 +55,7 @@ export class DocumentState {
    * one. Any other value, even `null` or `0`, is a state. */
   #current?: unknown
 
-  /** Set by {@link DocumentState.delete}. */
+  /** Set by {@link DocState.delete}. */
   deleted = false
   #closed = false
   /** The first failed local write; once set, local edits are rejected. */
@@ -115,7 +115,7 @@ export class DocumentState {
     return this.#current
   }
 
-  /** Set by {@link DocumentState.close}; edits and inbound data are then rejected. */
+  /** Set by {@link DocState.close}; edits and inbound data are then rejected. */
   get closed(): boolean {
     return this.#closed
   }

@@ -5,14 +5,14 @@ import type { AutomergeKind } from "./automerge/docType.js"
 import {
   stateError,
   waitUntilReady,
-  type DocumentQuery,
+  type DocQuery,
   type QueryState,
-} from "./DocumentQuery.js"
+} from "./DocQuery.js"
 import type { DocumentId } from "./types.js"
 
 /**
  * The deprecated {@link Repo.findWithProgress} surface. New code should use
- * {@link Repo.query}, which returns a {@link DocumentQuery}.
+ * {@link Repo.query}, which returns a {@link DocQuery}.
  */
 
 /** @deprecated Use {@link Repo.query}. */
@@ -38,7 +38,7 @@ export type ProgressState<
     }
 
 /** @deprecated Use {@link Repo.query}. Returned by {@link Repo.findWithProgress}. */
-export interface DocumentProgress<
+export interface DocProgress<
   T,
   X extends HandleExtensionSpec = {},
   K extends HandleKind = AutomergeKind,
@@ -49,12 +49,12 @@ export interface DocumentProgress<
   whenReady(options?: { signal?: AbortSignal }): Promise<DocHandle<T, X, K>>
 }
 
-/** Adapt a query to the deprecated {@link DocumentProgress} shape. */
+/** Adapt a query to the deprecated {@link DocProgress} shape. */
 export function toProgress<
   T,
   X extends HandleExtensionSpec = {},
   K extends HandleKind = AutomergeKind,
->(query: DocumentQuery<T, X, K>): DocumentProgress<T, X, K> {
+>(query: DocQuery<T, X, K>): DocProgress<T, X, K> {
   const map = (state: QueryState<T, X, K>): ProgressState<T, X, K> => {
     switch (state.status) {
       case "loading":

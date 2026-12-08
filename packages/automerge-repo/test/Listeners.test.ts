@@ -5,14 +5,14 @@ import {
   parseAutomergeUrl,
 } from "../src/automerge/url.js"
 import { setLoggerFactory } from "../src/Logger.js"
-import { createTestDocument } from "./helpers/testHandle.js"
+import { createTestDoc } from "./helpers/testHandle.js"
 
 type Doc = { n: number }
 
 /** A ready document, plus a view: a second handle that is not a sub-handle. */
 const setup = () => {
   const { documentId } = parseAutomergeUrl(generateAutomergeUrl())
-  const { state, handle } = createTestDocument<Doc>(
+  const { state, handle } = createTestDoc<Doc>(
     documentId,
     A.from<Doc>({ n: 0 })
   )

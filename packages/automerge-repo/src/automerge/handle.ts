@@ -1,7 +1,7 @@
 import { next as A } from "@automerge/automerge/slim"
 import type { Prop } from "@automerge/automerge/slim"
 import { decodeHeads, encodeHeads } from "../DocumentId.js"
-import type { DocumentState } from "../DocumentState.js"
+import type { DocState } from "../DocState.js"
 import { arraysAreEqual } from "../sedimentree/arraysAreEqual.js"
 import type { DocumentUrl, UrlHeads } from "../types.js"
 import {
@@ -62,7 +62,7 @@ type DocHandleOptions = HandleOptions & {
 }
 
 /** The Automerge document a document's state is: the core keeps it opaque. */
-const automergeDoc = (state: DocumentState): A.Doc<any> =>
+const automergeDoc = (state: DocState): A.Doc<any> =>
   state.current as A.Doc<any>
 
 /**
@@ -105,7 +105,7 @@ export class AutomergeHandle<T> extends BaseHandle<
 
   /** Shared per-document state. Every handle into the same doc shares one;
    * a sub-handle's `T` is its scoped value's type, not the document's. */
-  get #state(): DocumentState {
+  get #state(): DocState {
     return handleState(this)
   }
 
@@ -121,7 +121,7 @@ export class AutomergeHandle<T> extends BaseHandle<
   readonly #range?: CursorRange
 
   /** @internal Handles are obtained from a {@link Repo} or another handle. */
-  constructor(state: DocumentState, options: DocHandleOptions = {}) {
+  constructor(state: DocState, options: DocHandleOptions = {}) {
     super(state, { heads: options.heads })
     this.#path = options.pathSegments ?? []
     this.#range = options.range

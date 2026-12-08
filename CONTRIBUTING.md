@@ -25,6 +25,16 @@ pnpm dev
 pnpm test
 ```
 
+## Naming
+
+Names that refer to a document use the `Doc` prefix: `DocHandle`, `DocType`,
+`DocQuery`, `DocProgress`. The exception is names for a document's ID or URL,
+which keep `Document`: `DocumentId`, `DocumentUrl`, `documentId`,
+`parseDocumentUrl`. Event names (`"document"`, `"delete-document"`) and their
+payload types (`DocumentPayload`, `DeleteDocumentPayload`) use the full name
+"Document". So do the framework packages (React, Solid, Svelte), e.g.
+`useDocument`.
+
 ## Releasing
 
 There are two things you might want to know here. Firstly "how do I release a new version?" and secondly "what actually happens when we release a new version?". We'll start with the second question, but you can jump straight to the [how to release](#how-to-release) section if you're here for the first.

@@ -1,10 +1,10 @@
 import { next as A } from "@automerge/automerge/slim"
 import type { DocHandle } from "../../src/types/DocHandle.js"
-import { DocumentState } from "../../src/DocumentState.js"
-import type { RootQuery } from "../../src/DocumentQuery.js"
+import { DocState } from "../../src/DocState.js"
+import type { RootQuery } from "../../src/DocQuery.js"
 import type { DocumentId } from "../../src/types.js"
 
-const states = new WeakMap<DocHandle<any>, DocumentState>()
+const states = new WeakMap<DocHandle<any>, DocState>()
 
 /** Stands in for the owning Document: edits are accepted and stored nowhere. */
 export const noopOwner = {
@@ -12,15 +12,15 @@ export const noopOwner = {
 }
 
 /**
- * A DocumentState with its root handle and query, without a backend. Ready unless
+ * A DocState with its root handle and query, without a backend. Ready unless
  * `ready: false`, for tests driving the query themselves.
  */
-export function createTestDocument<T>(
+export function createTestDoc<T>(
   documentId: DocumentId,
   doc: A.Doc<T> = A.init<T>(),
   { ready = true }: { ready?: boolean } = {}
-): { state: DocumentState; handle: DocHandle<T>; query: RootQuery<T> } {
-  const state = new DocumentState(documentId, noopOwner, doc)
+): { state: DocState; handle: DocHandle<T>; query: RootQuery<T> } {
+  const state = new DocState(documentId, noopOwner, doc)
   const handle = state.handle as unknown as DocHandle<T>
   const query = state.query as RootQuery<T>
   if (ready) query.ready()
@@ -30,19 +30,19 @@ export function createTestDocument<T>(
 
 /** Construct a fresh, ready DocHandle suitable for use in tests. */
 export function createTestHandle<T>(documentId: DocumentId): DocHandle<T> {
-  return createTestDocument<T>(documentId).handle
+  return createTestDoc<T>(documentId).handle
 }
 
 /** Construct a loading RootQuery, its root handle and its document state. */
 export function createTestQuery<T>(documentId: DocumentId): {
   query: RootQuery<T>
   handle: DocHandle<T>
-  state: DocumentState
+  state: DocState
 } {
-  return createTestDocument<T>(documentId, undefined, { ready: false })
+  return createTestDoc<T>(documentId, undefined, { ready: false })
 }
 
-/** Deliver inbound data to a handle created by {@link createTestDocument}. */
+/** Deliver inbound data to a handle created by {@link createTestDoc}. */
 export function applyInbound<T>(
   handle: DocHandle<T>,
   fn: (doc: A.Doc<T>) => A.Doc<T>

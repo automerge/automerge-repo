@@ -7,7 +7,12 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ## [Unreleased]
 
-None
+### Changed
+
+- Names use the `Doc` prefix, except ID and URL names, which keep `Document`
+  (`DocumentId`, `DocumentUrl`, `documentId`, ...). See
+  [CONTRIBUTING](./CONTRIBUTING.md#naming). Renamed: `DocumentQuery` →
+  `DocQuery`, `DocumentProgress` → `DocProgress`.
 
 ## [3.0.0-beta.1] - 2026-12-07
 

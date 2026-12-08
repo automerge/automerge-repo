@@ -8,7 +8,7 @@ import {
 import { extractFragments } from "@automerge/automerge-repo/sedimentree/automerge"
 import { ChangeId, Keyhive, Power } from "@keyhive/keyhive/slim"
 import { describe, expect, it, vi } from "vitest"
-import { recordRef } from "../src/DocumentRefs.js"
+import { recordRef } from "../src/DocRefs.js"
 import { uint8ArrayToHex } from "../src/utilities.js"
 import { createPeer, unseenCommit, type TestPeer } from "./helpers.js"
 

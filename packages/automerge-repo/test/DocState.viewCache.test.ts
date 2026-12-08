@@ -1,7 +1,7 @@
 import { next as A } from "@automerge/automerge"
 import { describe, expect, it, vi } from "vitest"
 import { encodeHeads } from "../src/DocumentId.js"
-import { DocumentState } from "../src/DocumentState.js"
+import { DocState } from "../src/DocState.js"
 import { automerge } from "../src/automerge/docType.js"
 import type { AnyDocType } from "../src/DocType.js"
 import { noopOwner } from "./helpers/testHandle.js"
@@ -13,19 +13,19 @@ const itGC = gcAvailable ? it : it.skip
 type TestDoc = { count: number }
 
 /** A document with two states: `oldHeads` (count: 1) and the live doc (count: 2). */
-const setup = (): { document: DocumentState; oldHeads: UrlHeads } => {
+const setup = (): { document: DocState; oldHeads: UrlHeads } => {
   let doc = A.from<TestDoc>({ count: 1 })
   const oldHeads = encodeHeads(A.getHeads(doc))
   doc = A.change(doc, d => {
     d.count = 2
   })
   return {
-    document: new DocumentState("test-doc-id" as DocumentId, noopOwner, doc),
+    document: new DocState("test-doc-id" as DocumentId, noopOwner, doc),
     oldHeads,
   }
 }
 
-describe("DocumentState view cache", () => {
+describe("DocState view cache", () => {
   it("returns the live doc when no heads are given", () => {
     const { document } = setup()
     expect(document.viewAt(undefined)).toBe(document.current)
@@ -71,7 +71,7 @@ describe("DocumentState view cache", () => {
   })
 })
 
-describe("DocumentState with states that are not objects", () => {
+describe("DocState with states that are not objects", () => {
   // A doc type whose state is a plain number (or null): its own heads are its value.
   const makeNumeric = () => {
     const apply = vi.fn(() => 99)
@@ -83,7 +83,7 @@ describe("DocumentState with states that are not objects", () => {
       view: (n: number) => n - 1,
     } as unknown as AnyDocType
     const setup = (initial?: number | null) =>
-      new DocumentState(
+      new DocState(
         "test-doc-id" as DocumentId,
         {
           ...noopOwner,

@@ -5,7 +5,7 @@ import {
   parseAutomergeUrl,
   type AutomergeUrl,
   type PresenceInbound,
-  type DocumentQuery,
+  type DocQuery,
   type QueryState,
 } from "@automerge/automerge-repo"
 import {
@@ -90,7 +90,7 @@ export function setupDelayedRepo(latency = 10) {
       documentId: query.documentId,
       state: () => hide(query.state()),
       subscribe: callback => query.subscribe(state => callback(hide(state))),
-    } as DocumentQuery<unknown>
+    } as DocQuery<unknown>
   })
   vi.spyOn(repoFinder, "find").mockImplementation(async (id, options) => {
     const local = localQuery(id)

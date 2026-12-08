@@ -1,7 +1,7 @@
 import type { AnyHandleKind, DocHandle } from "./types/DocHandle.js"
 import type { Handle as BaseHandle } from "./Handle.js"
-import { DocumentState } from "./DocumentState.js"
-import type { RootQuery } from "./DocumentQuery.js"
+import { DocState } from "./DocState.js"
+import type { RootQuery } from "./DocQuery.js"
 import type { DocumentId, RepoId, PeerId } from "./types.js"
 import {
   checkpointForCommit,
@@ -67,7 +67,7 @@ function whenIdle(run: () => void): () => void {
  * moment, then the fragments are bundled and stored like any write. Flush
  * compacts at once.
  */
-export class Document {
+export class Doc {
   /** History expected from the initial local records, until applied. */
   #initialHeads: readonly CommitId[] = []
   /** Pending rounds, with no peer that has completed a round yet. */
@@ -90,7 +90,7 @@ export class Document {
   #running = false
   /** Created locally with initial history: ready as soon as it starts. */
   #created: boolean
-  readonly state: DocumentState
+  readonly state: DocState
   /** What the backend's handle extensions can do with this document. */
   readonly extensionContext: ExtensionContext
 
@@ -106,7 +106,7 @@ export class Document {
     readonly docType: AnyDocType = automerge
   ) {
     this.#created = initial !== undefined
-    this.state = new DocumentState(documentId, this, initial)
+    this.state = new DocState(documentId, this, initial)
     const session = () => (this.state.closed ? undefined : this.#session)
     this.extensionContext = {
       documentId,

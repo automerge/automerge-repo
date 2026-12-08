@@ -116,7 +116,7 @@ export class FragmentIndex {
 /**
  * Keyhive content refs of one document's records.
  */
-export class DocumentRefs {
+export class DocRefs {
   /**
    * Refs of this replica's writes that no session of this document has
    * received back from the inner backend yet.

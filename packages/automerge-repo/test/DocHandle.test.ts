@@ -8,18 +8,18 @@ import {
 } from "../src/automerge/url.js"
 import { eventPromise } from "./helpers/eventPromise.js"
 import { DocHandle, DocHandleChangePayload } from "../src/index.js"
-import type { DocumentState } from "../src/DocumentState.js"
-import { createTestDocument } from "./helpers/testHandle.js"
+import type { DocState } from "../src/DocState.js"
+import { createTestDoc } from "./helpers/testHandle.js"
 import type { PeerId } from "../src/types.js"
 import { TestDoc } from "./types.js"
 
 describe("DocHandle", () => {
   const TEST_ID = parseAutomergeUrl(generateAutomergeUrl()).documentId
 
-  const states = new WeakMap<DocHandle<any>, DocumentState>()
+  const states = new WeakMap<DocHandle<any>, DocState>()
   const setup = (options?: any) => {
     const { quick, documentId, doc, ...rest } = options ?? {}
-    const { state, handle: root } = createTestDocument<TestDoc>(
+    const { state, handle: root } = createTestDoc<TestDoc>(
       documentId ?? TEST_ID,
       doc
     )
@@ -29,7 +29,7 @@ describe("DocHandle", () => {
     states.set(handle, state)
     return handle
   }
-  /** Inbound (storage/peer) data path: mutate the DocumentState directly. */
+  /** Inbound (storage/peer) data path: mutate the DocState directly. */
   const update = (
     handle: DocHandle<TestDoc>,
     fn: (doc: A.Doc<TestDoc>) => A.Doc<TestDoc>
@@ -41,7 +41,7 @@ describe("DocHandle", () => {
   })
 
   it("shares document-owned remote sync info across root and sub-handles", () => {
-    const { state, handle } = createTestDocument<TestDoc>(TEST_ID)
+    const { state, handle } = createTestDoc<TestDoc>(TEST_ID)
     const peer = "peer" as PeerId
     const heads = A.getHeads(A.from({ count: 1 }))
     state.recordRemoteHeads(peer, heads)
@@ -670,8 +670,8 @@ describe("DocHandle", () => {
       }
     })
 
-    it("getSyncInfo reads remote heads recorded by DocumentState", () => {
-      const { state, handle } = createTestDocument<TestDoc>(TEST_ID)
+    it("getSyncInfo reads remote heads recorded by DocState", () => {
+      const { state, handle } = createTestDoc<TestDoc>(TEST_ID)
       state.recordRemoteHeads("peer-1" as PeerId, ["abcd"])
       expect(handle.getSyncInfo("peer-1" as PeerId)).toMatchObject({
         lastHeads: encodeHeads(["abcd"]),
@@ -680,8 +680,8 @@ describe("DocHandle", () => {
       assert.equal(handle.getSyncInfo("peer-2" as PeerId), undefined)
     })
 
-    it("view handles share DocumentState sync info", () => {
-      const { state, handle } = createTestDocument<TestDoc>(TEST_ID)
+    it("view handles share DocState sync info", () => {
+      const { state, handle } = createTestDoc<TestDoc>(TEST_ID)
       state.recordRemoteHeads("peer-1" as PeerId, ["abcd"])
       state.applyMutation((d: A.Doc<TestDoc>) =>
         A.change(d, x => (x.foo = "bar"))

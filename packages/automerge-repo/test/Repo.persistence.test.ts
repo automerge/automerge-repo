@@ -2,7 +2,7 @@ import { next as A } from "@automerge/automerge"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Repo } from "../src/Repo.js"
 import type { DocHandle } from "../src/types/DocHandle.js"
-import { createTestDocument } from "./helpers/testHandle.js"
+import { createTestDoc } from "./helpers/testHandle.js"
 import { documentIdToBinary } from "../src/DocumentId.js"
 import { MemoryBackend } from "../src/sedimentree/memory/MemoryBackend.js"
 import { sedimentreeId, type SedimentreeId } from "../src/sedimentree/index.js"
@@ -129,7 +129,7 @@ describe("Repo persistence", () => {
       })
       expect(await handle.changeAt(heads, d => (d.count = 2))).toBeDefined()
       await r.flush()
-      const other = createTestDocument(
+      const other = createTestDoc(
         "other" as DocumentId,
         A.change(A.clone(handle.fullDoc()), d => {
           d.count = 3

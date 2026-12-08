@@ -30,7 +30,7 @@ export type QueryState<
   | { status: "failed"; error: Error }
 
 /** An observable view of a document's readiness, returned by {@link Repo.query}. */
-export interface DocumentQuery<
+export interface DocQuery<
   T,
   X extends HandleExtensionSpec = {},
   K extends HandleKind = AutomergeKind,
@@ -51,7 +51,7 @@ export interface DocumentQuery<
  *
  * @internal
  */
-export class RootQuery<T> implements DocumentQuery<T> {
+export class RootQuery<T> implements DocQuery<T> {
   readonly documentId: DocumentId
   readonly #handle: DocHandle<T>
   #state: QueryState<T> = { status: "loading" }
@@ -122,10 +122,10 @@ export function queryAtHeads<
   X extends HandleExtensionSpec = {},
   K extends HandleKind = AutomergeKind,
 >(
-  query: DocumentQuery<T, X, K>,
+  query: DocQuery<T, X, K>,
   heads: UrlHeads,
   onHeadsChanged: (fn: () => void) => () => void
-): DocumentQuery<T, X, K> {
+): DocQuery<T, X, K> {
   const state = (): QueryState<T, X, K> => {
     const upstream = query.state()
     if (upstream.status !== "ready") return upstream
@@ -166,9 +166,9 @@ export function queryMapped<
   X extends HandleExtensionSpec = {},
   K extends HandleKind = AutomergeKind,
 >(
-  query: DocumentQuery<T, X, K>,
+  query: DocQuery<T, X, K>,
   open: (handle: DocHandle<T, X, K>) => DocHandle<T, X, K>
-): DocumentQuery<T, X, K> {
+): DocQuery<T, X, K> {
   let lastUpstream: QueryState<T, X, K> | undefined
   let lastMapped: QueryState<T, X, K> | undefined
   /** Set once `open` throws: `failed` is terminal, so later upstream states are ignored. */
@@ -208,10 +208,7 @@ export function waitUntilReady<
   T,
   X extends HandleExtensionSpec = {},
   K extends HandleKind = AutomergeKind,
->(
-  query: DocumentQuery<T, X, K>,
-  signal?: AbortSignal
-): Promise<DocHandle<T, X, K>> {
+>(query: DocQuery<T, X, K>, signal?: AbortSignal): Promise<DocHandle<T, X, K>> {
   return new Promise<DocHandle<T, X, K>>((resolve, reject) => {
     signal?.throwIfAborted()
     let unsubscribe: (() => void) | undefined

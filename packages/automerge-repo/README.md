@@ -67,7 +67,7 @@ Probably the most important things here are:
 - Networking and storage are now managed by Subduction
 - `repo.create()` is now asynchronous
 - We recommend using `repo.query()` instead of `repo.find()` see the
-  [DocumentQuery](#documentquery) section for more details.
+  [DocQuery](#docquery) section for more details.
 - If you're using TypeScript you'll notice that the `DocHandle` has a few extra
   generics. This is because the backend supports
   [extensions](#extensions)
@@ -110,7 +110,7 @@ In v2, `peerId` identified both the Repo and its network peer. v3 splits them:
 
 ## New in v3
 
-- `repo.query(id)` observes loading. See [DocumentQuery](#documentquery).
+- `repo.query(id)` observes loading. See [DocQuery](#docquery).
 - `repo.flush()` rejects if any write has failed, and keeps rejecting for that document.
 - `repo.find(id, { signal })` can be aborted.
 - `handle.hasHeads(heads)` checks whether the document contains the given heads.
@@ -124,7 +124,7 @@ In v2, `peerId` identified both the Repo and its network peer. v3 splits them:
 - `create<T>(initialValue?)`: creates a document. Resolves once it is stored locally.
 - `find<T>(id, { signal }?)`: loads a document locally or from peers. Rejects if it is
   unavailable, fails, or the wait is aborted.
-- `query<T>(id)`: observes a document's loading. See [DocumentQuery](#documentquery).
+- `query<T>(id)`: observes a document's loading. See [DocQuery](#docquery).
 - `import<T>(binary, { docId }?)`: imports an `Automerge.save()` binary. Passing an
   existing `docId` merges into it.
 - `export(id)`: exports a document as an Automerge binary.
@@ -206,18 +206,18 @@ handle.off("change", onChange)
 - `delete` `{ handle }`: the document was deleted.
 - `remote-heads` `{ peerId, heads, timestamp }`: a peer reported its heads
 
-## DocumentQuery
+## DocQuery
 
-`repo.query(id)` returns a `DocumentQuery`, and starts loading the document if
+`repo.query(id)` returns a `DocQuery`, and starts loading the document if
 needed. This is different to `find()`. `find()` rejects if it
 was unable to find the document - even if a peer connects later who has the
-document. `query()` on the other hand returns a `DocumentQuery` which gives you
+document. `query()` on the other hand returns a `DocQuery` which gives you
 a way to subscribe to observe the document arriving later. For most
 applications this is more useful as you can show a "not found" screen which
 updates when the document is found. The exception is in programs like scripts
 which can't do anything at all if the document is not found.
 
-`DocumentQuery` has the following properties:
+`DocQuery` has the following properties:
 
 - `documentId`: the queried document ID
 - `state()`: the current QueryState.
@@ -242,7 +242,7 @@ const unsubscribe = query.subscribe(state => {
 | `deleted`     | Deleted locally. Final.                                          |
 | `failed`      | Backend error or shutdown. Final; a later `find()` starts again. |
 
-`find()` resolves on `ready` and rejects on anything else and uses DocumentQuery under the hood.
+`find()` resolves on `ready` and rejects on anything else and uses DocQuery under the hood.
 
 ## Ephemeral Messages
 

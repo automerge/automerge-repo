@@ -99,12 +99,8 @@ export type { MintDocumentId } from "./sedimentree/backend.js"
 export { MemoryBackend } from "./sedimentree/memory/MemoryBackend.js"
 export type { MemoryBackendOptions } from "./sedimentree/memory/MemoryBackend.js"
 
-export type { DocumentQuery, QueryState } from "./DocumentQuery.js"
-export type {
-  DocumentProgress,
-  ProgressState,
-  SourceState,
-} from "./DocumentProgress.js"
+export type { DocQuery, QueryState } from "./DocQuery.js"
+export type { DocProgress, ProgressState, SourceState } from "./DocProgress.js"
 
 export { isHandleOf } from "./types/DocHandle.js"
 export type { AnyDocHandle, AnyHandleKind } from "./types/DocHandle.js"

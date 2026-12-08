@@ -3,7 +3,7 @@ import {
   commitId,
 } from "@automerge/automerge-repo/sedimentree"
 import { expect, it } from "vitest"
-import { contentRef, FragmentIndex } from "../src/DocumentRefs.js"
+import { contentRef, FragmentIndex } from "../src/DocRefs.js"
 
 const ref = (n: number) => contentRef(new Uint8Array(32).fill(n))
 const commit = (prefix: string, fill: string) =>
