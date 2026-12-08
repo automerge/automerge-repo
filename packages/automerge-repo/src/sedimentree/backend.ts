@@ -5,6 +5,7 @@ import {
   type SedimentreeId,
 } from "./ids.js"
 import type { RecordBatch } from "./records.js"
+import type { PeerId } from "../types.js"
 import type {
   AnyHandleExtension,
   ExtensionEvent,
@@ -134,18 +135,11 @@ export async function mintBackendId(
   return backendId("create", minted)
 }
 
-/** Identifies a peer or Repo. */
-export interface BackendIdentity {
-  readonly kind: string
-  readonly id: string
-  readonly path: readonly string[]
-}
-
 /** Current document-sync state of a connected peer, not ongoing equality. */
 export type PeerSyncState = "syncing" | "synced" | "unavailable" | "excluded"
 
 export interface PeerState {
-  readonly peer: BackendIdentity
+  readonly peer: PeerId
   readonly state: PeerSyncState
 }
 
@@ -178,7 +172,7 @@ export type SedimentreeEvent =
   | {
       readonly type: "remote-heads"
       readonly sequence: number
-      readonly remote: BackendIdentity
+      readonly remote: PeerId
       readonly heads: readonly CommitId[]
     }
   /** A nonretryable failure ends the stream. */

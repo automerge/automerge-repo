@@ -8,6 +8,7 @@ import {
   isHandleOf,
   type DocHandle,
   type KindOf,
+  type PeerId,
 } from "@automerge/automerge-repo/slim"
 import type { SedimentreeBackend } from "@automerge/automerge-repo/sedimentree"
 import {
@@ -122,7 +123,7 @@ void viaContext
 // The backend's events for the extension are typed by its kind.
 function read(event: SubductionEvent) {
   if (event.type === "extension" && event.kind === "ephemeral")
-    event.payload.sender.id satisfies string
+    event.payload.sender satisfies PeerId
 }
 void read
 const foreign: SubductionEvent = {

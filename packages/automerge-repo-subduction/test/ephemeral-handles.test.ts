@@ -8,6 +8,7 @@ import {
   cbor,
   documentIdToBinary,
   setLoggerFactory,
+  type PeerId,
   type RepoId,
 } from "@automerge/automerge-repo"
 import { extractRecords } from "@automerge/automerge-repo/sedimentree/automerge"
@@ -78,8 +79,7 @@ class ControlledBackend extends SubductionBackend {
 function inbound(
   message: unknown,
   envelope: EphemeralEnvelope = {
-    messageId: crypto.randomUUID(),
-    origin: { kind: "claimed", id: "untrusted", path: [] },
+    origin: "untrusted" as RepoId,
     payload: new Uint8Array(encode(message)),
   }
 ): SubductionEvent {
@@ -89,7 +89,7 @@ function inbound(
     sequence: 0,
     payload: {
       message: envelope,
-      sender: { kind: "signed", id: "signed-originator", path: ["relay"] },
+      sender: "signed-originator" as PeerId,
     },
   }
 }
@@ -109,7 +109,7 @@ afterEach(async () => {
 })
 
 describe("ephemeral handle extension", () => {
-  it("owns historical CBOR bytes and allocates fresh IDs", async () => {
+  it("owns historical CBOR bytes and publishes under its Repo id", async () => {
     const { backend, repo } = setup()
     const handle = await repo.create({ count: 0 })
     const sub = handle.sub("count")
@@ -122,15 +122,14 @@ describe("ephemeral handle extension", () => {
     expect(decode(sent.payload)).toEqual({ bytes: new Uint8Array([3, 4]) })
     handle.broadcast("next")
     const next = backend.sessions[0].publish.mock.calls[1][0]
-    expect(next.messageId).not.toBe(sent.messageId)
     expect(next.origin).toEqual(sent.origin)
     expect(echo).not.toHaveBeenCalled()
     const separate = setup()
     const other = await separate.repo.create({ count: 0 })
     other.broadcast(null)
     expect(
-      separate.backend.sessions[0].publish.mock.calls[0][0].origin.id
-    ).not.toBe(sent.origin.id)
+      separate.backend.sessions[0].publish.mock.calls[0][0].origin
+    ).not.toBe(sent.origin)
   })
 
   it("publishes under a configured Repo id", async () => {
@@ -140,11 +139,7 @@ describe("ephemeral handle extension", () => {
     expect(repo.id).toBe("tab-1")
     const handle = await repo.create({ count: 0 })
     handle.broadcast("hello")
-    expect(backend.sessions[0].publish.mock.calls[0][0].origin).toEqual({
-      kind: "repo",
-      id: "tab-1",
-      path: [],
-    })
+    expect(backend.sessions[0].publish.mock.calls[0][0].origin).toBe("tab-1")
     expect(setup().repo.id).toMatch(/^[0-9a-f-]{36}$/)
   })
 
@@ -242,8 +237,7 @@ describe("ephemeral handle extension", () => {
       handle.sub("count").on("ephemeral-message", subListener)
       backend.sessions[0].inject(
         inbound(null, {
-          messageId: "invalid",
-          origin: { kind: "claimed", id: "untrusted", path: [] },
+          origin: "untrusted" as RepoId,
           payload: new Uint8Array([0x58]),
         })
       )

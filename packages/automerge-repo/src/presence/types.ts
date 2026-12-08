@@ -3,14 +3,18 @@ import { PRESENCE_MESSAGE_MARKER } from "./constants.js"
 
 export type PresenceState = Record<string, any>
 
-/** An ephemeral message as Presence receives it. */
-export type PresenceInbound = {
+/** The Repo a message or presence entry came from. */
+export type PeerSource = {
   /** The peer that sent it, as the backend authenticated it; several Repos
    * may share one. */
   senderId: PeerId
   /** The Repo that sent it, telling one peer's Repos apart; claimed, not
    * authenticated. */
   originId: RepoId
+}
+
+/** An ephemeral message as Presence receives it. */
+export type PresenceInbound = PeerSource & {
   /** What the sender passed to `broadcast`. */
   message: unknown
 }
@@ -82,10 +86,6 @@ export type PresenceMessage = {
 
 export type PresenceMessageType =
   PresenceMessage[typeof PRESENCE_MESSAGE_MARKER]["type"]
-
-/** The Repo a presence message or entry came from: an authenticated sender
- * and the Repo it claims to publish for. */
-export type PeerSource = { senderId: PeerId; originId: RepoId }
 
 export type PresenceEventUpdate = PresenceMessageUpdate & PeerSource
 export type PresenceEventSnapshot = PresenceMessageSnapshot & PeerSource

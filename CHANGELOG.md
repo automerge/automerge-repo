@@ -13,6 +13,12 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
   peer cannot update or remove another peer's entry by claiming its
   `originId`. Keys are opaque; build one with `peerStateKey`. The `pruning`
   event now lists `{ senderId, originId }` instead of origin IDs.
+- Replaced `BackendIdentity` in the backend contract with `PeerId`:
+  `PeerState.peer` and `remote-heads.remote` are now peer IDs.
+- Changed the Subduction ephemeral message format to a CBOR map
+  `{ origin, payload }`, dropping `messageId`. Ephemeral messages, and so
+  Presence, no longer reach peers on 3.0.0-beta.0 or beta.1; documents still
+  sync.
 
 ## [3.0.0-beta.1] - 2026-12-07
 

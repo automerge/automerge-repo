@@ -7,7 +7,6 @@ import {
   copyRecord,
   mintBackendId,
   provides,
-  type BackendIdentity,
   type MintDocumentId,
   type BackendOperation,
   type SedimentreeRecord,
@@ -20,6 +19,7 @@ import {
   type SedimentreeBackend,
   type SedimentreeId,
 } from "@automerge/automerge-repo/sedimentree"
+import type { PeerId } from "@automerge/automerge-repo/slim"
 import { StorageBridge } from "./storage.js"
 import type { SubductionStorageAdapterInterface } from "./storage/SubductionStorageAdapterInterface.js"
 import type {
@@ -222,10 +222,10 @@ export class SubductionBackend implements SedimentreeBackend {
     }
   }
   /** Hex-encoded verifying key of this backend's signer. */
-  get peerId(): string {
+  get peerId(): PeerId {
     return Array.from(this.#signer.verifyingKey(), b =>
       b.toString(16).padStart(2, "0")
-    ).join("")
+    ).join("") as PeerId
   }
 
   /** This backend's signer, for every document. */
@@ -253,13 +253,6 @@ export class SubductionBackend implements SedimentreeBackend {
       sequence: ++this.#sequence,
       error: error(operation, cause, terminal),
     }
-  }
-  #peerIdentity(peer: N.PeerId): BackendIdentity {
-    return Object.freeze({
-      kind: "subduction",
-      id: peer,
-      path: Object.freeze([]),
-    })
   }
 
   /**
@@ -349,6 +342,8 @@ export class SubductionBackend implements SedimentreeBackend {
     session.stream = updates
     let initialized = false
     try {
+      // Subduction's peer IDs are plain strings: the `as PeerId` casts below
+      // only add Repo's type brand. Subduction authenticated each one.
       for await (const update of updates) {
         if (session.released) break
         switch (update.type) {
@@ -368,7 +363,7 @@ export class SubductionBackend implements SedimentreeBackend {
             watch.push({
               type: "remote-heads",
               sequence: ++this.#sequence,
-              remote: this.#peerIdentity(update.peerId),
+              remote: update.peerId as PeerId,
               heads: Object.freeze(update.heads.map(commitId)),
             })
             break
@@ -379,7 +374,7 @@ export class SubductionBackend implements SedimentreeBackend {
                 type: "extension",
                 kind: "ephemeral",
                 sequence: ++this.#sequence,
-                payload: { message, sender: this.#peerIdentity(update.peerId) },
+                payload: { message, sender: update.peerId as PeerId },
               })
             break
           }
@@ -396,7 +391,7 @@ export class SubductionBackend implements SedimentreeBackend {
               type: "peer-states",
               sequence: ++this.#sequence,
               peers: update.peers.map(({ peerId, status }) => ({
-                peer: this.#peerIdentity(peerId),
+                peer: peerId as PeerId,
                 state: status.state,
               })),
             })
