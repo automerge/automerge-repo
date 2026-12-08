@@ -15,10 +15,14 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
   event now lists `{ senderId, originId }` instead of origin IDs.
 - Replaced `BackendIdentity` in the backend contract with `PeerId`:
   `PeerState.peer` and `remote-heads.remote` are now peer IDs.
-- Changed the Subduction ephemeral message format to a CBOR map
-  `{ origin, payload }`, dropping `messageId`. Ephemeral messages, and so
+- Changed the Subduction ephemeral message format to one CBOR map
+  `{ origin, message }`, dropping `messageId`. Ephemeral messages, and so
   Presence, no longer reach peers on 3.0.0-beta.0 or beta.1; documents still
   sync.
+- Made the Subduction session's ephemeral interface carry bytes only:
+  `publishEphemeral(bytes)` and `ephemeral` events `{ sender, bytes }`. The
+  handle extension encodes and decodes; `EphemeralEnvelope` is now
+  `{ origin, message }`.
 
 ## [3.0.0-beta.1] - 2026-12-07
 

@@ -6,7 +6,6 @@ import {
   type SedimentreeRecord,
 } from "@automerge/automerge-repo/sedimentree"
 import type {
-  EphemeralEnvelope,
   SubductionEvent,
   SubductionSession,
 } from "@automerge/automerge-repo-subduction"
@@ -157,8 +156,8 @@ export class KeyhiveSession implements SubductionSession {
     return this.#readable
   }
 
-  publishEphemeral(message: EphemeralEnvelope): Promise<void> {
-    return this.inner.publishEphemeral(message)
+  publishEphemeral(bytes: Uint8Array): Promise<void> {
+    return this.inner.publishEphemeral(bytes)
   }
 
   async close(): Promise<void> {

@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { SubductionBackend, type SubductionEvent } from "../src/index.js"
 import { DummySubductionStorageAdapter } from "../src/helpers/DummySubductionStorageAdapter.js"
 import {
+  decodeEphemeral,
   encodeEphemeral,
-  type EphemeralEnvelope,
   type EphemeralInbound,
 } from "../src/ephemeral.js"
 import {
@@ -22,11 +22,10 @@ const tree = sedimentreeId("71".repeat(16) + "00".repeat(16))
 // Same shortened native Topic.toString(), different complete topic.
 const other = sedimentreeId("71".repeat(4) + "72".repeat(12) + "00".repeat(16))
 const wait = { timeout: 8000, interval: 10 }
-/** `origin` doubles as a label to tell messages apart. */
-const message = (origin = "claimed"): EphemeralEnvelope => ({
-  origin: origin as RepoId,
-  payload: new Uint8Array([1, 2, 3]),
-})
+/** An encoded envelope; `origin` doubles as a label to tell messages apart. */
+const message = (origin = "claimed", body: unknown = [1, 2, 3]) =>
+  encodeEphemeral({ origin: origin as RepoId, message: body })
+const originOf = (e: EphemeralInbound) => decodeEphemeral(e.bytes)?.origin
 
 type Peer = {
   signer: TestSigner
@@ -114,7 +113,7 @@ describe("real native ephemerals", () => {
       wait
     )
     expect(ephemerals(right.events)[0]).toMatchObject({
-      message: outgoing,
+      bytes: outgoing,
       sender: a.signer.peerId(),
     })
     await settle()
@@ -134,7 +133,7 @@ describe("real native ephemerals", () => {
       () => expect(ephemerals(twin.events)).toHaveLength(2),
       wait
     )
-    expect(ephemerals(twin.events)[0].message).toEqual(outgoing)
+    expect(ephemerals(twin.events)[0].bytes).toEqual(outgoing)
     await Promise.all([a.backend.flush(), b.backend.flush()])
     expect(await a.storage.list("subduction/")).toEqual([])
     expect(await b.storage.list("subduction/")).toEqual([])
@@ -173,7 +172,7 @@ describe("real native ephemerals", () => {
     )
     await settle()
     expect(ephemerals(fresh.events)).toHaveLength(2)
-    expect(ephemerals(fresh.events).map(e => e.message.origin)).toEqual([
+    expect(ephemerals(fresh.events).map(originOf)).toEqual([
       "reconnected",
       "restored",
     ])
@@ -199,7 +198,7 @@ describe("real native ephemerals", () => {
       )
       expect(ephemerals(right.events)[0].sender).toBe(a.signer.peerId())
       expect(ephemerals(right.events)[0].sender).not.toBe(relay.signer.peerId())
-      expect(ephemerals(right.events)[0].message).toEqual(outgoing)
+      expect(ephemerals(right.events)[0].bytes).toEqual(outgoing)
       expect(ephemerals(left.events)).toHaveLength(0)
       await vi.waitFor(
         () => expect(ephemerals(middle.events)).toHaveLength(1),
@@ -272,40 +271,29 @@ describe("real native ephemerals", () => {
     const left = await observe(a),
       right = await observe(b)
     await expect(
-      left.session.publishEphemeral({
-        ...message(),
-        payload: new Uint8Array(65536),
-      })
+      left.session.publishEphemeral(new Uint8Array(65537))
     ).rejects.toMatchObject({ operation: "extension", code: "invalid-record" })
     await connect(a, b)
     const input = message()
+    const sent = input.slice()
     const work = left.session.publishEphemeral(input)
-    input.payload.fill(8)
+    input.fill(8)
     await work
     await vi.waitFor(
       () => expect(ephemerals(right.events)).toHaveLength(1),
       wait
     )
-    expect(ephemerals(right.events)[0].message.payload).toEqual(
-      new Uint8Array([1, 2, 3])
-    )
-    const large = message()
-    const overhead =
-      encodeEphemeral({ ...large, payload: new Uint8Array(65000) }).length -
-      65000
-    const exact = { ...large, payload: new Uint8Array(65536 - overhead) }
-    expect(encodeEphemeral(exact)).toHaveLength(65536)
+    expect(ephemerals(right.events)[0].bytes).toEqual(sent)
+    const exact = new Uint8Array(65536).fill(7)
     await left.session.publishEphemeral(exact)
     await vi.waitFor(
       () => expect(ephemerals(right.events)).toHaveLength(2),
       wait
     )
-    expect(ephemerals(right.events)[1].message.payload).toHaveLength(
-      exact.payload.length
-    )
+    expect(ephemerals(right.events)[1].bytes).toEqual(exact)
   })
 
-  it("gives each session its own payload and freezes the envelope", async () => {
+  it("gives each session its own bytes", async () => {
     const a = peer(),
       b = peer()
     const one = await observe(b),
@@ -320,29 +308,32 @@ describe("real native ephemerals", () => {
     }, wait)
     const [first] = ephemerals(one.events)
     const [second] = ephemerals(two.events)
-    expect(first.message).toEqual(sent)
-    expect(second.message.payload).not.toBe(first.message.payload)
-    expect(second.message.payload.buffer).not.toBe(first.message.payload.buffer)
-    first.message.payload.fill(9)
-    expect(second.message.payload).toEqual(sent.payload)
-    expect(second.message.origin).toEqual(first.message.origin)
+    expect(first.bytes).toEqual(sent)
+    expect(second.bytes).not.toBe(first.bytes)
+    expect(second.bytes.buffer).not.toBe(first.bytes.buffer)
+    first.bytes.fill(9)
+    expect(second.bytes).toEqual(sent)
     expect(second.sender).toEqual(first.sender)
-    expect(Object.isFrozen(first.message)).toBe(true)
   })
 
-  it("drops malformed payloads and never observes an unrelated topic", async () => {
+  it("passes payloads on undecoded and never observes an unrelated topic", async () => {
     const a = peer(),
       b = peer()
     const observed = await observe(b)
     await connect(a, b)
     const sender = nodeOf(a.backend)
+    await sender.publishEphemeral(other, message("unrelated"))
     await sender.publishEphemeral(tree, new Uint8Array([255]))
-    await sender.publishEphemeral(other, encodeEphemeral(message()))
-    await sender.publishEphemeral(tree, encodeEphemeral(message()))
+    await sender.publishEphemeral(tree, message())
     await vi.waitFor(
-      () => expect(ephemerals(observed.events)).toHaveLength(1),
+      () => expect(ephemerals(observed.events)).toHaveLength(2),
       wait
     )
+    await settle()
+    expect(ephemerals(observed.events).map(e => e.bytes)).toEqual([
+      new Uint8Array([255]),
+      message(),
+    ])
   })
 
   it("shares one interest until the last watch closes, then reacquires it", async () => {
@@ -352,7 +343,7 @@ describe("real native ephemerals", () => {
     const second = await observe(a)
     await connect(a, b)
     const sender = nodeOf(b.backend)
-    const send = () => sender.publishEphemeral(tree, encodeEphemeral(message()))
+    const send = () => sender.publishEphemeral(tree, message())
     await first.session.close()
     await send()
     await vi.waitFor(

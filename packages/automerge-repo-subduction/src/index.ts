@@ -28,7 +28,7 @@ import type {
 } from "./network/SubductionNetworkAdapterInterface.js"
 import { Watch } from "./watch.js"
 import type { SessionState } from "./session.js"
-import { decodeEphemeral, encodeEphemeral, ephemeral } from "./ephemeral.js"
+import { ephemeral, maxEphemeralBytes } from "./ephemeral.js"
 import type { SyncPolicy } from "./sync-policy.js"
 
 export {
@@ -367,17 +367,18 @@ export class SubductionBackend implements SedimentreeBackend {
               heads: Object.freeze(update.heads.map(commitId)),
             })
             break
-          case "ephemeral": {
-            const message = decodeEphemeral(update.payload)
-            if (message)
-              watch.push({
-                type: "extension",
-                kind: "ephemeral",
-                sequence: ++this.#sequence,
-                payload: { message, sender: update.peerId as PeerId },
-              })
+          case "ephemeral":
+            // Decoded by the extension; the backend only carries bytes.
+            watch.push({
+              type: "extension",
+              kind: "ephemeral",
+              sequence: ++this.#sequence,
+              payload: {
+                sender: update.peerId as PeerId,
+                bytes: update.payload,
+              },
+            })
             break
-          }
           case "storageChecked":
             // The first scan ends the initial cut. Recovery scans deliver
             // live records and must not initialize the session again.
@@ -435,9 +436,20 @@ export class SubductionBackend implements SedimentreeBackend {
     }
     return {
       events: watch,
-      publishEphemeral: async message => {
+      publishEphemeral: async bytes => {
         sessionCheck("extension")
-        const bytes = encodeEphemeral(message)
+        if (!(bytes instanceof Uint8Array))
+          throw new BackendError(
+            "extension",
+            "invalid-record",
+            "Ephemeral messages must be bytes"
+          )
+        if (bytes.byteLength > maxEphemeralBytes)
+          throw new BackendError(
+            "extension",
+            "invalid-record",
+            `Encoded ephemeral exceeds ${maxEphemeralBytes} bytes`
+          )
         try {
           await this.#engine.publishEphemeral(id, bytes)
         } catch (cause) {

@@ -1,6 +1,5 @@
-import { Encoder, decode } from "cbor-x"
+import { Encoder } from "cbor-x"
 import {
-  BackendError,
   defineExtension,
   type SedimentreeSession,
 } from "@automerge/automerge-repo/sedimentree"
@@ -14,26 +13,29 @@ import type {
   PresenceInbound,
 } from "@automerge/automerge-repo/slim"
 
-/** An ephemeral message on the wire, encoded as a CBOR map. Decoders ignore
- * other keys, so fields can be added later. */
+/** An ephemeral message, encoded on the wire as one CBOR map. Decoders
+ * ignore other keys, so fields can be added later. */
 export interface EphemeralEnvelope {
   /** The Repo it was published for; claimed, not verified. */
   readonly origin: RepoId
-  /** The CBOR-encoded message. */
-  readonly payload: Uint8Array
+  /** What the sender passed to `broadcast`. */
+  readonly message: unknown
 }
 
-/** What the backend's `ephemeral` session events carry. */
+/** What the backend's `ephemeral` session events carry: an encoded
+ * {@link EphemeralEnvelope}, undecoded. */
 export interface EphemeralInbound {
-  readonly message: EphemeralEnvelope
   /** The peer Subduction authenticated as the sender. */
   readonly sender: PeerId
+  readonly bytes: Uint8Array
 }
 
 /** What the `ephemeral` extension needs of a session. */
 export interface EphemeralSession extends SedimentreeSession {
-  /** Publish to the peers subscribed to this session's document. */
-  publishEphemeral(message: EphemeralEnvelope): Promise<void>
+  /** Publish an encoded {@link EphemeralEnvelope} to the peers subscribed to
+   * this session's document. Rejects if it exceeds 64 KiB. `bytes` may be
+   * reused once this returns. */
+  publishEphemeral(bytes: Uint8Array): Promise<void>
 }
 
 /**
@@ -86,43 +88,34 @@ type _FitsPresence = Fits<PresenceHandle, DocHandle<unknown, EphemeralSpec>>
 
 // Untagged byte strings keep the encoding identical with and without Node's Buffer.
 const codec = new Encoder({ useRecords: false, tagUint8Array: false })
+/** The largest encoded envelope Subduction will publish. */
 export const maxEphemeralBytes = 65536
 
-function text(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= 256
-}
 function isEnvelope(value: unknown): value is EphemeralEnvelope {
-  const message = value as EphemeralEnvelope | undefined
-  return (
-    typeof message === "object" &&
-    message !== null &&
-    !Array.isArray(message) &&
-    text(message.origin) &&
-    message.payload instanceof Uint8Array
-  )
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return false
+  const { origin } = value as { origin?: unknown }
+  return typeof origin === "string" && origin.length > 0 && "message" in value
 }
-function invalid(message: string): BackendError {
-  return new BackendError("extension", "invalid-record", message)
-}
-export function encodeEphemeral(message: EphemeralEnvelope): Uint8Array {
-  if (!isEnvelope(message)) throw invalid("Invalid ephemeral envelope")
-  const { origin, payload } = message
-  const bytes = codec.encode({ origin, payload })
-  if (bytes.byteLength > maxEphemeralBytes)
-    throw invalid("Encoded ephemeral exceeds 65536 bytes")
+/** Encode an envelope; throws if its message cannot be CBOR-encoded. Size is
+ * checked by the session on publish. */
+export function encodeEphemeral({
+  origin,
+  message,
+}: EphemeralEnvelope): Uint8Array {
+  const bytes = codec.encode({ origin, message })
   // A plain view: cbor-x returns a Buffer under Node.
   return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
 }
-/** Decoded metadata is frozen; the payload is a view of `bytes`. */
+/** Decode an envelope, or `undefined` if `bytes` is not one. */
 export function decodeEphemeral(
   bytes: Uint8Array
 ): EphemeralEnvelope | undefined {
   if (bytes.byteLength > maxEphemeralBytes) return
   try {
-    const message: unknown = codec.decode(bytes)
-    if (!isEnvelope(message)) return
-    const { origin, payload } = message
-    return Object.freeze({ origin, payload })
+    const value: unknown = codec.decode(bytes)
+    if (!isEnvelope(value)) return
+    return { origin: value.origin, message: value.message }
   } catch {
     return
   }
@@ -136,39 +129,31 @@ export const ephemeral = defineExtension<EphemeralSpec>({
   members: {
     broadcast(context, _handle, message) {
       // Encoded now, so later changes to `message` are not sent.
-      const bytes = codec.encode(message)
-      const payload = new Uint8Array(
-        bytes.buffer,
-        bytes.byteOffset,
-        bytes.byteLength
-      )
-      const envelope: EphemeralEnvelope = { origin: context.repoId, payload }
+      const bytes = encodeEphemeral({ origin: context.repoId, message })
       // Nowhere to send once the document is closed.
       const { session } = context
       if (!session) return
       // Best effort: failures are logged, never thrown.
       void (async () => {
-        await session.publishEphemeral(envelope)
+        await session.publishEphemeral(bytes)
       })().catch(error =>
         context.log("ephemeral publication failed: %o", error)
       )
     },
   },
   receive: {
-    ephemeral(context, { message, sender }) {
-      // Subduction also delivers a peer's own publications back to it.
-      if (message.origin === context.repoId) return
-      let decoded: unknown
-      try {
-        decoded = decode(message.payload)
-      } catch (error) {
-        context.log("invalid ephemeral message: %o", error)
+    ephemeral(context, { sender, bytes }) {
+      const envelope = decodeEphemeral(bytes)
+      if (!envelope) {
+        context.log("invalid ephemeral message from %s", sender)
         return
       }
+      // Subduction also delivers a peer's own publications back to it.
+      if (envelope.origin === context.repoId) return
       context.emit("ephemeral-message", {
         senderId: sender,
-        originId: message.origin,
-        message: decoded,
+        originId: envelope.origin,
+        message: envelope.message,
       })
     },
   },

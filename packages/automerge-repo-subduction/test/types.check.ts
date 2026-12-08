@@ -131,7 +131,7 @@ const foreign: SubductionEvent = {
   sequence: 1,
   // @ts-expect-error a kind this backend does not have
   kind: "other",
-  payload: { message: null!, sender: null! },
+  payload: { bytes: null!, sender: null! },
 }
 void foreign
 
