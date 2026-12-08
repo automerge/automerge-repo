@@ -32,9 +32,14 @@ export interface PresenceHandle {
   ): unknown
 }
 
-/** Peer states by the publishing Repo's {@link PeerState.originId}. */
+/**
+ * Peer states, one per publishing Repo. A Repo is identified by its
+ * authenticated {@link PeerState.senderId} together with its claimed
+ * {@link PeerState.originId}, so one sender cannot affect another's entries.
+ * Keys are opaque; build one with `peerStateKey`.
+ */
 export type PeerStatesValue<State extends PresenceState> = Record<
-  RepoId,
+  string,
   PeerState<State>
 >
 
@@ -78,13 +83,15 @@ export type PresenceMessage = {
 export type PresenceMessageType =
   PresenceMessage[typeof PRESENCE_MESSAGE_MARKER]["type"]
 
-type WithSource = { senderId: PeerId; originId: RepoId }
+/** The Repo a presence message or entry came from: an authenticated sender
+ * and the Repo it claims to publish for. */
+export type PeerSource = { senderId: PeerId; originId: RepoId }
 
-export type PresenceEventUpdate = PresenceMessageUpdate & WithSource
-export type PresenceEventSnapshot = PresenceMessageSnapshot & WithSource
-export type PresenceEventHeartbeat = PresenceMessageHeartbeat & WithSource
-export type PresenceEventGoodbye = PresenceMessageGoodbye & WithSource
-export type PresenceEventPruning = { pruned: RepoId[] }
+export type PresenceEventUpdate = PresenceMessageUpdate & PeerSource
+export type PresenceEventSnapshot = PresenceMessageSnapshot & PeerSource
+export type PresenceEventHeartbeat = PresenceMessageHeartbeat & PeerSource
+export type PresenceEventGoodbye = PresenceMessageGoodbye & PeerSource
+export type PresenceEventPruning = { pruned: PeerSource[] }
 
 /**
  * Events emitted by Presence when ephemeral messages are received from peers.

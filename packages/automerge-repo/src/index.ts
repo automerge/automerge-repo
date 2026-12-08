@@ -57,10 +57,12 @@ export { Presence } from "./presence/Presence.js"
 export {
   PeerStateView,
   originIdentity,
+  peerStateKey,
   senderIdentity,
 } from "./presence/PeerStateView.js"
 export type { GetStatesOpts } from "./presence/PeerStateView.js"
 export type {
+  PeerSource,
   PeerState,
   PresenceState,
   PresenceConfig,

@@ -1,4 +1,9 @@
-import { PeerState, PeerStatesValue, PresenceState } from "./types.js"
+import {
+  PeerSource,
+  PeerState,
+  PeerStatesValue,
+  PresenceState,
+} from "./types.js"
 
 export type GetStatesOpts<State extends PresenceState, SummaryState> = {
   /**
@@ -71,15 +76,28 @@ export class PeerStateView<State extends PresenceState> {
 }
 
 /**
+ * The opaque key of a publishing Repo's entry in {@link PeerStateView.value}.
+ * A Repo is its authenticated sender together with its claimed origin ID, so
+ * the same origin ID from two senders gives two entries.
+ *
+ * @param source the entry's sender and origin
+ * @returns the entry's key
+ */
+export function peerStateKey({ senderId, originId }: PeerSource): string {
+  return `${senderId}/${originId}`
+}
+
+/**
  * Get the publishing Repo of this peer: one entry per Repo, e.g. per tab.
+ * Identifies the Repo by its sender and origin ID, as {@link peerStateKey}.
  *
  * @param peer
- * @returns origin id
+ * @returns the Repo's key
  */
 export function originIdentity<State extends PresenceState>(
   peer: PeerState<State>
 ) {
-  return peer.originId
+  return peerStateKey(peer)
 }
 
 /**

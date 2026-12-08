@@ -4,6 +4,8 @@ import { next as A } from "@automerge/automerge"
 import { describe, expect, it, vi } from "vitest"
 import { Repo } from "../../automerge-repo/src/Repo.js"
 import { Presence } from "../../automerge-repo/src/presence/Presence.js"
+import { peerStateKey } from "../../automerge-repo/src/presence/PeerStateView.js"
+import type { PeerId } from "../../automerge-repo/src/types.js"
 import { automerge } from "../../automerge-repo/src/automerge/docType.js"
 // The acceptance suite and the G-Counter live in the core package's sources;
 // neither is exported.
@@ -88,6 +90,14 @@ describe("gcounter with Subduction backend extensions", () => {
         { timeout: 5000, interval: 10 }
       )
 
+      const aKey = peerStateKey({
+        senderId: aBackend.peerId as PeerId,
+        originId: a.id,
+      })
+      const bKey = peerStateKey({
+        senderId: bBackend.peerId as PeerId,
+        originId: b.id,
+      })
       const presenceA = new Presence({ handle: counterA as any })
       const presenceB = new Presence({ handle: counterB as any })
       presenceA.start({ initialState: { cursor: 7 } })
@@ -95,10 +105,10 @@ describe("gcounter with Subduction backend extensions", () => {
       try {
         await vi.waitFor(
           () => {
-            expect(presenceB.getPeerStates().value[a.id]?.value).toEqual({
+            expect(presenceB.getPeerStates().value[aKey]?.value).toEqual({
               cursor: 7,
             })
-            expect(presenceA.getPeerStates().value[b.id]?.value).toEqual({
+            expect(presenceA.getPeerStates().value[bKey]?.value).toEqual({
               cursor: 9,
             })
           },

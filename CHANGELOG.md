@@ -7,7 +7,12 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ## [Unreleased]
 
-None
+### Breaking
+
+- Keyed `Presence` peer states by `senderId` and `originId` together, so a
+  peer cannot update or remove another peer's entry by claiming its
+  `originId`. Keys are opaque; build one with `peerStateKey`. The `pruning`
+  event now lists `{ senderId, originId }` instead of origin IDs.
 
 ## [3.0.0-beta.1] - 2026-12-07
 

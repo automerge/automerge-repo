@@ -14,6 +14,11 @@ It keeps one entry per sending Repo. Several Repos can share one peer, such
 as browser tabs using one signer; see
 [`Repo.id` and peer IDs](../../README.md#repoid-and-peer-ids).
 
+An entry is identified by its authenticated `senderId` together with its
+claimed `originId`, so one sender cannot update or remove another sender's
+entries, even by claiming the same `originId`. Entry keys are opaque; build
+one with `peerStateKey({ senderId, originId })`.
+
 ## Handles
 
 `Presence` takes any handle which fits the ([`PresenceHandle`](./types.ts)) interface:
