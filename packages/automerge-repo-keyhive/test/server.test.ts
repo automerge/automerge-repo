@@ -260,6 +260,37 @@ describe.skipIf(!binary)("through a Subduction sync server", () => {
     expect(anyFileContains(server.dataDir, "written by bob")).toBe(false)
   }, 60000)
 
+  it("shows a member the edits made while it was revoked once access returns", async () => {
+    const server = await startServer()
+    const [alice, bob] = [await createPeer(), await createPeer()]
+    const [aliceRepo, bobRepo] = [
+      await joinServer(alice, server),
+      await joinServer(bob, server),
+    ]
+    const card = await bob.backend.keyhive().getExistingContactCard()
+    const handle = await aliceRepo.create<Note>({ text: "before" })
+    await handle.keyhive().addMemberFromContactCard(card, Power.read())
+    const atBob = await whenReady<Note>(bobRepo, handle.url)
+
+    await handle
+      .keyhive()
+      .revokeMember(new Identifier(bob.signer.verifyingKey()))
+    await vi.waitFor(
+      async () => expect(await atBob.keyhive().myAccess()).toBeUndefined(),
+      { timeout: 15000 }
+    )
+    handle.change(doc => {
+      doc.text = "while revoked"
+    })
+    await aliceRepo.flush()
+    await handle.keyhive().addMemberFromContactCard(card, Power.read())
+
+    await vi.waitFor(
+      () => expect(atBob.doc()).toEqual({ text: "while revoked" }),
+      { timeout: 15000 }
+    )
+  }, 60000)
+
   it("hides edits made after a member is revoked when syncing through the server", async () => {
     const server = await startServer()
     const [alice, bob] = [await createPeer(), await createPeer()]
