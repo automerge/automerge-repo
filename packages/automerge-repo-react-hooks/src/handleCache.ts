@@ -18,12 +18,19 @@ type HandleCache = Map<string, PromiseWrapper<DocHandle<unknown>>>
 const caches = new WeakMap<Repo, HandleCache>()
 
 /**
- * Pending and failed `find()` lookups made by the hooks on `repo`. A lookup
- * that succeeds leaves the cache: the Repo keeps a document loaded only while
- * something holds its handle, so a cached handle would keep every document a
- * hook ever opened. Mounted components hold their handles instead, and
- * `repo.query()` reports a loaded document as ready without a lookup.
- * Failures stay, so a suspending component does not retry a lookup forever.
+ * How long a settled lookup stays cached. Long enough for a suspended
+ * component's retry render (and React's second render after an error) to read
+ * the same result; short enough that a cached handle doesn't keep its
+ * document loaded for long, and a failed lookup is soon tried again.
+ */
+export const SETTLED_LOOKUP_MS = 5_000
+
+/**
+ * The `find()` lookups made by the hooks on `repo`: pending ones, and settled
+ * ones for {@link SETTLED_LOOKUP_MS}. The Repo keeps a document loaded only
+ * while something holds its handle, so the cache holds handles only briefly;
+ * mounted components hold theirs, and `repo.query()` reports a loaded
+ * document as ready without a lookup.
  */
 export function handleCache(repo: Repo): HandleCache {
   let cache = caches.get(repo)
@@ -34,19 +41,48 @@ export function handleCache(repo: Repo): HandleCache {
   return cache
 }
 
-/** Cache `wrapper` under `key` until its lookup succeeds. */
+/** The handle a lookup found, or `undefined` while pending or if it failed. */
+export function settledHandle(
+  wrapper: PromiseWrapper<DocHandle<unknown>>
+): DocHandle<unknown> | undefined {
+  try {
+    return wrapper.read()
+  } catch {
+    return undefined
+  }
+}
+
+/** The cached lookup for `key`. A lookup whose document has been deleted
+ * since is dropped, so a new lookup reports the deletion instead of handing
+ * out the deleted handle. */
+export function cachedLookup(
+  cache: HandleCache,
+  key: string
+): PromiseWrapper<DocHandle<unknown>> | undefined {
+  const wrapper = cache.get(key)
+  if (wrapper && settledHandle(wrapper)?.isDeleted()) {
+    cache.delete(key)
+    return undefined
+  }
+  return wrapper
+}
+
+/** Cache `wrapper` under `key` until {@link SETTLED_LOOKUP_MS} after its
+ * lookup settles. */
 export function cacheLookup(
   cache: HandleCache,
   key: string,
   wrapper: PromiseWrapper<DocHandle<unknown>>
 ): void {
   cache.set(key, wrapper)
-  wrapper.promise.then(
-    () => {
+  const expire = () => {
+    const timer = setTimeout(() => {
       if (cache.get(key) === wrapper) cache.delete(key)
-    },
-    () => {}
-  )
+    }, SETTLED_LOOKUP_MS)
+    // Never keep a Node process alive just to expire a lookup.
+    ;(timer as { unref?: () => void }).unref?.()
+  }
+  wrapper.promise.then(expire, expire)
 }
 
 type CacheDocType = Pick<AnyDocType, "scheme" | "openUrl">

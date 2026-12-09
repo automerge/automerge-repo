@@ -1,13 +1,26 @@
 import {
   MemoryBackend,
   Repo,
+  generateAutomergeUrl,
   type AutomergeUrl,
 } from "@automerge/automerge-repo"
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react"
 import React, { Suspense, type PropsWithChildren } from "react"
-import { afterEach, describe, expect, it } from "vitest"
+import { ErrorBoundary } from "react-error-boundary"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import "@testing-library/jest-dom"
 
+import type { DocHandle } from "@automerge/automerge-repo"
+import { SETTLED_LOOKUP_MS, cacheLookup, handleCache } from "../src/handleCache"
+import { wrapPromise } from "../src/wrapPromise"
+import { useDocHandle } from "../src/useDocHandle"
+import { useDocHandles } from "../src/useDocHandles"
 import { useDocument } from "../src/useDocument"
 import { RepoContext } from "../src/useRepo"
 
@@ -25,6 +38,16 @@ async function collectUntil(done: () => boolean, timeoutMs = 2000) {
     await nextTask()
     gc!()
     await nextTask()
+  }
+  return false
+}
+
+/** Yield real tasks (inside `act`) until `done` holds, or `timeoutMs` passes. */
+async function until(done: () => boolean, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (done()) return true
+    await act(nextTask)
   }
   return false
 }
@@ -51,6 +74,7 @@ function trackedRepo() {
 
 const repos: Repo[] = []
 afterEach(async () => {
+  vi.useRealTimers()
   cleanup()
   await Promise.all(repos.splice(0).map(repo => repo.shutdown()))
 })
@@ -60,11 +84,137 @@ async function created(repo: Repo): Promise<AutomergeUrl> {
   return handle.url
 }
 
+describe("lookups for missing documents", () => {
+  it("useDocHandle does not query the Repo again while a lookup is pending", () => {
+    const { repo } = trackedRepo()
+    const query = vi.spyOn(repo, "query")
+    vi.spyOn(repo, "find").mockReturnValue(new Promise(() => {}))
+    const url = generateAutomergeUrl()
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <RepoContext.Provider value={repo}>{children}</RepoContext.Provider>
+    )
+    const { rerender } = renderHook(() => useDocHandle(url), { wrapper })
+    rerender()
+    rerender()
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(repo.find).toHaveBeenCalledTimes(1)
+  })
+
+  it("useDocHandles does not query or look up a failed document again", async () => {
+    const { repo } = trackedRepo()
+    const query = vi.spyOn(repo, "query")
+    const find = vi
+      .spyOn(repo, "find")
+      .mockRejectedValue(new Error("unavailable"))
+    const url = generateAutomergeUrl()
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <RepoContext.Provider value={repo}>{children}</RepoContext.Provider>
+    )
+    const { result, rerender } = renderHook(() => useDocHandles([url]), {
+      wrapper,
+    })
+    // Let the lookup reject and the hook settle.
+    await act(async () => {})
+    const queries = query.mock.calls.length
+    rerender()
+    rerender()
+    expect(query).toHaveBeenCalledTimes(queries)
+    expect(find).toHaveBeenCalledTimes(1)
+    expect(result.current.get(url)).toBeUndefined()
+  })
+})
+
+describe("settled lookups", () => {
+  it("keep a found handle cached until they expire", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    const { repo } = trackedRepo()
+    const url = generateAutomergeUrl()
+    const cache = handleCache(repo)
+    const handle = await created(repo).then(url => repo.find<Doc>(url))
+    const found = Promise.resolve(handle) as Promise<DocHandle<unknown>>
+    cacheLookup(cache, url, wrapPromise(found))
+    await found
+    // Covers the gap before a suspended component's retry render.
+    expect(cache.has(url)).toBe(true)
+    vi.advanceTimersByTime(SETTLED_LOOKUP_MS)
+    expect(cache.has(url)).toBe(false)
+  })
+
+  /** A document stored by one Repo and not yet loaded by a second. */
+  async function unloaded() {
+    const backend = new MemoryBackend()
+    const writer = new Repo({ backend })
+    const repo = new Repo({ backend })
+    repos.push(writer, repo)
+    const url = (await writer.create<Doc>({ foo: "bar" })).url
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <RepoContext.Provider value={repo}>{children}</RepoContext.Provider>
+    )
+    return { repo, url, wrapper }
+  }
+
+  it("give a component mounting later the found handle on its first render", async () => {
+    const { url, wrapper } = await unloaded()
+    const first = renderHook(() => useDocHandle(url), { wrapper })
+    expect(await until(() => first.result.current !== undefined)).toBe(true)
+    const rendered: unknown[] = []
+    renderHook(() => rendered.push(useDocHandle(url)), { wrapper })
+    expect(rendered[0]).toBe(first.result.current)
+  })
+
+  it("do not hand out a handle whose document was deleted since", async () => {
+    const { repo, url, wrapper } = await unloaded()
+    const first = renderHook(() => useDocHandle(url), { wrapper })
+    expect(await until(() => first.result.current !== undefined)).toBe(true)
+    await act(() => repo.delete(url))
+    // Suspense reads the cached lookup during render. A new lookup reports
+    // the document as gone, through the error boundary.
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+    const rendered: DocHandle<unknown>[] = []
+    const errors: unknown[] = []
+    const suspended = ({ children }: PropsWithChildren) =>
+      wrapper({
+        children: (
+          <ErrorBoundary fallback={null} onError={error => errors.push(error)}>
+            <Suspense fallback={null}>{children}</Suspense>
+          </ErrorBoundary>
+        ),
+      })
+    renderHook(() => rendered.push(useDocHandle(url, { suspense: true })), {
+      wrapper: suspended,
+    })
+    expect(await until(() => errors.length > 0)).toBe(true)
+    expect(rendered.some(handle => handle.isDeleted())).toBe(false)
+    consoleError.mockRestore()
+  })
+
+  it("retry a failed lookup once it expires", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    const { repo } = trackedRepo()
+    const find = vi
+      .spyOn(repo, "find")
+      .mockRejectedValue(new Error("unavailable"))
+    const url = generateAutomergeUrl()
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <RepoContext.Provider value={repo}>{children}</RepoContext.Provider>
+    )
+    const { rerender } = renderHook(() => useDocHandles([url]), { wrapper })
+    await act(async () => {})
+    rerender()
+    expect(find).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(SETTLED_LOOKUP_MS)
+    rerender()
+    expect(find).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe("document release", () => {
   for (const suspense of [false, true])
     itGC(
       `keeps a document loaded while mounted, then releases it (suspense: ${suspense})`,
       async () => {
+        // Faked so the hooks' cached lookup can be expired without waiting.
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
         const { repo, open } = trackedRepo()
         const url = await created(repo)
         expect(await collectUntil(() => open() === 0)).toBe(true)
@@ -84,9 +234,9 @@ describe("document release", () => {
           </Suspense>,
           { wrapper }
         )
-        await waitFor(() =>
-          expect(screen.getByTestId("value")).toHaveTextContent("bar")
-        )
+        expect(
+          await until(() => screen.getByTestId("value").textContent === "bar")
+        ).toBe(true)
         for (let i = 0; i < 3; i++) {
           await nextTask()
           gc!()
@@ -104,6 +254,8 @@ describe("document release", () => {
         expect(screen.getByTestId("value")).toHaveTextContent("baz")
 
         unmount()
+        // The hook's settled lookup holds the handle until it expires.
+        vi.advanceTimersByTime(SETTLED_LOOKUP_MS)
         expect(await collectUntil(() => open() === 0)).toBe(true)
       }
     )
