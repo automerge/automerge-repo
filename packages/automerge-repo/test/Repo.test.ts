@@ -612,10 +612,7 @@ describe("backend-driven Repo", () => {
     await rejected
     expect(r.query(url).state().status).toBe("loading")
     const session = await scripted.session()
-    await session.push({
-      type: "local-load-complete",
-      found: false,
-    })
+    await session.push({ type: "local-load-complete" })
     expect(stillWaiting).not.toHaveBeenCalled()
     expect(r.query(url).state().status).toBe("loading")
   })

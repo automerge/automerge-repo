@@ -168,11 +168,7 @@ export type SedimentreeEvent =
       readonly records: RecordBatch
     }
   /** End of the initial local load, independent of network progress. */
-  | {
-      readonly type: "local-load-complete"
-      /** Whether the initial load delivered any records. */
-      readonly found: boolean
-    }
+  | { readonly type: "local-load-complete" }
   /** Complete replacement snapshot for this document. Report a peer as
    * `syncing` before its first round's records arrive. Accepted records and
    * any recovery replay precede the transition to `synced`. A synced peer

@@ -156,8 +156,8 @@ describe("MemoryBackend exact-representation / no-network model", () => {
     await settled(Promise.all([write, deletion, flushed, all]))
     expect(
       (await initial(backend.open(treeId()).events[Symbol.asyncIterator]()))
-        .complete.found
-    ).toBe(false)
+        .records
+    ).toEqual([])
   })
 
   it("delivers finite bounded initial batches despite live writes during enumeration", async () => {
@@ -177,7 +177,6 @@ describe("MemoryBackend exact-representation / no-network model", () => {
     }
     expect(await event(iterator, "local-load-complete")).toEqual({
       type: "local-load-complete",
-      found: true,
     })
     let sequence = first.sequence
     for (const n of [4, 5, 6]) {
@@ -306,7 +305,7 @@ describe("MemoryBackend exact-representation / no-network model", () => {
     await backend.store(treeId(), [])
     const session = backend.open(treeId())
     const iterator = session.events[Symbol.asyncIterator]()
-    expect((await initial(iterator)).complete.found).toBe(false)
+    expect((await initial(iterator)).records).toEqual([])
     await backend.store(treeId(), [])
     await expectPending(iterator.next())
     await backend.store(treeId(2), [commit(1)])
@@ -376,7 +375,7 @@ describe("MemoryBackend exact-representation / no-network model", () => {
     expect((await event(iterator, "records")).records).toEqual([commit(1)])
     await backend.store(treeId(), [commit(3)])
     expect((await event(iterator, "records")).records).toEqual([commit(2)])
-    expect((await event(iterator, "local-load-complete")).found).toBe(true)
+    await event(iterator, "local-load-complete")
     const live = await event(iterator, "records")
     expect(live.phase).toBe("live")
     expect(live.records).toEqual([commit(3)])

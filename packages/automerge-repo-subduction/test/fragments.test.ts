@@ -106,7 +106,7 @@ async function initial(backend: SubductionBackend) {
       records.push(...event.records)
     }
     if (event.type === "local-load-complete") {
-      if (!event.found) await waitForIdle(iterator)
+      if (!records.length) await waitForIdle(iterator)
       return { records, event, iterator }
     }
   }
@@ -192,7 +192,6 @@ describe("local Subduction fragments", () => {
     const reloaded = create()
     const loaded = await initial(reloaded)
     expect(loaded.records).toEqual(records)
-    expect(loaded.event.found).toBe(true)
     // Native hydrates on demand (not at open) and reads the stored fragment.
     const engine = nodeOf(reloaded)
     const fragments = (await engine.getFragments(tree)) ?? []

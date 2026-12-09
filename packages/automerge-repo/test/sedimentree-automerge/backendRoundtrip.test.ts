@@ -64,7 +64,6 @@ describe("Automerge through the plain backend boundary", () => {
     const a = memory.open(id)
     const first = await load(a)
     expect(first.doc).toEqual(original)
-    expect(first.event.found).toBe(true)
     await a.close()
     const b = memory.open(id)
     const second = await load(b)
@@ -85,7 +84,6 @@ describe("Automerge through the plain backend boundary", () => {
       const event = await next(iterator)
       if (event.type === "local-load-complete") {
         expect(applied).toBeGreaterThan(1)
-        expect(event.found).toBe(true)
         expect(doc).toEqual(original)
         break
       }
@@ -105,7 +103,6 @@ describe("Automerge through the plain backend boundary", () => {
     const memory = backend({ batchRecords: 1 })
     const session = memory.open(id)
     const empty = await load(session)
-    expect(empty.event.found).toBe(false)
     expect(A.getHeads(empty.doc)).toEqual([])
     expect(await next(empty.iterator)).toEqual({
       type: "lookup-progress",

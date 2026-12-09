@@ -349,7 +349,6 @@ export class SubductionBackend implements SedimentreeBackend {
     session.stream = updates
     if (session.ready) updates.stopLookup()
     let initialized = false
-    let found = false
     try {
       for await (const update of updates) {
         if (session.released) break
@@ -363,10 +362,7 @@ export class SubductionBackend implements SedimentreeBackend {
               records: [storedRecord(update)],
             } as const
             if (initialized) watch.push(event)
-            else {
-              found = true
-              watch.pushInitial(event)
-            }
+            else watch.pushInitial(event)
             break
           }
           case "remoteHeads":
@@ -393,7 +389,7 @@ export class SubductionBackend implements SedimentreeBackend {
             // live records and must not initialize the session again.
             if (!initialized) {
               initialized = true
-              watch.initialize([{ type: "local-load-complete", found }])
+              watch.initialize([{ type: "local-load-complete" }])
             }
             break
           case "peerStates":

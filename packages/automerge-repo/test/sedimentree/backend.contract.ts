@@ -41,7 +41,6 @@ export function backendContract(
           backend.open(id).events[Symbol.asyncIterator]()
         )
         expect(loaded.records).toEqual([commit(1)])
-        expect(loaded.complete.found).toBe(true)
       }
       await expect(backend.create([])).rejects.toMatchObject({
         operation: "create",
@@ -79,10 +78,7 @@ export function backendContract(
       const iterator = session.events[Symbol.asyncIterator]()
       const loaded = await initial(iterator)
       expect(loaded.records.map(recordHead)).toEqual([cid(1)])
-      expect(loaded.complete).toEqual({
-        type: "local-load-complete",
-        found: true,
-      })
+      expect(loaded.complete).toEqual({ type: "local-load-complete" })
       const live = await event(iterator, "records")
       expect(live.phase).toBe("live")
       expect(live.records.map(recordHead)).toEqual([cid(2)])
@@ -93,7 +89,6 @@ export function backendContract(
       const iterator = session.events[Symbol.asyncIterator]()
       expect(await event(iterator, "local-load-complete")).toEqual({
         type: "local-load-complete",
-        found: false,
       })
       expect(await event(iterator, "lookup-progress")).toEqual({
         type: "lookup-progress",
@@ -268,7 +263,7 @@ export function backendContract(
         expect((await settled(bi.next())).done).toBe(true)
         const reopened = backend.open(treeId())
         const ri = reopened.events[Symbol.asyncIterator]()
-        expect((await initial(ri)).complete.found).toBe(false)
+        expect((await initial(ri)).records).toEqual([])
         // Old session cleanup must not release the newly opened generation.
         await a.close()
         await b.close()

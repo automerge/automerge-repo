@@ -45,7 +45,7 @@ async function initial(session: SubductionSession) {
     }
     if (result.value.type === "local-load-complete") {
       const complete = result.value
-      const progress = complete.found ? undefined : await waitForIdle(iterator)
+      const progress = records.length ? undefined : await waitForIdle(iterator)
       return { records, complete, progress, iterator }
     }
   }
@@ -261,10 +261,7 @@ describe("real local Subduction", () => {
     const loaded = await initial(backend.open(tree))
     expect(native).toHaveBeenCalledOnce()
     expect(loaded.records).toEqual([record(1)])
-    expect(loaded.complete).toEqual({
-      type: "local-load-complete",
-      found: true,
-    })
+    expect(loaded.complete).toEqual({ type: "local-load-complete" })
   })
 
   it("passes each scanned item on as its own initial record, then local completion", async () => {
@@ -292,7 +289,7 @@ describe("real local Subduction", () => {
     expect(
       events.flatMap(event => (event.type === "records" ? event.records : []))
     ).toEqual(expect.arrayContaining(records))
-    expect(events.at(-1)).toEqual({ type: "local-load-complete", found: true })
+    expect(events.at(-1)).toEqual({ type: "local-load-complete" })
   })
 
   it("delivers record bytes isolated between sessions", async () => {
@@ -313,9 +310,9 @@ describe("real local Subduction", () => {
     const first = backend.open(tree)
     await scan.entered
     const other = await initial(backend.open(otherTree))
-    expect(other.complete.found).toBe(false)
+    expect(other.records).toEqual([])
     scan.release()
-    expect((await initial(first)).complete.found).toBe(false)
+    expect((await initial(first)).records).toEqual([])
     await backend.close()
   })
 
@@ -476,7 +473,6 @@ describe("real local Subduction", () => {
     expect(hydration).not.toHaveBeenCalled()
     expect(loadPrefix).toHaveBeenCalledTimes(2)
     expect(loaded.records).toEqual([record(1), record(2, [1])])
-    expect(loaded.complete.found).toBe(true)
     // Native hydrates on demand from storage and finds both commits.
     await expect(nativeCommits(reload)).resolves.toBe(2)
   })
@@ -567,10 +563,7 @@ describe("real local Subduction", () => {
     const engine = nodeOf(backend)
     const rounds = vi.spyOn(engine, "syncWithAllPeers")
     const { complete, progress } = await initial(backend.open(tree))
-    expect(complete).toEqual({
-      type: "local-load-complete",
-      found: false,
-    })
+    expect(complete).toEqual({ type: "local-load-complete" })
     expect(progress).toEqual({ type: "lookup-progress", state: "idle" })
     expect(rounds).not.toHaveBeenCalled()
   })
@@ -629,9 +622,7 @@ describe("real local Subduction", () => {
     try {
       await script.emit({ type: "rescanRequired" })
       await script.emit({ type: "storageChecked" })
-      expect(script.events).toEqual([
-        { type: "local-load-complete", found: false },
-      ])
+      expect(script.events).toEqual([{ type: "local-load-complete" }])
     } finally {
       await script.close()
     }
@@ -762,7 +753,6 @@ describe("real local Subduction", () => {
     ).toHaveLength(20)
     const reloaded = await initial(backend.open(tree))
     expect(reloaded.records).toEqual(records)
-    expect(reloaded.complete.found).toBe(true)
   })
 
   it("stores with constant storage work and no history rereads once ready", async () => {
@@ -863,8 +853,8 @@ describe("real local Subduction", () => {
     first.markReady()
     await first.close()
     const second = backend.open(tree)
-    const { iterator, complete } = await initial(second)
-    expect(complete.found).toBe(true)
+    const { iterator, records } = await initial(second)
+    expect(records).toEqual([record(1), record(2, [1])])
     second.markReady()
     await backend.store(tree, [record(3, [2])])
     expect(await next(iterator)).toMatchObject({
@@ -1079,7 +1069,7 @@ describe("real local Subduction", () => {
     }
     await deleting
     expect(await storage.list("subduction/")).toEqual([])
-    expect((await initial(backend.open(tree))).complete.found).toBe(false)
+    expect((await initial(backend.open(tree))).records).toEqual([])
     await backend.store(tree, [record(2)])
     expect((await initial(backend.open(tree))).records).toEqual([record(2)])
   })

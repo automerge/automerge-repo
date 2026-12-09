@@ -99,10 +99,7 @@ describe("Repo loading", () => {
         sequence: 1,
         records: [record],
       })
-    await session.push({
-      type: "local-load-complete",
-      found: records.length > 0,
-    })
+    await session.push({ type: "local-load-complete" })
   }
 
   describe("initial records", () => {
@@ -233,10 +230,7 @@ describe("Repo loading", () => {
       expect(load).not.toHaveBeenCalled()
       expect(handle.heads()).toEqual([])
       expect(changed).not.toHaveBeenCalled()
-      await session.push({
-        type: "local-load-complete",
-        found: true,
-      })
+      await session.push({ type: "local-load-complete" })
       expect(load).toHaveBeenCalledOnce()
       expect(load.mock.calls[0][1]).toEqual({ allowMissingChanges: true })
       expect(incremental).not.toHaveBeenCalled()
@@ -332,10 +326,7 @@ describe("Repo loading", () => {
 
     it("leaves synchronization after an empty local load to the backend", async () => {
       const { session, progress } = await lookup()
-      await session.push({
-        type: "local-load-complete",
-        found: false,
-      })
+      await session.push({ type: "local-load-complete" })
       expect(progress.state().status).toBe("loading")
     })
 
@@ -344,10 +335,7 @@ describe("Repo loading", () => {
       expect(session.markReady).toHaveBeenCalledOnce()
       const remote = A.from({ count: 3 })
       const empty = await lookup()
-      await empty.session.push({
-        type: "local-load-complete",
-        found: false,
-      })
+      await empty.session.push({ type: "local-load-complete" })
       expect(empty.session.markReady).not.toHaveBeenCalled()
       await empty.session.push({
         type: "records",
@@ -463,10 +451,7 @@ describe("Repo loading", () => {
       const { session, progress, r, id } = await lookup()
       const unavailable = vi.fn()
       r.on("unavailable-document", unavailable)
-      await session.push({
-        type: "local-load-complete",
-        found: false,
-      })
+      await session.push({ type: "local-load-complete" })
       await session.push(lookupProgress("idle"))
       expect(progress.state().status).toBe("unavailable")
       expect(unavailable).toHaveBeenCalledExactlyOnceWith({ documentId: id })
@@ -487,10 +472,7 @@ describe("Repo loading", () => {
 
     it("does not infer an empty lookup from peer statuses", async () => {
       const { session, progress } = await lookup()
-      await session.push({
-        type: "local-load-complete",
-        found: false,
-      })
+      await session.push({ type: "local-load-complete" })
       await session.push(lookupProgress("searching"))
       await session.push(peerStates(["failed", "unavailable"]))
       await session.push(peerStates())
@@ -663,10 +645,7 @@ describe("Repo loading", () => {
         phase: "initial",
         sequence: 1,
       })
-      await session.push({
-        type: "local-load-complete",
-        found: true,
-      })
+      await session.push({ type: "local-load-complete" })
       expect(handle.doc()?.count).toBe(2000)
       const loaded = handle.fullDoc()
       await session.push({
@@ -805,10 +784,7 @@ describe("Repo loading", () => {
       const listener = vi.fn()
       handle.on("remote-heads", listener)
       await session.push(remoteHeads("peer", [commitId("01".repeat(32))]))
-      await session.push({
-        type: "local-load-complete",
-        found: false,
-      })
+      await session.push({ type: "local-load-complete" })
       await session.push(lookupProgress("idle"))
       expect(progress.state().status).toBe("unavailable")
       const remote = A.from({ count: 3 })

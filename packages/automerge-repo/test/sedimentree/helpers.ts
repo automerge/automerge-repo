@@ -74,7 +74,7 @@ export async function initial(iterator: Events) {
   for (let i = 0; i < 100; i++) {
     const value = await next(iterator)
     if (value.type === "local-load-complete") {
-      if (!value.found)
+      if (!records.length)
         expect(await event(iterator, "lookup-progress")).toMatchObject({
           state: "idle",
         })

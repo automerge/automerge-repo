@@ -124,7 +124,6 @@ export class KeyhiveSession implements SubductionSession {
    */
   readonly #handled = new Set<ContentRef>()
   #loaded = false
-  #foundInitial = false
   #innerLookup?: "searching" | "idle"
   #reportedLookup?: "searching" | "idle"
   #atMostRelay: boolean | undefined
@@ -244,10 +243,7 @@ export class KeyhiveSession implements SubductionSession {
       case "local-load-complete":
         await this.#releaseOrKeep(this.#newestFirst())
         this.#loaded = true
-        this.#events.push({
-          type: "local-load-complete",
-          found: this.#foundInitial,
-        })
+        this.#events.push({ type: "local-load-complete" })
         break
       case "lookup-progress":
         this.#innerLookup = event.state
@@ -353,7 +349,6 @@ export class KeyhiveSession implements SubductionSession {
     for (const ref of refs) this.#blobs.delete(ref)
     if (released.some(r => r.kind === "fragment")) this.#dropCovered()
     if (released.length === 0) return
-    if (!this.#loaded) this.#foundInitial = true
     this.#events.push({
       type: "records",
       sequence: ++this.#sequence,

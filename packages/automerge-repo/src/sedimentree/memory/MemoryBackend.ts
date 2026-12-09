@@ -131,13 +131,13 @@ export class MemoryBackend implements SedimentreeBackend {
     const snapshot = [...tree.records.values()]
     const sequence = tree.sequence
     const batches = this.#batches(snapshot)
-    const found = snapshot.length > 0
+    const empty = snapshot.length === 0
     function* initial(): Generator<SedimentreeEvent> {
       for (const records of batches)
         yield { type: "records", phase: "initial", sequence, records }
-      yield { type: "local-load-complete", found }
+      yield { type: "local-load-complete" }
       // An empty cut has no more work pending: there are no peers to ask.
-      if (!found) yield { type: "lookup-progress", state: "idle" }
+      if (empty) yield { type: "lookup-progress", state: "idle" }
     }
     const watch = new Observation<SedimentreeEvent>(
       initial(),
