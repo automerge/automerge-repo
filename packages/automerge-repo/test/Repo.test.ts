@@ -48,6 +48,15 @@ describe("Repo", () => {
       const repo = new Repo()
       expect(repo).toBeInstanceOf(Repo)
     })
+
+    it("gives each document's synchronizer its syncDebounceRate, 100ms by default", () => {
+      const rateOf = (repo: Repo) =>
+        repo.synchronizer.docSynchronizers[repo.create().documentId]
+          .syncDebounceRate
+      expect(rateOf(new Repo())).toBe(100)
+      expect(rateOf(new Repo({ syncDebounceRate: 0 }))).toBe(0)
+      expect(rateOf(new Repo({ syncDebounceRate: 250 }))).toBe(250)
+    })
   })
 
   describe("local only", () => {

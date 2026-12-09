@@ -114,7 +114,11 @@ interface DocSynchronizerEvents {
  */
 export class DocSynchronizer extends EventEmitter<DocSynchronizerEvents> {
   #log: Logger
-  syncDebounceRate = 100
+  /**
+   * At least how many milliseconds apart this document's local changes are
+   * synced with its peers: changes made within it go out together.
+   */
+  readonly syncDebounceRate: number
 
   #peers: Map<PeerId, PeerState> = new Map()
   #handle: DocHandle<unknown>
@@ -130,6 +134,7 @@ export class DocSynchronizer extends EventEmitter<DocSynchronizerEvents> {
     networkReady,
     shareConfig,
     stampEphemeralMessage,
+    syncDebounceRate = 100,
   }: {
     handle: DocHandle<unknown>
     query: DocumentQuery<unknown>
@@ -139,8 +144,11 @@ export class DocSynchronizer extends EventEmitter<DocSynchronizerEvents> {
      * Allocates one {@link EphemeralStamp} per outbound broadcast.
      */
     stampEphemeralMessage: () => EphemeralStamp
+    /** See `RepoConfig.syncDebounceRate`. Defaults to 100ms. */
+    syncDebounceRate?: number
   }) {
     super()
+    this.syncDebounceRate = syncDebounceRate
     this.#handle = handle
     this.#query = query
     this.#shareConfig = shareConfig

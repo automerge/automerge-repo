@@ -33,6 +33,9 @@ export interface AutomergeSyncConfig {
   /** Availability tier this source occupies. See {@link SourcePriority}. */
   priority: SourcePriority
 
+  /** See `RepoConfig.syncDebounceRate`. Defaults to 100ms. */
+  syncDebounceRate?: number
+
   /**
    * Called when the sync layer receives a message for a document it doesn't
    * have a DocSynchronizer for. The Repo creates the query/handle, calls
@@ -274,6 +277,7 @@ export class CollectionSynchronizer
       networkReady: this.#networkReady,
       shareConfig: this.#config.shareConfig,
       stampEphemeralMessage: this.#config.stampEphemeralMessage,
+      syncDebounceRate: this.#config.syncDebounceRate,
     })
 
     docSync.on("message", event => this.emit("message", event))

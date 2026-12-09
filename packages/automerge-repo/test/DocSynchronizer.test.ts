@@ -33,7 +33,8 @@ const defaultShareConfig: ShareConfig = {
 function createDocSynchronizer(
   handle: DocHandle<unknown>,
   query?: DocumentQuery<unknown>,
-  shareConfig?: ShareConfig
+  shareConfig?: ShareConfig,
+  syncDebounceRate?: number
 ): DocSynchronizer {
   if (!query) {
     query = new DocumentQuery(handle)
@@ -44,6 +45,7 @@ function createDocSynchronizer(
     query,
     networkReady,
     shareConfig: shareConfig ?? defaultShareConfig,
+    syncDebounceRate,
     stampEphemeralMessage: () => ({
       senderId: alice,
       sessionId: "test-session" as SessionId,
@@ -56,13 +58,18 @@ describe("DocSynchronizer", () => {
   let handle: DocHandle<TestDoc>
   let docSynchronizer: DocSynchronizer
 
-  const setup = () => {
+  const setup = (syncDebounceRate?: number) => {
     const docId = parseAutomergeUrl(generateAutomergeUrl()).documentId
     handle = createTestHandle<TestDoc>(docId)
     // Give the handle some initial data so it has heads
     handle.update(() => Automerge.from<TestDoc>({ foo: "" }))
 
-    docSynchronizer = createDocSynchronizer(handle as DocHandle<unknown>)
+    docSynchronizer = createDocSynchronizer(
+      handle as DocHandle<unknown>,
+      undefined,
+      undefined,
+      syncDebounceRate
+    )
 
     return { handle, docSynchronizer }
   }
@@ -158,6 +165,66 @@ describe("DocSynchronizer", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe("syncDebounceRate", () => {
+    /**
+     * How long, in fake milliseconds, a change made right after another one
+     * waits before it is sent to a peer.
+     */
+    const waitForSecondChange = async (syncDebounceRate?: number) => {
+      vi.useFakeTimers()
+      try {
+        const { handle, docSynchronizer } = setup(syncDebounceRate)
+        const initialMessage = eventPromise(docSynchronizer, "message")
+        docSynchronizer.addPeer(alice, Promise.resolve(undefined))
+        await initialMessage
+        // long past any throttle window
+        await vi.advanceTimersByTimeAsync(1_000)
+
+        let sent = 0
+        docSynchronizer.on("message", m => {
+          if (m.type === "sync" && m.targetId === alice) sent++
+        })
+        handle.change(doc => {
+          doc.foo = "first"
+        })
+        await vi.advanceTimersByTimeAsync(0)
+        assert.equal(
+          sent,
+          1,
+          "the first change after a quiet spell is sent at once"
+        )
+
+        handle.change(doc => {
+          doc.foo = "second"
+        })
+        let waited = 0
+        while (sent < 2 && waited < 1_000) {
+          await vi.advanceTimersByTimeAsync(1)
+          waited++
+        }
+        assert.equal(sent, 2, "the second change is sent")
+        return waited
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+
+    it("defaults to 100ms", () => {
+      const { docSynchronizer } = setup()
+      assert.equal(docSynchronizer.syncDebounceRate, 100)
+    })
+
+    it("holds a change made right after another until the rate has passed", async () => {
+      const waited = await waitForSecondChange()
+      assert(waited >= 90, `waited ${waited}ms`)
+    })
+
+    it("at 0, sends a change made right after another at once", async () => {
+      const waited = await waitForSecondChange(0)
+      assert(waited <= 1, `waited ${waited}ms`)
+    })
   })
 
   it("still syncs with a peer after it disconnects and reconnects", async () => {

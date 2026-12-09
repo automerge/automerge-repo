@@ -108,6 +108,7 @@ export class Repo extends EventEmitter<RepoEvents> {
     enableRemoteHeadsGossiping = false,
     denylist = [],
     saveDebounceRate = 100,
+    syncDebounceRate = 100,
     flushConcurrency = DEFAULT_FLUSH_CONCURRENCY,
     syncStateLoadConcurrency,
     sharePolicyConcurrency,
@@ -178,6 +179,7 @@ export class Repo extends EventEmitter<RepoEvents> {
         peerId,
         shareConfig: this.#shareConfig,
         priority: 0,
+        syncDebounceRate,
         ensureQuery: id => this.#ensureQuery(id),
         loadSyncState: async (documentId, pid) => {
           if (!this.storageSubsystem) return
@@ -838,6 +840,20 @@ export interface RepoConfig {
    * The debounce rate in milliseconds for saving documents. Defaults to 100ms.
    */
   saveDebounceRate?: number
+
+  /**
+   * The debounce rate in milliseconds for syncing documents: a document's
+   * local changes are sent to its peers at most this often, so that a burst
+   * of changes goes out as one round. Defaults to 100ms.
+   *
+   * @remarks
+   * Batching is worth it over a network. A Repo whose peers are all on the
+   * same machine (one in a worker, joined to its page's Repo by a
+   * MessageChannel) can set 0: there, the wait is only latency. Two changes
+   * made a few milliseconds apart, such as a record that work has started
+   * and then that it has ended, otherwise reach the peer 100ms apart.
+   */
+  syncDebounceRate?: number
 
   /**
    * Maximum number of documents {@link Repo.flush} (and {@link Repo.shutdown})
