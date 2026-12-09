@@ -10,6 +10,4 @@ export interface SessionState {
   /** The native stream feeding this session, once started. */
   stream?: N.WatchStream
   released: boolean
-  /** The consumer is ready (markReady); readiness work stops. */
-  ready: boolean
 }

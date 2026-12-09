@@ -77,6 +77,7 @@ describe("public Repo with native Subduction", () => {
       if (++openings > failures) return updates
       let checked = false
       return {
+        ...updates,
         async next() {
           if (checked) throw new Error("injected native stream storage error")
           const next = await updates.next()
@@ -85,12 +86,6 @@ describe("public Repo with native Subduction", () => {
         },
         [Symbol.asyncIterator]() {
           return this
-        },
-        close() {
-          updates.close()
-        },
-        stopLookup() {
-          updates.stopLookup()
         },
       }
     })
@@ -646,6 +641,7 @@ describe("public Repo with native Subduction", () => {
     vi.spyOn(engine, "loadAndWatch").mockImplementation((...args) => {
       const updates = load(...args)
       return {
+        ...updates,
         async next() {
           const next = await updates.next()
           if (next.value?.type === "peerStates")
@@ -656,12 +652,6 @@ describe("public Repo with native Subduction", () => {
         },
         [Symbol.asyncIterator]() {
           return this
-        },
-        close() {
-          updates.close()
-        },
-        stopLookup() {
-          updates.stopLookup()
         },
       }
     })

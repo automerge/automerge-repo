@@ -237,7 +237,6 @@ describe("Repo loading", () => {
       expect(handle.doc()).toEqual({ count: 2 })
       expect(changed).toHaveBeenCalledOnce()
       expect(progress.state().status).toBe("ready")
-      expect(session.markReady).toHaveBeenCalledOnce()
     })
 
     it("delivers initial change patches to root and scoped listeners", async () => {
@@ -330,21 +329,14 @@ describe("Repo loading", () => {
       expect(progress.state().status).toBe("loading")
     })
 
-    it("tells the session once Repo has a verified snapshot, and immediately for created documents", async () => {
-      const { session } = await created()
-      expect(session.markReady).toHaveBeenCalledOnce()
-      const remote = A.from({ count: 3 })
-      const empty = await lookup()
-      await empty.session.push({ type: "local-load-complete" })
-      expect(empty.session.markReady).not.toHaveBeenCalled()
-      await empty.session.push({
-        type: "records",
-        phase: "live",
-        sequence: 1,
-        records: extractRecords(remote),
-      })
-      expect(empty.progress.state().status).toBe("ready")
-      expect(empty.session.markReady).toHaveBeenCalledOnce()
+    it("keeps a verified snapshot ready as lookup progress continues", async () => {
+      const { session, progress } = await lookup()
+      await scan(session, A.getAllChanges(A.from({ count: 3 })))
+      expect(progress.state().status).toBe("ready")
+      await session.push(lookupProgress("searching"))
+      expect(progress.state().status).toBe("ready")
+      await session.push(lookupProgress("idle"))
+      expect(progress.state().status).toBe("ready")
     })
 
     it("waits for the synced snapshot after a peer's records, not for every peer", async () => {

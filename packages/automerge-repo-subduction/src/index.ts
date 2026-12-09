@@ -347,7 +347,6 @@ export class SubductionBackend implements SedimentreeBackend {
       events: true,
     })
     session.stream = updates
-    if (session.ready) updates.stopLookup()
     let initialized = false
     try {
       for await (const update of updates) {
@@ -403,12 +402,10 @@ export class SubductionBackend implements SedimentreeBackend {
             })
             break
           case "lookupSearching":
-            if (!session.ready)
-              watch.push({ type: "lookup-progress", state: "searching" })
+            watch.push({ type: "lookup-progress", state: "searching" })
             break
           case "lookupSettled":
-            if (!session.ready)
-              watch.push({ type: "lookup-progress", state: "idle" })
+            watch.push({ type: "lookup-progress", state: "idle" })
             break
         }
       }
@@ -431,7 +428,6 @@ export class SubductionBackend implements SedimentreeBackend {
       id,
       watch: new Watch<SubductionEvent>(() => this.#release(session)),
       released: false,
-      ready: false,
     }
     const { watch } = session
     void this.#observe(session).catch(cause =>
@@ -452,10 +448,6 @@ export class SubductionBackend implements SedimentreeBackend {
         } catch (cause) {
           throw error("extension", cause)
         }
-      },
-      markReady: () => {
-        session.ready = true
-        session.stream?.stopLookup()
       },
       close: async () => {
         await watch.return()

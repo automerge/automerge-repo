@@ -127,8 +127,6 @@ export class KeyhiveSession implements SubductionSession {
   #innerLookup?: "searching" | "idle"
   #reportedLookup?: "searching" | "idle"
   #atMostRelay: boolean | undefined
-  /** Repo has a readable snapshot and no longer needs lookup progress. */
-  #ready = false
   #sequence = 0
 
   constructor(
@@ -148,11 +146,6 @@ export class KeyhiveSession implements SubductionSession {
     return this.#events
   }
 
-  /** Repo has a readable snapshot of the document. */
-  get ready(): boolean {
-    return this.#ready
-  }
-
   /** The number of records that are waiting for keys. */
   get pendingCount(): number {
     return this.#pending.size
@@ -160,11 +153,6 @@ export class KeyhiveSession implements SubductionSession {
 
   publishEphemeral(message: EphemeralEnvelope): Promise<void> {
     return this.inner.publishEphemeral(message)
-  }
-
-  markReady(): void {
-    this.#ready = true
-    this.inner.markReady()
   }
 
   async close(): Promise<void> {
@@ -255,7 +243,6 @@ export class KeyhiveSession implements SubductionSession {
   }
 
   #reportLookupProgress(): void {
-    if (this.#ready) return
     // The inner lookup is for ciphertext. A settled inner lookup can still
     // be waiting for Keyhive state that will make the pending records readable.
     const state = this.#pending.size > 0 ? "searching" : this.#innerLookup

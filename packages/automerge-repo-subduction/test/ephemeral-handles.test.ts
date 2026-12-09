@@ -67,7 +67,6 @@ class ControlledBackend extends SubductionBackend {
         }
       })(),
       publishEphemeral: publish,
-      markReady: () => session.markReady(),
       close: async () => {
         await session.close()
         await pump

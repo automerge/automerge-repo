@@ -575,9 +575,11 @@ describe("real local Subduction", () => {
     const updates = new Watch<N.WatchEvent>(() => {})
     updates.initialize([])
     const pull = vi.fn(() => updates.next())
-    const stopLookup = vi.fn()
-    vi.spyOn(engine, "loadAndWatch").mockReturnValue({
-      stopLookup,
+    const stream = {
+      // Required by the pinned native API; the adapter doesn't call it.
+      stopLookup() {
+        throw new Error("Unexpected stopLookup call")
+      },
       next: pull,
       [Symbol.asyncIterator]() {
         return this
@@ -585,7 +587,8 @@ describe("real local Subduction", () => {
       close() {
         updates.finish()
       },
-    })
+    }
+    vi.spyOn(engine, "loadAndWatch").mockReturnValue(stream)
     const rounds = vi.spyOn(engine, "syncWithAllPeers")
     const heads = vi.spyOn(engine, "getHeads").mockResolvedValue([])
     const session = backend.open(tree)
@@ -604,10 +607,8 @@ describe("real local Subduction", () => {
     await emit({ type: "storageChecked" })
     return {
       events,
-      stopLookup,
       heads,
       rounds,
-      session,
       emit,
       snapshot: (peers: N.PeerState[]) => emit({ type: "peerStates", peers }),
       async close() {
@@ -698,8 +699,6 @@ describe("real local Subduction", () => {
           peers: [{ peer: { id: somePeer }, state: "synced" }],
         },
       ])
-      script.session.markReady()
-      expect(script.stopLookup).toHaveBeenCalled()
       await script.snapshot([])
       expect(script.events.at(-1)).toMatchObject({
         type: "peer-states",
@@ -755,14 +754,13 @@ describe("real local Subduction", () => {
     expect(reloaded.records).toEqual(records)
   })
 
-  it("stores with constant storage work and no history rereads once ready", async () => {
+  it("stores with constant storage work and no history rereads after the initial scan", async () => {
     const backend = create()
     const engine = nodeOf(backend)
     const getHeads = vi.spyOn(engine, "getHeads")
     await backend.store(tree, [record(1)])
     const session = backend.open(tree)
     const { iterator } = await initial(session)
-    session.markReady()
     const list = vi.spyOn(storage, "list")
     const load = vi.spyOn(storage, "loadMany")
     await backend.store(tree, [record(2, [1])])
@@ -781,14 +779,11 @@ describe("real local Subduction", () => {
     ])
   })
 
-  it("delivers live records to both ready and pending sessions", async () => {
+  it("delivers live records to concurrent sessions", async () => {
     const backend = create()
     await backend.store(tree, [record(1)])
-    const done = backend.open(tree)
-    const loading = backend.open(tree)
-    const a = await initial(done)
-    const b = await initial(loading)
-    done.markReady()
+    const a = await initial(backend.open(tree))
+    const b = await initial(backend.open(tree))
     await backend.store(tree, [record(2, [1])])
     expect(await next(a.iterator)).toMatchObject({ type: "records" })
     expect(await next(b.iterator)).toMatchObject({ type: "records" })
@@ -850,12 +845,10 @@ describe("real local Subduction", () => {
     await backend.store(tree, [record(1), record(2, [1])])
     const first = backend.open(tree)
     await initial(first)
-    first.markReady()
     await first.close()
     const second = backend.open(tree)
     const { iterator, records } = await initial(second)
     expect(records).toEqual([record(1), record(2, [1])])
-    second.markReady()
     await backend.store(tree, [record(3, [2])])
     expect(await next(iterator)).toMatchObject({
       type: "records",

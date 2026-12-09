@@ -134,7 +134,6 @@ export class MyBackend implements SedimentreeBackend {
   open(id: SedimentreeId): MySession {
     return {
       events: this.#eventsFor(id), // type as AsyncIterable<MyEvent> to type check events
-      markReady: () => {},
       close: async () => {},
       // What `broadcast` on the handle calls on the backend session
       publishEphemeral: bytes => this.#send(id, bytes),

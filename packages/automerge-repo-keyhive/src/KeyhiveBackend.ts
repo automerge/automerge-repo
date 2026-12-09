@@ -724,7 +724,7 @@ export class KeyhiveBackend implements SedimentreeBackend {
 
   #afterKeyhiveChange(): void {
     this.#retry()
-    this.#resyncLoading()
+    this.#resyncSessions()
   }
 
   #retry(): void {
@@ -746,34 +746,14 @@ export class KeyhiveBackend implements SedimentreeBackend {
   }
 
   /**
-   * Run a sedimentree sync round for each open document that Repo has not
-   * marked ready, after keyhive state has arrived that may let this replica
-   * read it.
-   *
-   * Which documents a keyhive change affects is not known. A readable document
-   * already has its records and a subscription, and keys for its pending
-   * records are tried locally, so it is left to the backup sync.
-   */
-  #resyncLoading(): void {
-    for (const session of this.#sessions) {
-      if (!session.ready) this.#resync(session.id)
-    }
-  }
-
-  /**
-   * Run a sedimentree sync round for each open document. A server refuses a
-   * round, including the upload of this replica's writes, until the keyhive
-   * state that authorizes it has arrived, and nothing else starts another
-   * round afterwards. A peer reporting it ingested this replica's keyhive
-   * events is the sign that the state has arrived.
+   * Run a sedimentree sync round for each open document. Incoming Keyhive
+   * state can grant read access, and a peer acknowledging our Keyhive events
+   * may now accept writes it previously refused. We don't know which open
+   * documents are affected, so retry them all.
    */
   #resyncSessions(): void {
-    for (const { id } of this.#sessions) this.#resync(id)
-  }
-
-  #resync(id: SedimentreeId): void {
     if (this.#closed) return
-    this.#resyncs.run(id)
+    for (const { id } of this.#sessions) this.#resyncs.run(id)
   }
 
   async #retrySessions(): Promise<void> {

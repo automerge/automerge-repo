@@ -359,9 +359,6 @@ class MemorySession implements SedimentreeSession {
     this.events.end(event)
   }
 
-  /** The memory backend does no additional work for pending lookups. */
-  markReady(): void {}
-
   async close(): Promise<void> {
     this.end()
   }
