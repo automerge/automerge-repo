@@ -385,18 +385,18 @@ describe("backend-driven Repo", () => {
     expect(kinds).toEqual(new Set(["commit", "fragment"]))
     const heads = A.getHeads(handle.fullDoc())
     const historyLength = A.getAllChanges(handle.fullDoc()).length
-    await r.removeFromCache(handle.documentId)
-    const reloaded = await r.find<{ count: number; local: boolean }>(
-      handle.documentId
-    )
+    const reloaded = await repo(backend).find<{
+      count: number
+      local: boolean
+    }>(handle.documentId)
     expect(reloaded.doc()).toEqual({ count, local: true })
     expect(A.getHeads(reloaded.fullDoc())).toEqual(heads)
     expect(A.getAllChanges(reloaded.fullDoc())).toHaveLength(historyLength)
   })
 
-  it("imports into an uncached stored document without replacing its history", async () => {
-    const r = repo(new MemoryBackend())
-    const handle = await r.create<{
+  it("imports into an unloaded stored document without replacing its history", async () => {
+    const backend = new MemoryBackend()
+    const handle = await repo(backend).create<{
       count: number
       left?: number
       right?: number
@@ -407,13 +407,10 @@ describe("backend-driven Repo", () => {
     await handle.change(doc => {
       doc.left = 1
     })
-    await r.removeFromCache(handle.documentId)
-    expect(() =>
-      handle.change(doc => {
-        doc.count++
-      })
-    ).toThrow("closed")
-    const imported = await r.import(A.save(fork), { docId: handle.documentId })
+    // A second Repo over the same backend has not loaded the document.
+    const imported = await repo(backend).import(A.save(fork), {
+      docId: handle.documentId,
+    })
     expect(imported).not.toBe(handle)
     expect(imported.doc()).toEqual({ count: 0, left: 1, right: 2 })
   })
@@ -473,17 +470,6 @@ describe("backend-driven Repo", () => {
   })
 
   describe("default backend", () => {
-    it("keeps history for find() after a document leaves the cache", async () => {
-      const r = repo()
-      const handle = await r.create({ count: 0 })
-      await handle.change(d => (d.count = 1))
-      await r.removeFromCache(handle.documentId)
-      expect(r.handles[handle.documentId]).toBeUndefined()
-      const found = await r.find<{ count: number }>(handle.url)
-      expect(found).not.toBe(handle)
-      expect(found.doc()).toEqual({ count: 1 })
-    })
-
     it("reports an unknown document as unavailable", async () => {
       const r = repo()
       const id = parseAutomergeUrl(generateAutomergeUrl()).documentId
@@ -559,7 +545,7 @@ describe("backend-driven Repo", () => {
     await rejected
   })
 
-  it.each(["shutdown", "delete", "removeFromCache"] as const)(
+  it.each(["shutdown", "delete"] as const)(
     "%s rejects pending fixed-head lookups and releases listeners",
     async operation => {
       const r = repo(new MemoryBackend())
@@ -576,8 +562,7 @@ describe("backend-driven Repo", () => {
       const rejected = expect(finding).rejects.toThrow()
       await Promise.resolve()
       if (operation === "shutdown") await r.shutdown()
-      else if (operation === "delete") await r.delete(handle.url)
-      else await r.removeFromCache(handle.documentId)
+      else await r.delete(handle.url)
       await rejected
       expect(handle.listenerCount("heads-changed")).toBe(baseline)
     }

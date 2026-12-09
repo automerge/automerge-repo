@@ -45,10 +45,9 @@ export class DocumentState {
   readonly log: Logger
   /** The class of every handle of this document. */
   readonly Handle: typeof BaseHandle
-  /** The root handle Repo hands out. */
-  readonly handle: DocHandle<any, {}, AnyHandleKind>
-  /** Owns readiness. */
-  readonly query: RootQuery<any>
+  /** Owns readiness. Holds no handle: a root handle is made per load by
+   * {@link DocumentState.createRoot} and held only by whoever uses it. */
+  readonly query: RootQuery
   readonly #owner: Owner
 
   /** No state (`undefined`) until storage, peer history, or a caller needs
@@ -97,8 +96,13 @@ export class DocumentState {
     this.Handle =
       owner.Handle ??
       extendHandle([], (this.docType.handle ?? BaseHandle) as typeof BaseHandle)
-    this.handle = new this.Handle(this) as DocHandle<any, {}, AnyHandleKind>
-    this.query = new RootQuery(this.handle as DocHandle<any>)
+    this.query = new RootQuery(documentId)
+  }
+
+  /** A new root handle. Nothing here keeps it: the Repo holds it weakly, and
+   * every handle made from it holds it strongly. */
+  createRoot(): DocHandle<any, {}, AnyHandleKind> {
+    return new this.Handle(this) as DocHandle<any, {}, AnyHandleKind>
   }
 
   /** What handle extensions can do with this document. */
@@ -149,9 +153,13 @@ export class DocumentState {
 
   /** Call `fn` after each heads change, after handle listeners. Returns an unsubscribe. */
   onHeadsChanged(fn: () => void): () => void {
-    const entry = () => fn()
+    let entry: (() => void) | undefined = () => fn()
     this.#headsSubscribers.add(entry)
-    return () => void this.#headsSubscribers.delete(entry)
+    // Forget `fn` once detached, so a kept detach function holds nothing.
+    return () => {
+      if (entry) this.#headsSubscribers.delete(entry)
+      entry = undefined
+    }
   }
 
   getSyncInfo(peerId: PeerId): SyncInfo | undefined {

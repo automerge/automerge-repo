@@ -1,4 +1,4 @@
-import { automerge, Repo } from "@automerge/automerge-repo"
+import { automerge, MemoryBackend, Repo } from "@automerge/automerge-repo"
 import { testEffect } from "@solidjs/testing-library"
 import { createEffect } from "solid-js"
 import { describe, expect, it } from "vitest"
@@ -8,9 +8,12 @@ import useDocSignal from "../src/useDocSignal.js"
 import useDocument from "../src/useDocument.js"
 import { counter, CounterHandle } from "./counter.js"
 
-async function setup() {
-  const repo = new Repo()
-  const handle = await repo.create(0, { docType: counter })
+async function setup({ loaded = true }: { loaded?: boolean } = {}) {
+  const backend = new MemoryBackend()
+  const writer = new Repo({ backend })
+  const handle = await writer.create(0, { docType: counter })
+  // A second Repo over the same backend has not loaded the document.
+  const repo = loaded ? writer : new Repo({ backend })
   return { repo, handle }
 }
 
@@ -23,8 +26,7 @@ describe("doc types", () => {
   })
 
   it("useDocHandle finds a document of the given doc type", async () => {
-    const { repo, handle } = await setup()
-    await repo.removeFromCache(handle.documentId)
+    const { repo, handle } = await setup({ loaded: false })
     await testEffect(done => {
       const found = useDocHandle(handle.url, { repo, docType: counter })
       createEffect(() => {

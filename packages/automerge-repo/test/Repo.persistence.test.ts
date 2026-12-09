@@ -426,105 +426,6 @@ describe("Repo persistence", () => {
     })
   })
 
-  describe("removeFromCache", () => {
-    it("drains writes and closes interest without deleting history", async () => {
-      const backend = new MemoryBackend()
-      const blocked = gate()
-      const store = backend.store.bind(backend)
-      const r = repo(backend)
-      const handle = await r.create<Doc>({ count: 0 })
-      vi.spyOn(backend, "store").mockImplementationOnce(async (id, batch) => {
-        await blocked.promise
-        return store(id, batch)
-      })
-      const deleted = vi.spyOn(backend, "deleteLocal")
-      const write = handle.change(d => {
-        d.count = 9
-      })
-      const evicted = r.removeFromCache(handle.documentId)
-      expect(() =>
-        handle.change(d => {
-          d.count = 10
-        })
-      ).toThrow("closed")
-      blocked.resolve()
-      await write
-      await evicted
-      expect(deleted).not.toHaveBeenCalled()
-      expect(handle.isDeleted()).toBe(false)
-      expect(r.handles[handle.documentId]).toBeUndefined()
-      expect(await backendDoc(backend, handle)).toEqual({ count: 9 })
-      const reopened = await r.find<Doc>(handle.url)
-      expect(reopened).not.toBe(handle)
-      expect(reopened.doc()).toEqual({ count: 9 })
-    })
-
-    it("evicts after a failed write without retrying it, rejecting so find reloads durable history", async () => {
-      let fail = false
-      const backend = new MemoryBackend({
-        beforeStore: () => {
-          if (fail) throw new Error("disk full")
-        },
-      })
-      const r = repo(backend)
-      const handle = await r.create<Doc>({ count: 0 })
-      const attempts = vi.spyOn(backend, "store")
-      fail = true
-      await expect(
-        handle.change(d => {
-          d.count = 1
-        })
-      ).rejects.toThrow("disk full")
-      fail = false
-      await expect(r.removeFromCache(handle.documentId)).rejects.toThrow(
-        "Repo flush failed"
-      )
-      expect(r.handles[handle.documentId]).toBeUndefined()
-      expect(attempts).toHaveBeenCalledOnce()
-      await r.flush()
-
-      const reopened = await r.find<Doc>(handle.url)
-      expect(reopened).not.toBe(handle)
-      expect(reopened.doc()).toEqual({ count: 0 })
-      await reopened.change(d => {
-        d.count = 2
-      })
-      expect(reopened.doc()).toEqual({ count: 2 })
-    })
-
-    it("evicts even when the backend barrier fails, and rejects", async () => {
-      const backend = new MemoryBackend()
-      const r = repo(backend)
-      const handle = await r.create<Doc>({ count: 0 })
-      const flush = vi
-        .spyOn(backend, "flush")
-        .mockRejectedValueOnce(new Error("barrier failed"))
-      await expect(r.removeFromCache(handle.documentId)).rejects.toMatchObject({
-        errors: [expect.objectContaining({ message: "barrier failed" })],
-      })
-      expect(r.handles[handle.documentId]).toBeUndefined()
-      await r.flush([handle.documentId])
-      expect(flush).toHaveBeenCalledTimes(2)
-      expect(flush).toHaveBeenLastCalledWith([treeId(handle)])
-      const reopened = await r.find<Doc>(handle.url)
-      expect(reopened).not.toBe(handle)
-      expect(reopened.doc()).toEqual({ count: 0 })
-    })
-
-    it("retains a session whose close failed, so cleanup can be retried", async () => {
-      const { backend, session } = scriptedBackend()
-      const r = repo(backend)
-      const handle = await r.create<Doc>({ count: 0 })
-      const current = await session()
-      current.close.mockRejectedValueOnce(new Error("close failed"))
-      await expect(r.removeFromCache(handle.documentId)).rejects.toThrow(
-        "close failed"
-      )
-      await r.removeFromCache(handle.documentId)
-      expect(current.close).toHaveBeenCalledTimes(2)
-    })
-  })
-
   describe("delete", () => {
     it("stops producers, drains earlier work, then deletes", async () => {
       const blocked = gate()
@@ -675,9 +576,9 @@ describe("Repo persistence", () => {
 
     it("deletes an ID that is not open without opening a session", async () => {
       const backend = new MemoryBackend()
+      const handle = await repo(backend).create<Doc>({ count: 1 })
+      // A second Repo over the same backend has not opened the document.
       const r = repo(backend)
-      const handle = await r.create<Doc>({ count: 1 })
-      await r.removeFromCache(handle.documentId)
       const open = vi.spyOn(backend, "open")
       await r.delete(handle.documentId)
       expect(open).not.toHaveBeenCalled()
