@@ -127,6 +127,7 @@ export class KeyhiveSession implements SubductionSession {
   #innerLookup?: "searching" | "idle"
   #reportedLookup?: "searching" | "idle"
   #atMostRelay: boolean | undefined
+  #readable = false
   #sequence = 0
 
   constructor(
@@ -151,6 +152,11 @@ export class KeyhiveSession implements SubductionSession {
     return this.#pending.size
   }
 
+  /** The consumer has records of the document. */
+  get readable(): boolean {
+    return this.#readable
+  }
+
   publishEphemeral(message: EphemeralEnvelope): Promise<void> {
     return this.inner.publishEphemeral(message)
   }
@@ -167,12 +173,17 @@ export class KeyhiveSession implements SubductionSession {
    * Try the pending records again, after keyhive state has changed. Each
    * batch is a separate task. Records that arrive in the meanwhile are
    * handled between batches instead of after every pending record. A replica
-   * with at most Relay access does not retry.
+   * with at most Relay access does not retry. Returns whether access was
+   * promoted above Relay, which is a signal to resync.
    */
-  async retry(): Promise<void> {
+  async retry(): Promise<boolean> {
+    let promotedAboveRelay = false
     const refs = await this.#serial.run(async () => {
+      const before = this.#atMostRelay
       this.#atMostRelay = undefined
-      return (await this.#isAtMostRelay()) ? [] : this.#newestFirst()
+      const atMostRelay = await this.#isAtMostRelay()
+      promotedAboveRelay = before === true && !atMostRelay
+      return atMostRelay ? [] : this.#newestFirst()
     })
     for (let i = 0; i < refs.length; i += RETRY_BATCH) {
       await this.#serial.run(async () => {
@@ -180,6 +191,7 @@ export class KeyhiveSession implements SubductionSession {
         this.#reportLookupProgress()
       })
     }
+    return promotedAboveRelay
   }
 
   async #forwardInnerEvents(): Promise<void> {
@@ -278,6 +290,7 @@ export class KeyhiveSession implements SubductionSession {
     if (this.context.refs.isOwnWrite(ref)) {
       this.context.refs.forgetOwnWrite(ref)
       this.#handled.add(ref)
+      this.#readable = true
       if (record.kind === "fragment") this.#released.add(ref)
       return []
     }
@@ -336,6 +349,7 @@ export class KeyhiveSession implements SubductionSession {
     for (const ref of refs) this.#blobs.delete(ref)
     if (released.some(r => r.kind === "fragment")) this.#dropCovered()
     if (released.length === 0) return
+    this.#readable = true
     this.#events.push({
       type: "records",
       sequence: ++this.#sequence,

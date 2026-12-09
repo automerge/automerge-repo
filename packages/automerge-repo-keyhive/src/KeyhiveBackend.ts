@@ -724,7 +724,7 @@ export class KeyhiveBackend implements SedimentreeBackend {
 
   #afterKeyhiveChange(): void {
     this.#retry()
-    this.#resyncSessions()
+    this.#resyncWhere(session => !session.readable)
   }
 
   #retry(): void {
@@ -746,10 +746,18 @@ export class KeyhiveBackend implements SedimentreeBackend {
   }
 
   /**
-   * Run a sedimentree sync round for each open document. Incoming Keyhive
-   * state can grant read access, and a peer acknowledging our Keyhive events
-   * may now accept writes it previously refused. We don't know which open
-   * documents are affected, so retry them all.
+   * Run a sedimentree sync round for each open document that should resync
+   * according to `shouldResync`.
+   */
+  #resyncWhere(shouldResync: (session: KeyhiveSession) => boolean): void {
+    if (this.#closed) return
+    for (const session of this.#sessions) {
+      if (shouldResync(session)) this.#resyncs.run(session.id)
+    }
+  }
+
+  /**
+   * Run a sedimentree sync round for each open document.
    */
   #resyncSessions(): void {
     if (this.#closed) return
@@ -758,11 +766,13 @@ export class KeyhiveBackend implements SedimentreeBackend {
 
   async #retrySessions(): Promise<void> {
     await Promise.all(
-      [...this.#sessions].map(session =>
-        session
-          .retry()
-          .catch(error => log.error("[KeyhiveBackend] retry failed:", error))
-      )
+      [...this.#sessions].map(async session => {
+        const promotedAboveRelay = await session.retry().catch(error => {
+          log.error("[KeyhiveBackend] retry failed:", error)
+          return false
+        })
+        if (promotedAboveRelay && !this.#closed) this.#resyncs.run(session.id)
+      })
     )
   }
 }
