@@ -11,7 +11,13 @@ import type {
 } from "@automerge/automerge-repo/slim"
 import { wrapPromise, type PromiseWrapper } from "./wrapPromise.js"
 import { useRepo } from "./useRepo.js"
-import { cacheKey, cacheLookup, handleCache } from "./handleCache.js"
+import {
+  cacheKey,
+  cacheLookup,
+  cachedLookup,
+  handleCache,
+  settledHandle,
+} from "./handleCache.js"
 import { useEffect, useRef, useState } from "react"
 
 export interface UseDocHandleSuspendingParams {
@@ -101,7 +107,15 @@ export function useDocHandleIn(
 
   // Typed as Automerge's: `repo.query` and `repo.find` default to it.
   const options = { docType } as { docType: AnyDocType }
-  if (id && !currentHandle) {
+  const cache = handleCache(repo)
+  let wrapper = key ? cachedLookup(cache, key) : undefined
+  // A lookup that has found the document answers at once, with or without
+  // suspense.
+  if (!currentHandle && wrapper)
+    currentHandle = settledHandle(wrapper) as AnyHandle | undefined
+  // A cached lookup answers without asking the Repo again: nothing holds a
+  // missing document, so each query would start a new load.
+  if (id && !currentHandle && !wrapper) {
     // Preserve synchronous initial values; find() resolves asynchronously.
     const state = repo.query(id as AnyDocumentId<string>, options).state()
     if (state.status === "ready") {
@@ -109,8 +123,6 @@ export function useDocHandleIn(
     }
   }
 
-  const cache = handleCache(repo)
-  let wrapper = key ? cache.get(key) : undefined
   // A ready document needs no lookup; the component holds its handle.
   if (!wrapper && id && key && !currentHandle) {
     controllerRef.current?.abort()
