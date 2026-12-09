@@ -67,6 +67,11 @@ The `handle` passed to a method can be of any document type, so only the core
 handle API (excluding `change()`) and this extension's own members and events
 are available on it.
 
+Use the handle only during the call. The Repo unloads a document once nothing
+holds its handles, so a handle kept in backend or extension state keeps its
+document loaded for good. Keep the context instead, or a `WeakRef` to the
+handle.
+
 ```ts
 import { decode, encode } from "cbor-x"
 import { defineExtension } from "@automerge/automerge-repo/sedimentree"

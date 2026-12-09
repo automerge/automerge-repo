@@ -10,6 +10,7 @@ import {
   type PayloadOn,
   type StateChange,
   handleHeads,
+  handleRoot,
   handleState,
 } from "../Handle.js"
 import type { DocHandleEvents } from "./events.js"
@@ -122,7 +123,7 @@ export class AutomergeHandle<T> extends BaseHandle<
 
   /** @internal Handles are obtained from a {@link Repo} or another handle. */
   constructor(state: DocumentState, options: DocHandleOptions = {}) {
-    super(state, { heads: options.heads })
+    super(state, { heads: options.heads, root: options.root })
     this.#path = options.pathSegments ?? []
     this.#range = options.range
 
@@ -563,8 +564,9 @@ export class AutomergeHandle<T> extends BaseHandle<
     const { path, range } = this.#normalizePath(this.fullDoc(), combined)
 
     const state = this.#state
+    const root = handleRoot(this)
     if (path.length === 0 && !range && !heads) {
-      return state.handle as AutomergeHandle<any>
+      return root as AutomergeHandle<any>
     }
 
     return registryOf(state).getOrCreateHandle(
@@ -576,6 +578,7 @@ export class AutomergeHandle<T> extends BaseHandle<
           heads,
           pathSegments: path,
           range,
+          root,
         })
     ) as AutomergeHandle<any>
   }

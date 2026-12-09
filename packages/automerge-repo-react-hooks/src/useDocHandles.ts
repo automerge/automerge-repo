@@ -11,7 +11,7 @@ import type {
 import { useState, useEffect } from "react"
 import { useRepo } from "./useRepo.js"
 import { PromiseWrapper, wrapPromise } from "./wrapPromise.js"
-import { cacheKey, handleCache } from "./handleCache.js"
+import { cacheKey, cacheLookup, handleCache } from "./handleCache.js"
 import { useSet } from "./helpers/useSet.js"
 import type { AnyHandle, AnyHookParams, DocTypeOption } from "./useDocHandle.js"
 
@@ -52,18 +52,24 @@ function readyHandles(
 ): Map<DocumentUrl, AnyHandle | undefined> {
   const map = new Map<DocumentUrl, AnyHandle | undefined>()
   for (const id of ids.values()) {
-    let state
-    try {
-      state = repo.query(id, { docType } as { docType: AnyDocType }).state()
-    } catch (e) {
-      continue
-    }
-
-    if (state.status === "ready") {
-      map.set(id, state.handle as AnyHandle)
-    }
+    const handle = readyHandle(repo, id, docType)
+    if (handle) map.set(id, handle)
   }
   return map
+}
+
+/** The handle of `id` if `repo` already has it ready. */
+function readyHandle(
+  repo: Repo,
+  id: DocumentUrl,
+  docType: AnyDocType | undefined
+): AnyHandle | undefined {
+  try {
+    const state = repo.query(id, { docType } as { docType: AnyDocType }).state()
+    return state.status === "ready" ? (state.handle as AnyHandle) : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** @internal {@link useDocHandles} on a given Repo. */
@@ -96,14 +102,19 @@ export function useDocHandlesIn(
   const cache = handleCache(repo)
   // Check if we need any new wrappers
   for (const id of idSet.values()) {
-    let handle = handleMap.get(id)
+    let handle = handleMap.get(id) ?? readyHandle(repo, id, docType)
+    if (handle) {
+      // Ready: no lookup needed; the map in state holds the handle.
+      nextHandleMap.set(id, handle)
+      continue
+    }
     const key = cacheKey(id, docType)
     let wrapper = cache.get(key)
     if (!wrapper) {
       try {
         const promise = repo.find(id, { docType } as { docType: AnyDocType })
         wrapper = wrapPromise(promise) as PromiseWrapper<DocHandle<unknown>>
-        cache.set(key, wrapper)
+        cacheLookup(cache, key, wrapper)
       } catch (e) {
         continue
       }

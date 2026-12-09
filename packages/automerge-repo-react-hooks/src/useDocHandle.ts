@@ -11,7 +11,7 @@ import type {
 } from "@automerge/automerge-repo/slim"
 import { wrapPromise, type PromiseWrapper } from "./wrapPromise.js"
 import { useRepo } from "./useRepo.js"
-import { cacheKey, handleCache } from "./handleCache.js"
+import { cacheKey, cacheLookup, handleCache } from "./handleCache.js"
 import { useEffect, useRef, useState } from "react"
 
 export interface UseDocHandleSuspendingParams {
@@ -78,6 +78,9 @@ export function useDocHandleIn(
   { suspense = false, docType }: AnyHookParams = {}
 ): AnyHandle | undefined {
   const controllerRef = useRef<AbortController | undefined>(undefined)
+  const heldRef = useRef<
+    { repo: Repo; key: string; handle: AnyHandle } | undefined
+  >(undefined)
   // With the Repo and lookup key it came from: a handle found on another Repo
   // or for another ID/docType is not this lookup's.
   const [found, setFound] = useState<
@@ -85,8 +88,16 @@ export function useDocHandleIn(
   >()
   const key = id ? cacheKey(id, docType) : undefined
 
+  // The handle this component already holds for this lookup, if any: holding
+  // it keeps the document loaded, so it is still the document's handle
+  // (unless deleted, which the caller sees on it).
+  const held = heldRef.current
   let currentHandle: AnyHandle | undefined =
-    found && found.repo === repo && found.key === key ? found.handle : undefined
+    found && found.repo === repo && found.key === key
+      ? found.handle
+      : held && held.repo === repo && held.key === key
+        ? held.handle
+        : undefined
 
   // Typed as Automerge's: `repo.query` and `repo.find` default to it.
   const options = { docType } as { docType: AnyDocType }
@@ -100,7 +111,8 @@ export function useDocHandleIn(
 
   const cache = handleCache(repo)
   let wrapper = key ? cache.get(key) : undefined
-  if (!wrapper && id && key) {
+  // A ready document needs no lookup; the component holds its handle.
+  if (!wrapper && id && key && !currentHandle) {
     controllerRef.current?.abort()
     controllerRef.current = new AbortController()
 
@@ -109,7 +121,7 @@ export function useDocHandleIn(
       signal: controllerRef.current.signal,
     })
     wrapper = wrapPromise(promise) as PromiseWrapper<DocHandle<unknown>>
-    cache.set(key, wrapper)
+    cacheLookup(cache, key, wrapper)
   }
 
   /* From here we split into two paths: suspense and not.
@@ -140,9 +152,12 @@ export function useDocHandleIn(
     }
   }, [currentHandle, suspense, wrapper, key, cache, repo])
 
-  if (currentHandle || !suspense || !wrapper) {
-    return currentHandle
-  }
-
-  return wrapper.read() as AnyHandle
+  const result =
+    currentHandle || !suspense || !wrapper
+      ? currentHandle
+      : (wrapper.read() as AnyHandle)
+  // The Repo keeps a document loaded only while its handle is held: hold it
+  // for as long as this component is mounted, until the next render.
+  heldRef.current = result && key ? { repo, key, handle: result } : undefined
+  return result
 }

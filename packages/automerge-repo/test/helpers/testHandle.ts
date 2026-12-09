@@ -1,7 +1,11 @@
 import { next as A } from "@automerge/automerge/slim"
 import type { DocHandle } from "../../src/types/DocHandle.js"
 import { DocumentState } from "../../src/DocumentState.js"
-import type { RootQuery } from "../../src/DocumentQuery.js"
+import {
+  queryWithRoot,
+  type DocumentQuery,
+  type RootQuery,
+} from "../../src/DocumentQuery.js"
 import type { DocumentId } from "../../src/types.js"
 
 const states = new WeakMap<DocHandle<any>, DocumentState>()
@@ -11,6 +15,14 @@ export const noopOwner = {
   commit: async () => {},
 }
 
+/** A document's public query, plus the status machine's transitions for
+ * tests driving readiness themselves. */
+export type TestQuery<T> = DocumentQuery<T> &
+  Pick<
+    RootQuery,
+    "ready" | "unavailable" | "searching" | "deleted" | "fail"
+  > & { readonly pending: boolean; readonly terminal: boolean }
+
 /**
  * A DocumentState with its root handle and query, without a backend. Ready unless
  * `ready: false`, for tests driving the query themselves.
@@ -19,10 +31,24 @@ export function createTestDocument<T>(
   documentId: DocumentId,
   doc: A.Doc<T> = A.init<T>(),
   { ready = true }: { ready?: boolean } = {}
-): { state: DocumentState; handle: DocHandle<T>; query: RootQuery<T> } {
+): { state: DocumentState; handle: DocHandle<T>; query: TestQuery<T> } {
   const state = new DocumentState(documentId, noopOwner, doc)
-  const handle = state.handle as unknown as DocHandle<T>
-  const query = state.query as RootQuery<T>
+  const handle = state.createRoot() as unknown as DocHandle<T>
+  const status = state.query
+  const query: TestQuery<T> = {
+    ...queryWithRoot(status, handle),
+    ready: () => status.ready(),
+    unavailable: () => status.unavailable(),
+    searching: () => status.searching(),
+    deleted: () => status.deleted(),
+    fail: error => status.fail(error),
+    get pending() {
+      return status.pending
+    },
+    get terminal() {
+      return status.terminal
+    },
+  }
   if (ready) query.ready()
   states.set(handle, state)
   return { state, handle, query }
@@ -33,9 +59,9 @@ export function createTestHandle<T>(documentId: DocumentId): DocHandle<T> {
   return createTestDocument<T>(documentId).handle
 }
 
-/** Construct a loading RootQuery, its root handle and its document state. */
+/** Construct a loading query, its root handle and its document state. */
 export function createTestQuery<T>(documentId: DocumentId): {
-  query: RootQuery<T>
+  query: TestQuery<T>
   handle: DocHandle<T>
   state: DocumentState
 } {
