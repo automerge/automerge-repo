@@ -199,7 +199,7 @@ async function settle(spy: {
   } while (spy.mock.calls.length !== started)
 }
 
-it("does not re-sync a readable document after a keyhive change", async () => {
+it("re-syncs already readable documents after incoming keyhive changes", async () => {
   const { alice, bob, repo, bobRepo } = await linkedPeers({
     syncIntervalMs: null,
     backupSyncIntervalMs: null,
@@ -232,8 +232,10 @@ it("does not re-sync a readable document after a keyhive change", async () => {
   })
   alice.backend.syncKeyhive()
   await foundSecond
+  await vi.waitFor(() => expect(roundIds()).toContain(firstId), {
+    timeout: 10000,
+  })
   await settle(rounds)
-  expect(roundIds()).not.toContain(firstId)
 }, 25000)
 
 it("resyncs after a keyhive change only with peers the sync policy announces to", async () => {

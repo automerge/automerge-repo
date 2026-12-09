@@ -143,7 +143,6 @@ export class Document {
 
   /** Open the backend session and start consuming its events. */
   start(): void {
-    // Before the session opens, so it is told the snapshot is complete.
     if (this.#created) {
       this.#created = false
       this.#complete()
@@ -163,7 +162,6 @@ export class Document {
     this.#waitingForPeer = false
     this.#lookupIdle = false
     this.#receivedRecords = false
-    if (!this.query.pending) session.markReady()
     this.#consumer = this.#consume(session).catch(error => {
       if (this.#session !== session) return
       this.#session = undefined
@@ -525,8 +523,6 @@ export class Document {
     this.#initialHeads = []
     this.query.ready()
     this.state.flushRemoteHeads()
-    // Let the backend stop doing work that only serves a pending lookup.
-    this.#session?.markReady()
   }
 
   #checkUnavailable(): void {

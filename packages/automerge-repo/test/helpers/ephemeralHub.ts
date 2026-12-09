@@ -139,7 +139,6 @@ export class EphemeralHub {
             })
         }
       })(),
-      markReady: () => inner.markReady(),
       publish: message => {
         if (self.closed || this.drop(message, sender)) return
         for (const other of this.#sessions) {

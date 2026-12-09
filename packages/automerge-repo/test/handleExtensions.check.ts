@@ -601,7 +601,6 @@ class Sending extends MemoryBackend {
   )
 }
 const base: Omit<SedimentreeSession, "events"> = {
-  markReady() {},
   close: async () => {},
 }
 const events = (async function* () {})()

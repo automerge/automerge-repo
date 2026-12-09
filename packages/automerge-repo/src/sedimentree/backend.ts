@@ -60,14 +60,6 @@ export type HandleExtensions<X = {}> = readonly AnyHandleExtension[] & {
 export interface SedimentreeSession {
   readonly events: AsyncIterable<SedimentreeEvent | ExtensionEvent>
 
-  /**
-   * The consumer has verified its initial load; the backend may stop work done
-   * only for readiness. Likely to change
-   *
-   * @experimental
-   */
-  markReady(): void
-
   close(): Promise<void>
 }
 

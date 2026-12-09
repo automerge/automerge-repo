@@ -13,7 +13,6 @@ type SedimentreeEvent = CoreEvent | ExtensionEvent
 /** A session whose events the test pushes by hand. */
 export interface ScriptedSession {
   readonly id: SedimentreeId
-  readonly markReady: Mock<() => void>
   readonly close: Mock<SedimentreeSession["close"]>
   readonly closed: boolean
   /** Deliver one event and wait until the consumer has processed it. */
@@ -80,7 +79,6 @@ export function scriptedBackend() {
       get closed() {
         return closed
       },
-      markReady: vi.fn(),
       close: vi.fn(async () => {
         closed = true
         wake?.()
