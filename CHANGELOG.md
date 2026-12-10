@@ -25,8 +25,8 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
   `{ origin, message }`.
 - A `Repo` now holds documents weakly. A document stays loaded while code
   holds one of its handles or queries, has a listener on a handle, or is
-  subscribed to a query; after that, it is unloaded at the next garbage
-  collection, closing its backend session. A document with a store in flight
+  subscribed to a query; after that, it is unloaded some time after its
+  handles are garbage collected, closing its backend session. A document with a store in flight
   waits for it to settle, and one whose save failed stays loaded. See
   [Document lifetime](./packages/automerge-repo/README.md#document-lifetime).
 - Removed `repo.removeFromCache()`. Drop a document's handles to unload it.
