@@ -23,24 +23,17 @@ import { useDocHandle } from "../src/useDocHandle"
 import { useDocHandles } from "../src/useDocHandles"
 import { useDocument } from "../src/useDocument"
 import { RepoContext } from "../src/useRepo"
+import {
+  flushGC,
+  gcAvailable,
+  waitForGC,
+} from "../../automerge-repo/test/helpers/flushGC"
 
 type Doc = { foo: string }
 
-const gc = globalThis.gc as (() => void) | undefined
-const itGC = gc ? it : it.skip
+const itGC = gcAvailable ? it : it.skip
 const nextTask = () => new Promise<void>(resolve => setImmediate(resolve))
-
-/** Collect garbage until `done` holds, or `timeoutMs` passes. */
-async function collectUntil(done: () => boolean, timeoutMs = 2000) {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (done()) return true
-    await nextTask()
-    gc!()
-    await nextTask()
-  }
-  return false
-}
+const collectUntil = (done: () => boolean) => waitForGC(done, 2000)
 
 /** Yield real tasks (inside `act`) until `done` holds, or `timeoutMs` passes. */
 async function until(done: () => boolean, timeoutMs = 2000) {
@@ -53,8 +46,7 @@ async function until(done: () => boolean, timeoutMs = 2000) {
 }
 
 /** A Repo whose backend counts open sessions. */
-function trackedRepo() {
-  const backend = new MemoryBackend()
+function trackedRepo(backend = new MemoryBackend()) {
   let open = 0
   const openSession = backend.open.bind(backend)
   backend.open = id => {
@@ -259,11 +251,7 @@ describe("document release", () => {
         expect(
           await until(() => screen.getByTestId("value").textContent === "bar")
         ).toBe(true)
-        for (let i = 0; i < 3; i++) {
-          await nextTask()
-          gc!()
-        }
-        await nextTask()
+        await flushGC()
         expect(open()).toBe(1)
 
         // Edits made elsewhere still reach the mounted component.
@@ -281,4 +269,28 @@ describe("document release", () => {
         expect(await collectUntil(() => open() === 0)).toBe(true)
       }
     )
+
+  itGC("releases a document once the hook's id is cleared", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    // Stored by another Repo, so this one loads it asynchronously.
+    const backend = new MemoryBackend()
+    const writer = new Repo({ backend })
+    repos.push(writer)
+    const url = await created(writer)
+    const { repo, open } = trackedRepo(backend)
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <RepoContext.Provider value={repo}>{children}</RepoContext.Provider>
+    )
+    const { result, rerender } = renderHook(
+      ({ id }: { id?: AutomergeUrl }) => useDocHandle(id),
+      { wrapper, initialProps: { id: url } }
+    )
+    expect(await until(() => result.current !== undefined)).toBe(true)
+    rerender({ id: undefined })
+    expect(result.current).toBeUndefined()
+    // React keeps the previous render's state until the next one commits.
+    rerender({ id: undefined })
+    vi.advanceTimersByTime(SETTLED_LOOKUP_MS)
+    expect(await collectUntil(() => open() === 0)).toBe(true)
+  })
 })
