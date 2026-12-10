@@ -24,6 +24,11 @@ export interface SedimentreeBackend<X extends HandleExtensionSpec = {}> {
 
   open(id: SedimentreeId): SedimentreeSession
 
+  /**
+   * Store `batch` locally. Resolves once the records are stored, and rejects
+   * if they can't be stored. The Repo stops a document's local edits after a
+   * rejection.
+   */
   store(id: SedimentreeId, batch: RecordBatch): Promise<void>
 
   flush(ids?: readonly SedimentreeId[]): Promise<void>
