@@ -39,8 +39,17 @@ await handle.change(doc => {
   doc.count++
 })
 
+// Observe a document loading, locally or from peers
+const query = repo.query<{ count: number }>(handle.url)
+query.subscribe(state => {
+  if (state.status === "ready") console.log(state.handle.doc().count)
+})
+
+// Or, in scripts which can't continue without the document
 const found = await repo.find<{ count: number }>(handle.url)
 ```
+
+Prefer `query()` in apps. `find` will reject if the document is not found, while `query` will move to a ready state if it appears later . See [DocumentQuery](#documentquery).
 
 `new Repo()` uses an in-memory `MemoryBackend`: documents survive `removeFromCache`, but nothing outlives the process or reaches other peers.
 
@@ -82,6 +91,7 @@ Probably the most important things here are:
 | `create()`, `import()`, `clone()` return `DocHandle`  | Return `Promise<DocHandle>`                                                                                                         |
 | `handle.change()` returns `void`                      | Returns `Promise<void>`, resolving once the edit is stored                                                                          |
 | `repo.delete()` returns `void`                        | Returns `Promise<void>`                                                                                                             |
+| `find()` to load a document                           | `query()` in apps; `find()` in scripts. See [DocumentQuery](#documentquery)                                                         |
 | `findWithProgress()`                                  | Deprecated; use `query()`                                                                                                           |
 | `handle.whenReady()`, `inState()`                     | Removed; handles from `find()`/`create()` are always ready                                                                          |
 | `getRemoteHeads(storageId)`, `getSyncInfo(storageId)` | `getSyncInfo(peerId)`                                                                                                               |
@@ -122,9 +132,11 @@ In v2, `peerId` identified both the Repo and its network peer. v3 splits them:
 ### Usage
 
 - `create<T>(initialValue?)`: creates a document. Resolves once it is stored locally.
-- `find<T>(id, { signal }?)`: loads a document locally or from peers. Rejects if it is
-  unavailable, fails, or the wait is aborted.
-- `query<T>(id)`: observes a document's loading. See [DocumentQuery](#documentquery).
+- `query<T>(id)`: loads a document locally or from peers, and observes its loading. The
+  recommended way to open a document. See [DocumentQuery](#documentquery).
+- `find<T>(id, { signal }?)`: waits for a document to load. Rejects if it is
+  unavailable, fails, or the wait is aborted. Useful in scripts which can't continue
+  without the document.
 - `import<T>(binary, { docId }?)`: imports an `Automerge.save()` binary. Passing an
   existing `docId` merges into it.
 - `export(id)`: exports a document as an Automerge binary.
@@ -151,6 +163,42 @@ repo.on("document", ({ handle }) => {})
 - `delete-document` `{ documentId }`: a document was deleted locally.
 - `unavailable-document` `{ documentId }`: a document was not found locally or on
   connected peers. It may still arrive later.
+
+## DocumentQuery
+
+Use `repo.query(id)` to open documents in apps. It returns a `DocumentQuery` and
+starts loading the document if needed. Unlike `find()`, which rejects if the document
+can't be found now, a query reports the document arriving later, e.g. when a peer who
+has it connects. So you can show a "not found" screen which updates once it is found.
+
+`find()` suits programs such as scripts which can't continue without the document.
+
+`DocumentQuery` has the following properties:
+
+- `documentId`: the queried document ID
+- `state()`: the current QueryState.
+- `subscribe(fn)`: calls `fn` with the current QueryState before returning, then on every
+  status change. Returns an unsubscribe function.
+
+```ts
+const query = repo.query<{ count: number }>(url)
+const unsubscribe = query.subscribe(state => {
+  if (state.status === "ready") render(state.handle.doc())
+  if (state.status === "failed") console.error(state.error)
+})
+```
+
+`subscribe` reports loading only, once `ready`, the handle is returned and handle events can be subscribed to for changes.
+
+| Status        | Meaning                                                           |
+| ------------- | ----------------------------------------------------------------- |
+| `loading`     | Not loaded yet.                                                   |
+| `ready`       | `handle` is usable.                                               |
+| `unavailable` | Not in storage or on connected peers. May still become `ready`.   |
+| `deleted`     | Deleted locally. Final.                                           |
+| `failed`      | Backend error or shutdown. Final; a later `query()` starts again. |
+
+`find()` resolves on `ready` and rejects on anything else and uses DocumentQuery under the hood.
 
 ## DocHandle
 
@@ -188,7 +236,7 @@ by passing a docType option. See [Document types](./src/DOCTYPES.md).
 ```ts
 const counter = await repo.create(5, { docType: gcounter }) // gcounter:…
 await counter.increment()
-await repo.find(counter.url, { docType: gcounter })
+repo.query(counter.url, { docType: gcounter })
 ```
 
 ### Events
@@ -205,44 +253,6 @@ handle.off("change", onChange)
 - `heads-changed` `{ handle, doc }`: the document's heads changed.
 - `delete` `{ handle }`: the document was deleted.
 - `remote-heads` `{ peerId, heads, timestamp }`: a peer reported its heads
-
-## DocumentQuery
-
-`repo.query(id)` returns a `DocumentQuery`, and starts loading the document if
-needed. This is different to `find()`. `find()` rejects if it
-was unable to find the document - even if a peer connects later who has the
-document. `query()` on the other hand returns a `DocumentQuery` which gives you
-a way to subscribe to observe the document arriving later. For most
-applications this is more useful as you can show a "not found" screen which
-updates when the document is found. The exception is in programs like scripts
-which can't do anything at all if the document is not found.
-
-`DocumentQuery` has the following properties:
-
-- `documentId`: the queried document ID
-- `state()`: the current QueryState.
-- `subscribe(fn)`: calls `fn` with the current QueryState before returning, then on every
-  status change. Returns an unsubscribe function.
-
-```ts
-const query = repo.query<{ count: number }>(url)
-const unsubscribe = query.subscribe(state => {
-  if (state.status === "ready") render(state.handle.doc())
-  if (state.status === "failed") console.error(state.error)
-})
-```
-
-`subscribe` reports loading only, once `ready`, the handle is returned and handle events can be subscribed to for changes.
-
-| Status        | Meaning                                                          |
-| ------------- | ---------------------------------------------------------------- |
-| `loading`     | Not loaded yet.                                                  |
-| `ready`       | `handle` is usable.                                              |
-| `unavailable` | Not in storage or on connected peers. May still become `ready`.  |
-| `deleted`     | Deleted locally. Final.                                          |
-| `failed`      | Backend error or shutdown. Final; a later `find()` starts again. |
-
-`find()` resolves on `ready` and rejects on anything else and uses DocumentQuery under the hood.
 
 ## Ephemeral Messages
 
