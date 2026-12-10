@@ -381,6 +381,7 @@ it("reads the first write after its delegation without another keyhive round", a
   const { alice, bob, repo, bobRepo } = await linkedPeers({
     syncIntervalMs: null,
     backupSyncIntervalMs: null,
+    syncOnLocalChange: false,
   })
   const handle = await repo.create<{ text: string }>({ text: "before" })
   const card = await bob.backend.keyhive().getExistingContactCard()
