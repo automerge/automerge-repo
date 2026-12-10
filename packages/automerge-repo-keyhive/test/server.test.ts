@@ -12,6 +12,7 @@ import { WebSocketNetworkAdapter } from "../../automerge-repo-subduction-network
 import {
   connect,
   createPeer,
+  groupWith,
   readerWithoutKeys,
   whenReady,
   type TestPeer,
@@ -152,6 +153,37 @@ describe.skipIf(!binary)("through a Subduction sync server", () => {
     await vi.waitFor(() => expect(handle.doc()).toEqual({ text: "from bob" }), {
       timeout: 15000,
     })
+  }, 60000)
+
+  it("shares a document created after a reload with group members learned through the server", async () => {
+    const server = await startServer()
+    const [alice, bob] = [await createPeer(), await createPeer()]
+    const aliceRepo = await joinServer(alice, server)
+    const bobRepo = await joinServer(bob, server)
+    const group = await groupWith(
+      alice.backend.keyhive(),
+      await bob.backend.keyhive().getExistingContactCard(),
+      Power.edit()
+    )
+    const list = await aliceRepo.create<Note>({ text: "list" })
+    await list.keyhive().addMember(group.toIdentifier(), Power.read())
+    await whenReady<Note>(bobRepo, list.url)
+    // Leave without closing, as a reloaded page does: closing would also
+    // save an archive of bob's whole keyhive.
+    await bob.backend.flush()
+    await bob.inner.subduction.disconnectAll()
+
+    const reloaded = await createPeer(bob.storage, { relays: [server.key] })
+    const reloadedRepo = new Repo({ backend: reloaded.backend })
+    cleanup.push(() => reloadedRepo.shutdown())
+    const handle = await reloadedRepo.create<Note>({
+      text: "made after the reload",
+    })
+    await handle.keyhive().addMember(group.toIdentifier(), Power.read())
+    await reloaded.inner.subduction.connect(server.url, server.peerId)
+
+    const atAlice = await whenReady<Note>(aliceRepo, handle.url)
+    expect(atAlice.doc()).toEqual({ text: "made after the reload" })
   }, 60000)
 
   it("lets a member read a document after its writer disconnects", async () => {
