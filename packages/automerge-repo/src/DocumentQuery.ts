@@ -4,6 +4,7 @@ import type { HandleKind } from "./DocType.js"
 import type { AutomergeKind } from "./automerge/docType.js"
 import type { DocumentId, UrlHeads } from "./types.js"
 import { makeLogger } from "./Logger.js"
+import { runOnce } from "./helpers/runOnce.js"
 
 const log = makeLogger("automerge-repo:query")
 
@@ -78,13 +79,7 @@ export class RootQuery {
   subscribe(callback: (state: DocumentStatus) => void): () => void {
     this.#subscribers.add(callback)
     deliver(callback, this.#state)
-    // Drop the callback once unsubscribed: a kept unsubscribe function must
-    // not keep what the callback closes over (the document) alive.
-    let subscribed: typeof callback | undefined = callback
-    return () => {
-      if (subscribed) this.#subscribers.delete(subscribed)
-      subscribed = undefined
-    }
+    return runOnce(() => this.#subscribers.delete(callback))
   }
 
   /** Still waiting for a first verified snapshot. */
@@ -186,10 +181,10 @@ export function queryAtHeads<
       const detach = onHeadsChanged(emit)
       // The upstream's initial call delivers our first state.
       const unsubscribe = query.subscribe(emit)
-      return () => {
+      return runOnce(() => {
         unsubscribe()
         detach()
-      }
+      })
     },
   }
 }

@@ -3,6 +3,7 @@ import { decodeHeads, encodeHeads } from "./DocumentId.js"
 import type { DocumentId, PeerId, RepoId, SyncInfo, UrlHeads } from "./types.js"
 import { Listeners } from "./Listeners.js"
 import { WeakValueMap } from "./helpers/WeakValueMap.js"
+import { runOnce } from "./helpers/runOnce.js"
 import { arraysAreEqual } from "./sedimentree/arraysAreEqual.js"
 import type { AnyHandleKind, DocHandle } from "./types/DocHandle.js"
 import {
@@ -153,13 +154,9 @@ export class DocumentState {
 
   /** Call `fn` after each heads change, after handle listeners. Returns an unsubscribe. */
   onHeadsChanged(fn: () => void): () => void {
-    let entry: (() => void) | undefined = () => fn()
+    const entry = () => fn()
     this.#headsSubscribers.add(entry)
-    // Forget `fn` once detached, so a kept detach function holds nothing.
-    return () => {
-      if (entry) this.#headsSubscribers.delete(entry)
-      entry = undefined
-    }
+    return runOnce(() => this.#headsSubscribers.delete(entry))
   }
 
   getSyncInfo(peerId: PeerId): SyncInfo | undefined {
