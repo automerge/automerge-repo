@@ -11,7 +11,9 @@ interface Note {
 
 /** Keyhive sync runs on its timer unless `manualSync` is set. */
 async function sharedPeers(manualSync = false) {
-  const options = manualSync ? { syncIntervalMs: null } : undefined
+  const options = manualSync
+    ? { syncIntervalMs: null, syncOnLocalChange: false }
+    : undefined
   const [alice, bob] = [
     await createPeer(undefined, options),
     await createPeer(undefined, options),

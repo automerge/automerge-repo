@@ -59,12 +59,15 @@ import type { PromiseQueue } from "./PromiseQueue.js"
 /**
  * The options of the inner {@link SubductionBackend}, except its signer,
  * keyhive and document IDs, which {@link KeyhiveBackend} supplies, plus the
- * keyhive sync intervals and the sync servers to grant Relay.
+ * keyhive sync options and the sync servers to grant Relay.
  */
 export interface KeyhiveBackendOptions
   extends
     Omit<SubductionBackendOptions, "signer" | "keyhive" | "mintDocumentId">,
-    Pick<KeyhiveSyncOptions, "syncIntervalMs" | "backupSyncIntervalMs"> {
+    Pick<
+      KeyhiveSyncOptions,
+      "syncIntervalMs" | "backupSyncIntervalMs" | "syncOnLocalChange"
+    > {
   /**
    * This replica's 32-byte Ed25519 secret key, which signs for it in both
    * keyhive and Subduction. If it is omitted, the key in `storage` is used,
@@ -185,6 +188,7 @@ export class KeyhiveBackend implements SedimentreeBackend {
       relays = [],
       syncIntervalMs,
       backupSyncIntervalMs,
+      syncOnLocalChange,
       signingKey: _,
       ...subduction
     } = options
@@ -205,11 +209,13 @@ export class KeyhiveBackend implements SedimentreeBackend {
       onFrame: () => this.#relayGrants.retry(),
       syncIntervalMs,
       backupSyncIntervalMs,
+      syncOnLocalChange,
       onBackup: () => {
         this.#retry()
         this.#resyncSessions()
       },
     })
+    local.onLocalChange = () => this.#sync.syncSoon()
   }
 
   /** This replica's keyhive. */
@@ -252,6 +258,7 @@ export class KeyhiveBackend implements SedimentreeBackend {
       await this.#relayGrants.grantNew(id)
       const encrypted = await this.#encryptAll(id, records)
       await this.#local.persist()
+      this.#sync.syncSoon()
       return this.#inner.create(encrypted, { documentId: id })
     })
   }
@@ -544,6 +551,7 @@ export class KeyhiveBackend implements SedimentreeBackend {
     }
     try {
       await this.#local.persist()
+      this.#sync.syncSoon()
       if (records.length > 0) await this.#inner.store(id, records)
     } catch (error) {
       for (const store of stores) store.reject(error)
