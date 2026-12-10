@@ -199,12 +199,14 @@ async function settle(spy: {
   } while (spy.mock.calls.length !== started)
 }
 
-it("does not re-sync a readable document after a keyhive change", async () => {
+it("re-syncs after a keyhive change only documents that became readable", async () => {
   const { alice, bob, repo, bobRepo } = await linkedPeers({
     syncIntervalMs: null,
     backupSyncIntervalMs: null,
   })
   const card = await bob.backend.keyhive().getExistingContactCard()
+  const unshared = await repo.create({ text: "never shared with Bob" })
+  bobRepo.query(unshared.url)
   const first = await repo.create({ text: "first" })
   await first.keyhive().addMemberFromContactCard(card, Power.read())
   const foundFirst = bobRepo.find(first.url, {
@@ -233,7 +235,11 @@ it("does not re-sync a readable document after a keyhive change", async () => {
   alice.backend.syncKeyhive()
   await foundSecond
   await settle(rounds)
+  const unsharedId = sedimentreeId(
+    parseAutomergeUrl(unshared.url).binaryDocumentId
+  )
   expect(roundIds()).not.toContain(firstId)
+  expect(roundIds()).not.toContain(unsharedId)
 }, 25000)
 
 it("resyncs after a keyhive change only with peers the sync policy announces to", async () => {
