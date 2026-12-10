@@ -109,7 +109,7 @@ await counter.increment()
 counter.doc() // 6
 counter.url // "gcounter:…" (typed as DocumentUrl<"gcounter">)
 
-const same = await repo.find(counter.url, { docType: gcounter })
+const same = repo.query(counter.url, { docType: gcounter })
 
 // repo.handles and the "document" event list every type; narrow with isHandleOf
 repo.on("document", ({ handle }) => {
@@ -120,7 +120,7 @@ repo.on("document", ({ handle }) => {
 ```
 
 The React hooks, Svelte stores and Solid primitives take `{ docType }` as
-`find` does, and default to Automerge.
+`query` and `find` do, and default to Automerge.
 
 ## Handles generic in the document's shape
 

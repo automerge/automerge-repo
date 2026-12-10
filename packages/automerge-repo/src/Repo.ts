@@ -175,12 +175,20 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     return toProgress(this.query(id, options as { docType: AnyDocType }))
   }
 
-  /** A document of the doc type `type`; its URL must use `type`'s scheme. */
+  /**
+   * Wait for a document to load; rejects if not found now. Prefer
+   * {@link Repo.query} in apps. Its URL must use `type`'s scheme.
+   * Cancellation stops this wait, not the shared document's loading.
+   */
   find<_T = unknown, D extends AnyDocType = AnyDocType, S = unknown>(
     id: AnyDocumentId<SchemeOf<D>>,
     options: RepoFindOptions & { docType: Of<D, S> }
   ): Promise<DocHandle<S, X, KindOf<D>>>
-  /** Cancellation stops this wait, not the shared document's loading. */
+  /**
+   * Wait for a document to load; rejects if not found now. Prefer
+   * {@link Repo.query} in apps.
+   * Cancellation stops this wait, not the shared document's loading.
+   */
   find<T>(
     id: AnyDocumentId<"automerge">,
     options?: RepoFindOptions
@@ -197,15 +205,18 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   }
 
   /**
-   * Observe the readiness of a document, starting to load it if needed.
-   * Accepts everything {@link Repo.find} does; doc-type-specific URL suffixes
-   * (such as Automerge's `/path` and `#heads`) are interpreted by the doc type.
+   * Observe a document loading, starting it if needed; reports it arriving
+   * later, unlike {@link Repo.find}. Its URL must use `type`'s scheme.
    */
-  /** A document of the doc type `type`; its URL must use `type`'s scheme. */
   query<_T = unknown, D extends AnyDocType = AnyDocType, S = unknown>(
     id: AnyDocumentId<SchemeOf<D>>,
     options: { docType: Of<D, S> }
   ): DocumentQuery<S, X, KindOf<D>>
+  /**
+   * Observe a document loading, starting it if needed; reports it arriving
+   * later, unlike {@link Repo.find}. URL suffixes such as `/path` and `#heads`
+   * are interpreted by the doc type.
+   */
   query<T>(id: AnyDocumentId<"automerge">): DocumentQuery<T, X>
   query(
     id: AnyDocumentId,
