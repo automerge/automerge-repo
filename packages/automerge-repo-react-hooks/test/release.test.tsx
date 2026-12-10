@@ -188,6 +188,28 @@ describe("settled lookups", () => {
     consoleError.mockRestore()
   })
 
+  it("retry a failed useDocHandle lookup only once it expires", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    const { repo } = trackedRepo()
+    const query = vi.spyOn(repo, "query")
+    const find = vi
+      .spyOn(repo, "find")
+      .mockRejectedValue(new Error("unavailable"))
+    const url = generateAutomergeUrl()
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <RepoContext.Provider value={repo}>{children}</RepoContext.Provider>
+    )
+    const { rerender } = renderHook(() => useDocHandle(url), { wrapper })
+    await act(async () => {})
+    rerender()
+    rerender()
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(find).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(SETTLED_LOOKUP_MS)
+    rerender()
+    expect(find).toHaveBeenCalledTimes(2)
+  })
+
   it("retry a failed lookup once it expires", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] })
     const { repo } = trackedRepo()
