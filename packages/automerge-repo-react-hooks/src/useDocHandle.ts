@@ -93,6 +93,8 @@ export function useDocHandleIn(
     { repo: Repo; key: string; handle: AnyHandle } | undefined
   >()
   const key = id ? cacheKey(id, docType) : undefined
+  // A handle found for another lookup would keep its document loaded.
+  if (found && (found.repo !== repo || found.key !== key)) setFound(undefined)
 
   // The handle this component already holds for this lookup, if any: holding
   // it keeps the document loaded, so it is still the document's handle
