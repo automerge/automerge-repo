@@ -157,44 +157,15 @@ repo.on("document", ({ handle }) => {})
 ### Document lifetime
 
 A document stays loaded while your code holds one of its handles or queries, has a
-listener on a handle, or is subscribed to a query. Once none of these remain, the Repo
-unloads it after the next garbage collection: it closes the backend session and frees
-the document's memory. Its history stays in the backend, and `find()` loads it again.
+listener on a handle, or is subscribed to a query. Once none of these remain, the Repo attempts to
+unload it after the next garbage collection. It also closes the backend session and frees
+jhe document's memory.
 
-- To keep a document loaded, keep a handle to it. An app-side cache, such as an LRU of
-  handles, is how you choose how long unused documents stay loaded.
-- A document with a store in flight stays loaded until the store settles.
+- To keep a document loaded, keep a handle to it.
+- A document with a store in flight will stay loaded until the store settles.
 - A document whose save failed stays loaded for the life of the Repo, as it holds the
   only copy of the unsaved edits; `flush()` keeps reporting the failure.
 - Until a document is unloaded it keeps syncing, even if nothing uses it.
-
-#### Keeping offline edits loaded until a peer has them
-
-When a connection opens, the backend syncs the documents that are loaded. A document
-edited offline and then unloaded is not offered to the peer, so its edits stay local
-until something loads it again. If that matters to your app, keep the document loaded
-until a peer reports heads that include your edits:
-
-```ts
-function holdUntilSynced(handle: DocHandle<unknown>, heads = handle.heads()) {
-  const onRemoteHeads = ({ heads: remote }: { heads: UrlHeads }) => {
-    // The peer has the edits once its heads, which we have too, include ours.
-    if (handle.hasHeads(remote) && handle.view(remote).hasHeads(heads)) {
-      handle.off("remote-heads", onRemoteHeads)
-    }
-  }
-  // The listener keeps the document loaded until it is removed.
-  handle.on("remote-heads", onRemoteHeads)
-}
-
-await handle.change(doc => {
-  doc.count++
-})
-holdUntilSynced(handle)
-```
-
-This holds only for the life of the process: an edit made offline is still not offered
-after a restart until its document is loaded.
 
 ## DocHandle
 
