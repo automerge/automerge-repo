@@ -154,15 +154,14 @@ export function useDocHandleIn(
         if (active) setFound({ repo, key, handle: handle as AnyHandle })
       })
       .catch(() => {
-        // Drop the failed wrapper so a later render retries instead of reusing
-        // the rejection.
-        if (key && cache.get(key) === wrapper) cache.delete(key)
+        // The failed lookup stays cached until it expires, then a later
+        // render tries again.
         if (active) setFound(undefined)
       })
     return () => {
       active = false
     }
-  }, [currentHandle, suspense, wrapper, key, cache, repo])
+  }, [currentHandle, suspense, wrapper, key, repo])
 
   const result =
     currentHandle || !suspense || !wrapper
