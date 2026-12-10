@@ -278,10 +278,25 @@ it("resyncs after a keyhive change only with peers the sync policy announces to"
   for (const round of rounds) expect(round).not.toHaveBeenCalled()
 }, 25000)
 
+it("sends a local keyhive change without waiting for the sync timer", async () => {
+  const { bob, repo, bobRepo } = await linkedPeers({
+    syncIntervalMs: 60_000,
+    backupSyncIntervalMs: null,
+  })
+  const handle = await repo.create({ text: "shared" })
+  const atBob = bobRepo.query(handle.url)
+  const card = await bob.backend.keyhive().getExistingContactCard()
+  await handle.keyhive().addMemberFromContactCard(card, Power.read())
+  await vi.waitFor(() => expect(atBob.state().status).toBe("ready"), {
+    timeout: 5000,
+  })
+}, 15000)
+
 it("delivers a membership change through the backup sync alone", async () => {
   const { bob, repo, bobRepo } = await linkedPeers({
     syncIntervalMs: null,
     backupSyncIntervalMs: 1100,
+    syncOnLocalChange: false,
   })
   const handle = await repo.create({ text: "shared" })
   const card = await bob.backend.keyhive().getExistingContactCard()

@@ -44,6 +44,7 @@ export class LocalKeyhive {
   #prekeysChanged = false
   #persistQueued = false
   #changeCounter = 0
+  onLocalChange?: () => void
   #access?: KeyhiveAccess
 
   private constructor(
@@ -238,6 +239,7 @@ export class LocalKeyhive {
     return this.queue.run(async () => {
       const result = await change(this.#keyhive)
       await this.persist()
+      this.onLocalChange?.()
       return result
     })
   }

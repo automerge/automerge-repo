@@ -15,10 +15,13 @@ export interface KeyhiveSyncOptions {
   onDelivered: () => void
   /** Called after every keyhive frame from a peer, after the two above. */
   onFrame: () => void
-  /** Milliseconds between sync rounds (2000 by default). With `null`, rounds
-   * run only on the backup timer and {@link KeyhiveSync.sync}. Must be
-   * positive. */
+  /** Milliseconds between sync rounds (2000 by default). With `null`,
+   * automatic rounds are only triggered on the backup timer. Must be positive.
+   */
   syncIntervalMs?: number | null
+  /** Whether to start a round as soon as a local keyhive change is stored,
+   * without waiting for the timer (`true` by default). */
+  syncOnLocalChange?: boolean
   /** Milliseconds between backup syncs (2 minutes by default). `null` turns
    * them off. Must be positive. */
   backupSyncIntervalMs?: number | null
@@ -39,6 +42,7 @@ export class KeyhiveSync {
   readonly #timers: ReturnType<typeof setInterval>[] = []
   /** `local.changeCounter` at the last cache refresh. */
   #counterAtRefresh?: number
+  readonly #syncOnLocalChange: boolean
   /** Whether the next tick starts full rounds. */
   #fullRequested = false
   /** Peers whose next round is a full one. */
@@ -70,6 +74,7 @@ export class KeyhiveSync {
   constructor(options: KeyhiveSyncOptions) {
     this.#inner = options.inner
     this.#local = options.local
+    this.#syncOnLocalChange = options.syncOnLocalChange ?? true
     options.inner.onKeyhiveOutcome((_peer, ingested, confirmed) => {
       if (ingested) options.onIngest()
       if (confirmed) options.onDelivered()
@@ -94,6 +99,15 @@ export class KeyhiveSync {
   /** Start a full keyhive sync round with each connected peer. */
   sync(): void {
     this.#round(true)
+  }
+
+  /**
+   * Start a round with each connected peer now if keyhive changed since the
+   * last one. Does nothing when `syncOnLocalChange` is `false`.
+   */
+  syncSoon(): void {
+    if (!this.#syncOnLocalChange) return
+    if (this.#local.changeCounter !== this.#counterAtRefresh) this.#round(false)
   }
 
   /**

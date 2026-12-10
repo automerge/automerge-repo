@@ -316,12 +316,10 @@ describe.skipIf(!binary)("through a Subduction sync server", () => {
     })
     await aliceRepo.flush()
 
-    const id = sedimentreeId(parseAutomergeUrl(handle.url).binaryDocumentId)
-    await vi.waitFor(
-      () => expect(bob.backend.pendingCount(id)).toBeGreaterThan(0),
-      { timeout: 15000 }
-    )
-    // Long enough for several keyhive sync rounds to have run.
+    // The revocation reaches the server within milliseconds of the edit, so
+    // whether the server passes the edit to Bob first is a matter of timing.
+    // Either way, Bob must not read it. Long enough for several keyhive sync
+    // rounds to have run.
     await new Promise(resolve => setTimeout(resolve, 5000))
     expect(atBob.doc()).toEqual({ text: "before" })
   }, 60000)
