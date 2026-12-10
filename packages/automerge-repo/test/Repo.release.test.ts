@@ -94,6 +94,23 @@ describe("Repo document release", () => {
     expect(await sessions.released(id)).toBe(true)
   })
 
+  itGC("releases a document once a heads query is unsubscribed", async () => {
+    const backend = new MemoryBackend()
+    const sessions = trackSessions(backend)
+    const r = repo(backend)
+    const id = await created(r)
+    const url = await r
+      .find<Doc>(id)
+      .then(found => found.view(found.heads()).url)
+    const unsubscribe = r.query(url).subscribe(() => {})
+    await flushGC()
+    expect(sessions.closed(id)).toBe(0)
+    unsubscribe()
+    // A kept unsubscribe function must not keep the document loaded.
+    expect(await sessions.released(id)).toBe(true)
+    void unsubscribe
+  })
+
   itGC(
     "keeps a document loaded while a view or sub-handle is held",
     async () => {
