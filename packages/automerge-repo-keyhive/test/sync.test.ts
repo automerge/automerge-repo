@@ -355,3 +355,30 @@ it("converges on concurrent writes by two members", async () => {
     { timeout: 15000 }
   )
 }, 40000)
+
+it("reads the first write after its delegation without another keyhive round", async () => {
+  const { alice, bob, repo, bobRepo } = await linkedPeers({
+    syncIntervalMs: null,
+    backupSyncIntervalMs: null,
+  })
+  const handle = await repo.create<{ text: string }>({ text: "before" })
+  const card = await bob.backend.keyhive().getExistingContactCard()
+  await handle.keyhive().addMemberFromContactCard(card, Power.read())
+  const found = bobRepo.find<{ text: string }>(handle.url, {
+    signal: AbortSignal.timeout(10000),
+  })
+  alice.backend.syncKeyhive()
+  const atBob = await found
+  const rounds = [alice, bob].flatMap(peer => [
+    vi.spyOn(peer.inner.subduction, "syncKeyhiveWithPeer"),
+    vi.spyOn(peer.inner.subduction, "fullSyncKeyhiveWithPeer"),
+  ])
+
+  await handle.change(doc => {
+    doc.text = "after"
+  })
+  await vi.waitFor(() => expect(atBob.doc()).toEqual({ text: "after" }), {
+    timeout: 5000,
+  })
+  for (const round of rounds) expect(round).not.toHaveBeenCalled()
+}, 25000)

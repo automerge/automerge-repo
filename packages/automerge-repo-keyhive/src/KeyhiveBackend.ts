@@ -700,14 +700,25 @@ export class KeyhiveBackend implements SedimentreeBackend {
     encrypted: Encrypted,
     load: (ref: ContentRef) => Promise<Uint8Array | undefined> | undefined
   ): Promise<{ ref: ContentRef; plaintext: Uint8Array }[]> {
-    return this.#queue.run(async () => {
-      const decryption = await freeAfter(new DocumentId(idBytes(id)), doc =>
+    const tryDecryption = () =>
+      freeAfter(new DocumentId(idBytes(id)), doc =>
         this.#keyhive.tryCausalDecrypt(doc, encrypted, (ref: ChangeId) => {
           const bytes = ref.toBytes()
           ref.free()
           return load(contentRef(bytes))
         })
       )
+    return this.#queue.run(async () => {
+      const decryption = await tryDecryption().catch(async error => {
+        const originOp = missingOrigin(error)
+        if (!originOp) throw error
+        const before = this.#local.changeCounter
+        await this.#keyhive.ingestEventsBytes([originOp])
+        if (this.#local.changeCounter === before) throw error
+        // Other pending records may require the same update.
+        this.#afterKeyhiveChange()
+        return tryDecryption()
+      })
       const blocks = decryption.complete()
       decryption.free()
       return blocks.map(block => {
@@ -801,4 +812,14 @@ interface WaitingStore {
   waited: boolean
   resolve(): void
   reject(error: unknown): void
+}
+
+/**
+ * The CGKA operation a keyhive `DecryptError` contains when this replica has
+ * no key for the content but the content header contains the operation
+ * that originated that key's group secret.
+ */
+function missingOrigin(error: unknown): Uint8Array | undefined {
+  const originOp = (error as { originOp?: unknown } | null)?.originOp
+  return originOp instanceof Uint8Array ? originOp : undefined
 }
