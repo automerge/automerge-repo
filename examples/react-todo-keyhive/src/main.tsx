@@ -83,8 +83,11 @@ const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement)
 const status = (text: string) =>
   root.render(<div className="p-4 font-mono text-sm">{text}</div>)
 
-/** Find `url`, retrying while this replica has no access to it yet. */
-async function findWithAccess(url: AutomergeUrl) {
+/**
+ * Wait until `url` is readable. A list shared with this replica becomes
+ * readable once access arrives, which `repo.find` does not wait for.
+ */
+function findWithAccess(url: AutomergeUrl) {
   void kh
     .card()
     .then(card =>
@@ -93,18 +96,22 @@ async function findWithAccess(url: AutomergeUrl) {
           `await kh.share("${card}")`
       )
     )
-  for (;;) {
-    try {
-      return await repo.find<State>(url, { signal: AbortSignal.timeout(10000) })
-    } catch (error) {
-      console.info(`[${me}] no access to the list yet, retrying`, error)
-      status(
-        `${me}: waiting for access… share from another tab with kh.share("${me}")`
-      )
-      kh.sync()
-      await new Promise(resolve => setTimeout(resolve, 3000))
-    }
-  }
+  return new Promise<DocHandle<State, KeyhiveExtensions>>((resolve, reject) => {
+    let done = false
+    const unsubscribe = repo.query<State>(url).subscribe(state => {
+      if (done) return
+      if (state.status === "unavailable")
+        status(
+          `${me}: waiting for access… share from another tab with kh.share("${me}")`
+        )
+      if (state.status !== "ready" && state.status !== "failed") return
+      // The first call can come before `subscribe` has returned.
+      done = true
+      queueMicrotask(() => unsubscribe())
+      if (state.status === "ready") resolve(state.handle)
+      else reject(state.error)
+    })
+  })
 }
 
 const rootDocUrl = document.location.hash.substring(1)

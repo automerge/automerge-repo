@@ -270,7 +270,7 @@ importers:
         version: link:../../packages/automerge-react
       '@automerge/subduction':
         specifier: 'catalog:'
-        version: 0.28.0
+        version: 0.29.0-automerge-repo-niceties.0
       '@keyhive/keyhive':
         specifier: 'catalog:'
         version: 0.8.3

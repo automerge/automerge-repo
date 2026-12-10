@@ -1,9 +1,10 @@
-import { useDocument, type AutomergeUrl } from "@automerge/react"
+import { useDocument, useRepo, type AutomergeUrl } from "@automerge/react"
 import cx from "clsx"
 import { useEffect, useRef, useState } from "react"
 import { Filter, TodoData } from "./types.js"
 
 export const Todo = ({ url, onDestroy, filter }: TodoProps) => {
+  useQueryStatus(url)
   const [todo, changeTodo] = useDocument<TodoData>(url)
 
   // editing mode
@@ -100,4 +101,19 @@ export interface TodoProps {
   url: AutomergeUrl
   onDestroy: (id: AutomergeUrl) => void
   filter: Filter
+}
+
+/**
+ * Re-renders on every change in the readiness of `url`. `useDocument` gives up
+ * when its `.find()` reports the document unavailable, which also happens when
+ * we are waiting for access.
+ */
+function useQueryStatus(url: AutomergeUrl): string {
+  const repo = useRepo()
+  const [status, setStatus] = useState(() => repo.query(url).state().status)
+  useEffect(
+    () => repo.query(url).subscribe(state => setStatus(state.status)),
+    [repo, url]
+  )
+  return status
 }
