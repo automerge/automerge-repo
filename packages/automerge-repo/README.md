@@ -157,9 +157,10 @@ repo.on("document", ({ handle }) => {})
 ### Document lifetime
 
 A document stays loaded while your code holds one of its handles or queries, has a
-listener on a handle, or is subscribed to a query. Once none of these remain, the Repo attempts to
-unload it after the next garbage collection. It also closes the backend session and frees
-jhe document's memory.
+listener on a handle, or is subscribed to a query. Once none of these remain, the Repo
+unloads it some time after its handles are garbage collected, closing the backend session
+and freeing the document's memory. The JavaScript engine decides when that happens; in
+Node it can be well after the handles were dropped.
 
 - To keep a document loaded, keep a handle to it.
 - A document with a store in flight will stay loaded until the store settles.
