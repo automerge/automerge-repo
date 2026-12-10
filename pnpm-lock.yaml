@@ -13,8 +13,8 @@ catalogs:
       specifier: 0.29.0-automerge-repo-niceties.0
       version: 0.29.0-automerge-repo-niceties.0
     '@keyhive/keyhive':
-      specifier: 0.8.3
-      version: 0.8.3
+      specifier: 0.10.1
+      version: 0.10.1
     '@testing-library/jest-dom':
       specifier: ^6.9.1
       version: 6.9.1
@@ -329,7 +329,7 @@ importers:
         version: 0.29.0-automerge-repo-niceties.0
       '@keyhive/keyhive':
         specifier: 'catalog:'
-        version: 0.8.3
+        version: 0.10.1
     devDependencies:
       '@automerge/automerge':
         specifier: 'catalog:'
@@ -826,8 +826,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@keyhive/keyhive@0.8.3':
-    resolution: {integrity: sha512-+OeoE/gaEZsqpZXyR2w/WdVsZhNnqYjNZFwxnZtXP6VUmruFNFAUSJwB1JUfwYmWrLXwarm5zVT1dHMsJQtO7w==}
+  '@keyhive/keyhive@0.10.1':
+    resolution: {integrity: sha512-IBsbq3bjmvukuxurH4+MpBhac9TsKXjcwTj/lRNUom81fmZwF8LW1Uq6wBtWduQzEMl6l/lr9wPWRqxqzChCzw==}
 
   '@manypkg/cli@0.25.1':
     resolution: {integrity: sha512-lag906FyiNxzZjsRErkUD5/to174I2JzPk5bZubuJp6loMKKJn73zrtqeU7nHlVkHBg3tgXDTJj22HxUDxLRXw==}
@@ -3291,7 +3291,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
 
-  '@keyhive/keyhive@0.8.3': {}
+  '@keyhive/keyhive@0.10.1': {}
 
   '@manypkg/cli@0.25.1':
     dependencies:

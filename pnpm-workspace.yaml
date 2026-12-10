@@ -27,7 +27,7 @@ catalog:
   # Includes fragment checkpoint fixes; keep experimental API changes tested.
   "@automerge/automerge": 3.5.0
   "@automerge/subduction": 0.29.0-automerge-repo-niceties.0
-  "@keyhive/keyhive": 0.8.3
+  "@keyhive/keyhive": 0.10.1
   "@clack/prompts": ^1.7.0
   "@testing-library/jest-dom": ^6.9.1
   "@types/node": ^22.20.0
