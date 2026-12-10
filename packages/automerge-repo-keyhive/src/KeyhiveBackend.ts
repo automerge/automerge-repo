@@ -724,7 +724,9 @@ export class KeyhiveBackend implements SedimentreeBackend {
 
   #afterKeyhiveChange(): void {
     this.#retry()
-    this.#resyncWhere(session => !session.readable)
+    void this.#resyncNewlyReadable().catch(error =>
+      log.error("[KeyhiveBackend] resync after a keyhive change failed:", error)
+    )
   }
 
   #retry(): void {
@@ -746,14 +748,18 @@ export class KeyhiveBackend implements SedimentreeBackend {
   }
 
   /**
-   * Run a sedimentree sync round for each open document that should resync
-   * according to `shouldResync`.
+   * Run a sedimentree sync round for each open document that is not readable
+   * yet but that keyhive now gives this replica read access to.
    */
-  #resyncWhere(shouldResync: (session: KeyhiveSession) => boolean): void {
+  async #resyncNewlyReadable(): Promise<void> {
     if (this.#closed) return
-    for (const session of this.#sessions) {
-      if (shouldResync(session)) this.#resyncs.run(session.id)
-    }
+    const unreadable = [...this.#sessions].filter(session => !session.readable)
+    await Promise.all(
+      unreadable.map(async ({ id }) => {
+        if (!(await this.#atMostRelay(id)) && !this.#closed)
+          this.#resyncs.run(id)
+      })
+    )
   }
 
   /**
