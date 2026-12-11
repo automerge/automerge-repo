@@ -107,21 +107,16 @@ export class PairedTransport implements N.Transport {
 
 export type TestSigner = ReturnType<typeof N.createMemorySigner>
 
-interface Endpoint {
-  backend: Pick<SubductionBackend, "addConnection" | "acceptConnection">
-  signer: TestSigner
-}
-
 /** Authenticate and add both ends of `pair` (a dials b). Disconnects the
  * pair if either side fails. */
 export async function connectBackends(
-  a: Endpoint,
-  b: Endpoint,
+  a: SubductionBackend,
+  b: SubductionBackend,
   pair: readonly [N.Transport, N.Transport]
 ): Promise<void> {
   const added = await Promise.allSettled([
-    a.backend.addConnection(pair[0], { expectedPeerId: b.signer.peerId() }),
-    b.backend.acceptConnection(pair[1], { expectedPeerId: a.signer.peerId() }),
+    a.subduction.connectTransport(pair[0], { expectedPeerId: b.peerId }),
+    b.subduction.acceptTransport(pair[1], { expectedPeerId: a.peerId }),
   ])
   const failure = added.find(result => result.status === "rejected")
   if (failure) {

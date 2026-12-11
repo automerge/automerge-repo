@@ -22,10 +22,8 @@ import {
 import type { PeerId } from "@automerge/automerge-repo/slim"
 import { StorageBridge } from "./storage.js"
 import type { SubductionStorageAdapterInterface } from "./storage/SubductionStorageAdapterInterface.js"
-import type {
-  SubductionConnect,
-  SubductionNetworkAdapterInterface,
-} from "./network/SubductionNetworkAdapterInterface.js"
+import { AdapterRegistration } from "./network/AdapterRegistration.js"
+import type { SubductionNetworkAdapterInterface } from "./network/SubductionNetworkAdapterInterface.js"
 import { Watch } from "./watch.js"
 import type { SessionState } from "./session.js"
 import { ephemeral, maxEphemeralBytes } from "./ephemeral.js"
@@ -66,7 +64,7 @@ export interface SubductionBackendOptions {
   /** Defaults to a new in-memory identity, which does not survive restart. */
   signer?: NativeSigner
   storage: SubductionStorageAdapterInterface
-  /** Started at construction and stopped by close(). */
+  /** Initial adapters, registered as if by addNetworkAdapter. */
   network?: readonly SubductionNetworkAdapterInterface[]
   /** Native default request deadline (Subduction's own default when unset;
    * validated by Subduction). Not a deadline on local storage, handshake,
@@ -185,7 +183,10 @@ export class SubductionBackend implements SedimentreeBackend {
   #sequence = 0
   readonly #signer: NativeSigner
   readonly #mintDocumentId?: MintDocumentId
-  readonly #network: readonly SubductionNetworkAdapterInterface[]
+  readonly #network = new Map<
+    SubductionNetworkAdapterInterface,
+    AdapterRegistration
+  >()
   readonly #syncPolicy?: SyncPolicy
   #keyhiveOutcome?: KeyhiveOutcomeListener
 
@@ -206,22 +207,63 @@ export class SubductionBackend implements SedimentreeBackend {
       onKeyhiveOutcome: (peer, ingested, confirmed) =>
         this.#keyhiveOutcome?.(peer, ingested, confirmed),
     })
-    this.#network = [...new Set(options.network ?? [])]
-    const connect: SubductionConnect = (transport, audience) =>
-      this.addConnection(transport, audience)
-    // Register the entire startup set before calling any connector. Connectors
-    // settle only after authenticated registration, or on failure/cancellation.
-    const finish = this.#network.map(() =>
-      this.#engine.beginFirstConnectionAttempt()
-    )
-    for (const [i, adapter] of this.#network.entries()) {
-      try {
-        void adapter.start(connect).then(finish[i], finish[i])
-      } catch {
-        finish[i]()
-      }
+    try {
+      for (const adapter of options.network ?? [])
+        this.addNetworkAdapter(adapter)
+    } catch (error) {
+      // Construction cannot return a half-started backend.
+      void this.close().catch(cause =>
+        console.error("Backend cleanup failed", cause)
+      )
+      throw error
     }
   }
+  /** Start an adapter synchronously. Adding the same active instance is a
+   * no-op; wait for removal before starting a new registration. */
+  addNetworkAdapter(adapter: SubductionNetworkAdapterInterface): void {
+    this.#check("synchronize")
+    const existing = this.#network.get(adapter)
+    if (existing) {
+      if (!existing.active)
+        throw new Error("Network adapter removal in progress")
+      return
+    }
+    const registration = new AdapterRegistration({
+      dial: (opener, options) => this.#engine.dial(opener, options),
+      accept: async (wire, audience) => {
+        try {
+          return await this.#engine.acceptTransport(wire, audience)
+        } catch (cause) {
+          throw error("synchronize", cause)
+        }
+      },
+    })
+    this.#network.set(adapter, registration)
+    try {
+      registration.start(adapter)
+    } catch (error) {
+      void this.removeNetworkAdapter(adapter).catch(cause =>
+        console.error("Adapter startup cleanup failed", cause)
+      )
+      throw error
+    }
+  }
+
+  /** Revoke an adapter's host immediately, then wait for its dials, accepted
+   * wires and stop hook. Removing an unregistered adapter is a no-op. */
+  async removeNetworkAdapter(
+    adapter: SubductionNetworkAdapterInterface
+  ): Promise<void> {
+    const registration = this.#network.get(adapter)
+    if (!registration) return
+    try {
+      await registration.close()
+    } finally {
+      if (this.#network.get(adapter) === registration)
+        this.#network.delete(adapter)
+    }
+  }
+
   /** Hex-encoded verifying key of this backend's signer. */
   get peerId(): PeerId {
     return Array.from(this.#signer.verifyingKey(), b =>
@@ -293,37 +335,6 @@ export class SubductionBackend implements SedimentreeBackend {
     }
   }
 
-  /** Authenticate an outgoing transport with this backend's signer and add
-   * the connection; resolves to the remote peer ID. The engine disconnects it
-   * on close. Keep the JS transport alive until disconnection.
-   *
-   * Open streams sync the new connection themselves, and native serves peer
-   * requests for any stored tree, so stored-but-unopened documents are not
-   * replayed here (matching Repo's historical connect behaviour).
-   */
-  async addConnection(
-    transport: Transport,
-    audience: TransportAudience
-  ): Promise<string> {
-    this.#check("synchronize")
-    try {
-      return await this.#engine.connectTransport(transport, audience)
-    } catch (cause) {
-      throw error("synchronize", cause)
-    }
-  }
-  /** Accepting side of addConnection. */
-  async acceptConnection(
-    transport: Transport,
-    audience: TransportAudience
-  ): Promise<string> {
-    this.#check("synchronize")
-    try {
-      return await this.#engine.acceptTransport(transport, audience)
-    } catch (cause) {
-      throw error("synchronize", cause)
-    }
-  }
   #check(operation: BackendOperation): void {
     if (this.#closed)
       throw new BackendError(operation, "closed", "Backend is closed")
@@ -574,12 +585,12 @@ export class SubductionBackend implements SedimentreeBackend {
     this.#closing = completion.promise
     // Native closes admission and observation now; admitted persistence is
     // owned by its supervisor while transports are being torn down.
+    const removals = Array.from(this.#network.keys(), adapter =>
+      this.removeNetworkAdapter(adapter)
+    )
     const closing = this.#engine.close()
     void (async () => {
-      const errors = await failures([
-        closing,
-        ...this.#network.map(async adapter => adapter.stop()),
-      ])
+      const errors = await failures([closing, ...removals])
       this.#engine.free()
       if (errors.length)
         throw new AggregateError(errors, "Backend close failed")

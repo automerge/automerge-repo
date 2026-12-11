@@ -19,8 +19,7 @@ import {
   ephemeral,
   SubductionBackend,
   type SubductionBackendOptions,
-  type Transport,
-  type TransportAudience,
+  type SubductionNetworkAdapterInterface,
 } from "@automerge/automerge-repo-subduction"
 import { createMemorySigner } from "@automerge/subduction/slim"
 import {
@@ -99,8 +98,8 @@ export type KeyhiveExtensions = ExtensionsOf<KeyhiveBackend>
 
 /**
  * A sedimentree backend that encrypts a {@link SubductionBackend}'s content
- * with keyhive. Connect it to peers with the `network` option or with
- * {@link KeyhiveBackend.addConnection} and {@link KeyhiveBackend.acceptConnection}.
+ * with keyhive. Supply adapters in `network` or add and remove them later
+ * with {@link KeyhiveBackend.addNetworkAdapter} and {@link KeyhiveBackend.removeNetworkAdapter}.
  */
 export class KeyhiveBackend implements SedimentreeBackend {
   static {
@@ -327,23 +326,18 @@ export class KeyhiveBackend implements SedimentreeBackend {
     }
   }
 
-  /**
-   * Authenticate an outgoing transport and add the connection. Resolves to
-   * the remote peer ID. See {@link SubductionBackend.addConnection}.
-   */
-  addConnection(
-    transport: Transport,
-    audience: TransportAudience
-  ): Promise<string> {
-    return this.#inner.addConnection(transport, audience)
+  /** See {@link SubductionBackend.addNetworkAdapter}. */
+  addNetworkAdapter(adapter: SubductionNetworkAdapterInterface): void {
+    if (this.#closed)
+      throw new BackendError("synchronize", "closed", "Backend is closed")
+    this.#inner.addNetworkAdapter(adapter)
   }
 
-  /** The accepting side of {@link KeyhiveBackend.addConnection}. */
-  acceptConnection(
-    transport: Transport,
-    audience: TransportAudience
-  ): Promise<string> {
-    return this.#inner.acceptConnection(transport, audience)
+  /** See {@link SubductionBackend.removeNetworkAdapter}. */
+  removeNetworkAdapter(
+    adapter: SubductionNetworkAdapterInterface
+  ): Promise<void> {
+    return this.#inner.removeNetworkAdapter(adapter)
   }
 
   /**

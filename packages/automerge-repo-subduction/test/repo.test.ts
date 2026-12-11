@@ -64,7 +64,7 @@ describe("public Repo with native Subduction", () => {
   async function connect(a: Peer, b: Peer) {
     const pair = RepoTransport.pair()
     wires.push(...pair)
-    await connectBackends(a, b, pair)
+    await connectBackends(a.backend, b.backend, pair)
     return pair
   }
 
