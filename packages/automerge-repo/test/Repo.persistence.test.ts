@@ -300,14 +300,23 @@ describe("Repo persistence", () => {
           d.count = 1
         })
       ).rejects.toThrow("disk full")
+      const diskFull = expect.objectContaining({ message: "disk full" })
       const flush = r.flush()
       await failed
-      for (const attempt of [flush, r.flush(), r.flush([handle.documentId])])
+      // The first flush can also store a fragment, when a commit's hash makes
+      // it a fragment boundary; that store fails too and is reported with it.
+      await expect(flush).rejects.toMatchObject({
+        message: "Repo flush failed",
+        errors: expect.arrayContaining([diskFull]),
+      })
+      // Later flushes store nothing, and report the document's failure.
+      const stores = store.mock.calls.length
+      for (const attempt of [r.flush(), r.flush([handle.documentId])])
         await expect(attempt).rejects.toMatchObject({
           message: "Repo flush failed",
-          errors: [expect.objectContaining({ message: "disk full" })],
+          errors: [diskFull],
         })
-      expect(store).toHaveBeenCalledOnce()
+      expect(store).toHaveBeenCalledTimes(stores)
       expect(await backendDoc(backend, handle)).toEqual({ count: 0 })
     })
 
