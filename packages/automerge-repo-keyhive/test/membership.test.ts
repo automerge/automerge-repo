@@ -39,6 +39,10 @@ interface Note {
 
 const options = { timeout: 10000, interval: 100 }
 
+function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, i) => byte === b[i])
+}
+
 /**
  * The heads of `url`'s document that later revocations by `keyhive` record,
  * read before the backend frees them.
@@ -151,6 +155,30 @@ describe("document membership through DocKeyhive", () => {
     await link(alice, bob)
     await received
   }, 20000)
+
+  it("lists the members of a group and of a document granted to it", async () => {
+    const [alice, bob] = [await createPeer(), await createPeer()]
+    const local = alice.backend.keyhive()
+    const card = await bob.backend.keyhive().getExistingContactCard()
+    const group = await groupWith(local, card, Power.read())
+    const handle = await (await repoOf(alice)).create<Note>({ text: "" })
+    await handle.keyhive().addMember(group.toIdentifier(), Power.edit())
+    const bobId = card.id.toBytes()
+
+    const inGroup = await local.members(MemberedId.group(group))
+    const bobInGroup = inGroup?.find(m => equalBytes(m.who.toBytes(), bobId))
+    expect(bobInGroup?.can.toString()).toBe(Power.read().toString())
+    const doc = MemberedId.document(handle.keyhive().documentId)
+    const direct = (await local.members(doc)) ?? []
+    const principals = await Promise.all(
+      direct.map(m => local.getPrincipal(m.who))
+    )
+    expect(principals.filter(p => p.isGroup)).toHaveLength(1)
+    const transitive = (await local.transitiveMembers(doc)) ?? []
+    expect(transitive.some(m => equalBytes(m.who.id.toBytes(), bobId))).toBe(
+      true
+    )
+  })
 
   it("keeps imported prekey secrets across a reload", async () => {
     const key = crypto.getRandomValues(new Uint8Array(32))
