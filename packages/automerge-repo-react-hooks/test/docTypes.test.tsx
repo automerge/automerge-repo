@@ -1,4 +1,4 @@
-import { automerge, Repo } from "@automerge/automerge-repo"
+import { automerge, MemoryBackend, Repo } from "@automerge/automerge-repo"
 import {
   act,
   render,
@@ -25,10 +25,14 @@ afterEach(async () => {
   await Promise.all(repos.splice(0).map(repo => repo.shutdown()))
 })
 
-async function setup() {
-  const repo = new Repo()
-  repos.push(repo)
-  const handle = await repo.create(0, { docType: counter })
+async function setup({ loaded = true }: { loaded?: boolean } = {}) {
+  const backend = new MemoryBackend()
+  const writer = new Repo({ backend })
+  repos.push(writer)
+  const handle = await writer.create(0, { docType: counter })
+  // A second Repo over the same backend has not loaded the document.
+  const repo = loaded ? writer : new Repo({ backend })
+  if (repo !== writer) repos.push(repo)
   const wrapper = ({ children }: PropsWithChildren) => (
     <RepoContext.Provider value={repo}>{children}</RepoContext.Provider>
   )
@@ -56,8 +60,7 @@ describe("doc types", () => {
   })
 
   it("useDocHandle suspends until a document of the doc type is found", async () => {
-    const { repo, handle, wrapper } = await setup()
-    await repo.removeFromCache(handle.documentId)
+    const { handle, wrapper } = await setup({ loaded: false })
     const Component = () => {
       const found = useDocHandle(handle.url, {
         suspense: true,

@@ -21,7 +21,7 @@ import {
   type UrlTarget,
 } from "./DocType.js"
 import { extendHandle } from "./DocHandle.js"
-import { Handle } from "./Handle.js"
+import { Handle, type AnyHandle } from "./Handle.js"
 import {
   isHandleOf,
   type AnyHandleKind,
@@ -31,6 +31,7 @@ import { Document } from "./Document.js"
 import {
   queryAtHeads,
   queryMapped,
+  queryWithRoot,
   waitUntilReady,
   type DocumentQuery,
 } from "./DocumentQuery.js"
@@ -70,7 +71,19 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   RepoEvents<X>
 > {
   #log = makeLogger("automerge-repo:repo")
-  #documents = new Map<DocumentId, Document>()
+  /**
+   * Loaded documents, each with its root handle held weakly. A document stays
+   * loaded while anything outside the Repo can reach one of its handles or
+   * queries, or holds a listener or subscription on it; once its root handle
+   * is collected, {@link Repo.#collected} releases it.
+   */
+  #documents = new Map<DocumentId, Entry>()
+  /** Public queries, one per root handle. */
+  #queries = new WeakMap<AnyHandle, DocumentQuery<any, any, any>>()
+  /** Runs once a document's root handle has been collected. */
+  #finalizer = new FinalizationRegistry<Entry>(entry => this.#collected(entry))
+  /** Released documents whose session failed to close; retried on flush. */
+  #releasing = new Set<Document>()
   #backend: SedimentreeBackend
   #operations = new Set<Promise<unknown>>()
   #closed = false
@@ -115,10 +128,13 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     return this.#id
   }
 
-  /** Every open document's root handle, whatever its type. */
+  /** The root handle of every document in use, whatever its type. */
   get handles(): Record<DocumentId, DocHandle<any, X, AnyHandleKind>> {
     return Object.fromEntries(
-      [...this.#documents].map(([id, document]) => [id, document.handle])
+      [...this.#documents].flatMap(([id, entry]) => {
+        const root = entry.root.deref()
+        return root ? [[id, root]] : []
+      })
     ) as unknown as Record<DocumentId, DocHandle<any, X, AnyHandleKind>>
   }
 
@@ -247,12 +263,13 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
       documentId = interpretAsDocumentId(id)
     }
     const existing = this.#documents.get(documentId)
-    if (existing && existing.docType.scheme !== docType.scheme)
+    if (existing && existing.document.docType.scheme !== docType.scheme)
       throw new Error(
-        `Document ${documentId} is already open as ${existing.docType.scheme}, not ${docType.scheme}`
+        `Document ${documentId} is already open as ${existing.document.docType.scheme}, not ${docType.scheme}`
       )
-    const document = existing ?? this.#register(documentId, undefined, docType)
-    let query = document.query as DocumentQuery<any, X, any>
+    const entry = existing ?? this.#register(documentId, undefined, docType)
+    const { document } = entry
+    let query = this.#query(entry)
     if (target?.heads) {
       query = queryAtHeads(query, target.heads, fn =>
         document.state.onHeadsChanged(fn)
@@ -298,15 +315,17 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   ): Promise<DocHandle<T, X>> {
     if (!id) return this.#createDocument(ensureAutomergeCommit(doc))
     const existing = this.#documents.get(id)
-    if (existing && existing.docType !== automerge)
+    if (existing && existing.document.docType !== automerge)
       throw new Error(`Document ${id} is not an Automerge document`)
-    if (existing?.query.state().status === "ready") {
-      await existing.state.applyMutation(
+    if (existing?.document.query.state().status === "ready") {
+      // Held across the merge, so the document stays loaded.
+      const handle = this.#handle<T>(existing)
+      await existing.document.state.applyMutation(
         current => mergeStates(automerge, current, cloneAutomerge(doc)),
         { compact: true }
       )
       this.#checkOpen()
-      return this.#handle(existing)
+      return handle
     }
     try {
       return await this.#createDocument(ensureAutomergeCommit(doc), id)
@@ -317,7 +336,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
       const handle = await this.find<T>(id)
       await this.#documents
         .get(id)!
-        .state.applyMutation(
+        .document.state.applyMutation(
           current => mergeStates(automerge, current, cloneAutomerge(doc)),
           { compact: true }
         )
@@ -342,21 +361,75 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     const existing = this.#documents.get(id)
     if (existing) {
       // Loading can begin while backend creation is pending. Adopt that shared entry.
-      if (existing.state.deleted || existing.state.closed)
+      const { document } = existing
+      if (document.state.deleted || document.state.closed)
         throw new Error("Document is no longer open")
-      if (existing.docType.scheme !== docType.scheme)
+      if (document.docType.scheme !== docType.scheme)
         throw new Error(
-          `Document ${id} is already open as ${existing.docType.scheme}, not ${docType.scheme}`
+          `Document ${id} is already open as ${document.docType.scheme}, not ${docType.scheme}`
         )
-      existing.adopt(state)
-      return this.#handle(existing)
+      const handle = this.#handle<T>(existing)
+      document.adopt(state)
+      return handle
     }
     return this.#handle(this.#register(id, state, docType))
   }
 
-  /** The root handle, typed with the backend's extensions. */
-  #handle<T>(document: Document): DocHandle<T, X> {
-    return document.handle as unknown as DocHandle<T, X>
+  /**
+   * The root handle, typed with the backend's extensions. If the previous one
+   * was collected but the document is still loaded (its release is pending,
+   * or it is held for a failed save), a new root wraps the same document, so
+   * there is never more than one loaded copy.
+   */
+  #handle<T>(entry: Entry): DocHandle<T, X> {
+    let root = entry.root.deref()
+    if (!root) {
+      root = entry.document.state.createRoot()
+      entry.root = new WeakRef(root)
+      this.#finalizer.register(root, entry)
+    }
+    return root as unknown as DocHandle<T, X>
+  }
+
+  /** The public query for the entry's current root handle. */
+  #query(entry: Entry): DocumentQuery<any, X, any> {
+    const root = this.#handle(entry)
+    let query = this.#queries.get(root)
+    if (!query) {
+      query = queryWithRoot(entry.document.query, root)
+      this.#queries.set(root, query)
+    }
+    return query
+  }
+
+  /**
+   * A document's root handle was collected. Release the document, unless it
+   * was found again since, a store is still in flight (wait for it), or a
+   * save failed: then the document holds the only copy of unsaved edits, so
+   * it stays loaded for the life of the Repo and `flush` keeps reporting it.
+   */
+  #collected(entry: Entry): void {
+    const { document } = entry
+    const id = document.state.documentId
+    if (this.#closed || this.#documents.get(id) !== entry) return
+    if (entry.root.deref()) return
+    if (document.state.writeFailure) return
+    if (document.storing) {
+      void document.storesSettled().then(() => this.#collected(entry))
+      return
+    }
+    this.#documents.delete(id)
+    document.close()
+    this.#release(document)
+  }
+
+  /** Close a document's session; on failure, keep it to retry on flush. */
+  #release(document: Document): void {
+    this.#releasing.delete(document)
+    void this.#track(document.release()).catch(error => {
+      this.#releasing.add(document)
+      this.#log.error("failed to release a document", error)
+    })
   }
 
   #backendId(id: DocumentId): SedimentreeId {
@@ -369,7 +442,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     id: DocumentId,
     initial?: unknown,
     docType: AnyDocType = automerge
-  ): Document {
+  ): Entry {
     const document = new Document(
       this.#backendId(id),
       id,
@@ -379,33 +452,41 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
       this.#classFor(docType),
       docType
     )
-    const handle = this.#handle(document)
-    this.#documents.set(id, document)
+    const root = document.state.createRoot()
+    const entry: Entry = { document, root: new WeakRef(root) }
+    this.#finalizer.register(root, entry)
+    this.#documents.set(id, entry)
     let announced = false
     document.start()
+    // Reaches the root only weakly: the Repo's own subscription must not keep
+    // the document loaded. Whoever started the load holds it until ready.
     document.query.subscribe(state => {
       if (!announced && state.status === "ready") {
         announced = true
-        this.emit("document", { handle })
+        const handle = entry.root.deref()
+        if (handle)
+          this.emit("document", {
+            handle: handle as unknown as DocHandle<any, X, AnyHandleKind>,
+          })
       }
       if (state.status === "unavailable")
         this.emit("unavailable-document", { documentId: id })
       if (
         (state.status !== "deleted" && state.status !== "failed") ||
-        this.#documents.get(id) !== document
+        this.#documents.get(id) !== entry
       )
         return
       // A settled query is final; a later lookup starts a fresh document.
       this.#documents.delete(id)
       // Shutdown releases sessions itself.
       if (this.#closed) return
-      void this.#track(document.release()).catch(error =>
-        this.#log.error("failed to release a settled document", error)
-      )
+      this.#release(document)
       if (state.status === "deleted")
         this.emit("delete-document", { documentId: id })
     })
-    return document
+    // A new WeakRef keeps its target alive until this job ends, so the
+    // caller can still take the root from the entry.
+    return entry
   }
 
   /** A document as an `Automerge.save()` binary. Automerge only. */
@@ -430,7 +511,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   ): Promise<void> {
     this.#checkOpen()
     const documentId = interpretAsDocumentId(id, docType)
-    const document = this.#documents.get(documentId)
+    const document = this.#documents.get(documentId)?.document
     // A settled document's subscriber ignores it once it leaves the map, so it
     // neither releases the session nor emits; this call does both.
     this.#documents.delete(documentId)
@@ -473,8 +554,9 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
       const documents = ids?.map(id => interpretAsDocumentId(id))
       const backend = this.#backend
       const targets = documents
-        ? documents.flatMap(id => this.#documents.get(id) ?? [])
-        : [...this.#documents.values()]
+        ? documents.flatMap(id => this.#documents.get(id)?.document ?? [])
+        : [...this.#documents.values()].map(entry => entry.document)
+      for (const document of [...this.#releasing]) this.#release(document)
       return this.#track(
         (async () => {
           // Compactions submit their stores synchronously, so the barrier
@@ -502,29 +584,11 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     }
   }
 
-  /** Persist first, then release a cached document without deleting its history.
-   * Still releases and evicts the document if flushing fails, then rejects. */
-  async removeFromCache(input: DocumentId): Promise<void> {
-    this.#checkOpen()
-    const id = interpretAsDocumentId(input)
-    const document = this.#documents.get(id)
-    if (!document) return
-    // Stop edits before draining; otherwise retained handles can outlive eviction.
-    document.close()
-    try {
-      await this.flush([id])
-    } finally {
-      await this.#track(document.release())
-      if (this.#documents.get(id) === document) this.#documents.delete(id)
-      document.query.fail(new Error("Document removed from cache"))
-    }
-  }
-
   /** Best-effort teardown. Use flush() first when persistence failures must reject. */
   shutdown(): Promise<void> {
     if (this.#shutdown) return this.#shutdown
     this.#closed = true
-    const documents = [...this.#documents.values()]
+    const documents = [...this.#documents.values()].map(entry => entry.document)
     for (const document of documents) document.close()
     const operations = [...this.#operations]
     const backend = this.#backend
@@ -547,14 +611,14 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     return this.#shutdown
   }
 
-  /** Op and change counts of open Automerge documents; other types are skipped. */
+  /** Op and change counts of Automerge documents in use; other types are skipped. */
   metrics(): {
     documents: Record<string, { numOps: number; numChanges: number }>
   } {
     return {
       // Automerge's: other doc types have no such metrics.
       documents: Object.fromEntries(
-        [...this.#documents].flatMap(([id, { handle }]) =>
+        Object.entries(this.handles).flatMap(([id, handle]) =>
           isHandleOf(handle, automerge) ? [[id, handle.metrics()]] : []
         )
       ),
@@ -574,6 +638,9 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     if (this.#closed) throw new Error("Repo is shut down")
   }
 }
+
+/** A loaded document and its current root handle, held weakly. */
+type Entry = { document: Document; root: WeakRef<AnyHandle> }
 
 function collectErrors(results: PromiseSettledResult<unknown>[]): unknown[] {
   return results.flatMap(result =>

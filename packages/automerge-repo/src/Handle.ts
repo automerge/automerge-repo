@@ -92,9 +92,14 @@ export interface HandleEventApi<E extends object> {
 /** @internal Construction options; only Repo and other handles build handles. */
 export type HandleOptions = {
   heads?: UrlHeads
+  /** The root handle of the document's current load; the handle itself if
+   * omitted. Every handle holds it, so a reachable handle keeps its
+   * document loaded. */
+  root?: AnyHandle
 }
 
 let stateOf: (handle: AnyHandle) => DocumentState
+let rootOf: (handle: AnyHandle) => AnyHandle
 let fixedHeadsOf: (handle: AnyHandle) => UrlHeads | undefined
 let changeEventPayloadOf: (
   handle: AnyHandle,
@@ -103,6 +108,8 @@ let changeEventPayloadOf: (
 
 /** @internal The document state behind a handle. */
 export const handleState = (handle: AnyHandle) => stateOf(handle)
+/** @internal The root handle a handle keeps alive (itself, for a root). */
+export const handleRoot = (handle: AnyHandle) => rootOf(handle)
 /** @internal A handle's fixed heads, if it is a view. */
 export const handleHeads = (handle: AnyHandle) => fixedHeadsOf(handle)
 /** @internal The `change` event payload for `handle`, or `undefined` for none. */
@@ -127,6 +134,7 @@ export class Handle<
 > implements HandleEventApi<E> {
   static {
     stateOf = handle => handle.#state
+    rootOf = handle => handle.#root
     fixedHeadsOf = handle => handle.#heads
     changeEventPayloadOf = (handle, change) => handle.changeEventPayload(change)
   }
@@ -146,11 +154,15 @@ export class Handle<
   readonly #state: DocumentState
   /** If set, this handle shows the document only at these heads. */
   readonly #heads?: UrlHeads
+  /** The root handle of this load. The Repo holds documents weakly through
+   * their root handles, so holding any handle keeps the document loaded. */
+  readonly #root: AnyHandle
 
   /** @internal Handles are obtained from a {@link Repo} or another handle. */
   constructor(state: DocumentState, options: HandleOptions = {}) {
     this.#state = state
     this.#heads = options.heads
+    this.#root = options.root ?? this
   }
 
   get documentId(): DocumentId {
@@ -222,7 +234,7 @@ export class Handle<
     const key = [...heads].sort().join(",")
     return state.handles.getOrCompute(
       key,
-      () => new state.Handle(state, { heads })
+      () => new state.Handle(state, { heads, root: this.#root })
     ) as this
   }
 

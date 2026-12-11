@@ -1,4 +1,3 @@
-import type { AnyHandleKind, DocHandle } from "./types/DocHandle.js"
 import type { Handle as BaseHandle } from "./Handle.js"
 import { DocumentState } from "./DocumentState.js"
 import type { RootQuery } from "./DocumentQuery.js"
@@ -88,6 +87,9 @@ export class Document {
   #cancelIdle?: () => void
   #compacting: Promise<void> = Promise.resolve()
   #running = false
+  /** Settled forms of stores in flight; the Repo releases nothing until they
+   * settle, so a failure is still recorded on a held document. */
+  #inFlight = new Set<Promise<void>>()
   /** Created locally with initial history: ready as soon as it starts. */
   #created: boolean
   readonly state: DocumentState
@@ -132,13 +134,19 @@ export class Document {
     }
   }
 
-  /** The root handle. */
-  get handle(): DocHandle<any, {}, AnyHandleKind> {
-    return this.state.handle
+  get query(): RootQuery {
+    return this.state.query
   }
 
-  get query(): RootQuery<any> {
-    return this.state.query
+  /** Stores submitted and not yet settled. */
+  get storing(): boolean {
+    return this.#inFlight.size > 0
+  }
+
+  /** Resolves once every store submitted so far, and any submitted while
+   * waiting, has settled. */
+  async storesSettled(): Promise<void> {
+    while (this.#inFlight.size) await Promise.all([...this.#inFlight])
   }
 
   /** Open the backend session and start consuming its events. */
@@ -240,10 +248,17 @@ export class Document {
     } catch (error) {
       stored = Promise.reject(error)
     }
-    return stored.catch(error => {
+    const result = stored.catch(error => {
       if (!this.#deleted) this.state.writeFailure ??= { error }
       throw error
     })
+    const settled = result.then(
+      () => {},
+      () => {}
+    )
+    this.#inFlight.add(settled)
+    void settled.then(() => this.#inFlight.delete(settled))
+    return result
   }
 
   // -- Compaction --

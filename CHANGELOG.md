@@ -23,6 +23,25 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
   `publishEphemeral(bytes)` and `ephemeral` events `{ sender, bytes }`. The
   handle extension encodes and decodes; `EphemeralEnvelope` is now
   `{ origin, message }`.
+- A `Repo` now holds documents weakly. A document stays loaded while code
+  holds one of its handles or queries, has a listener on a handle, or is
+  subscribed to a query; after that, it is unloaded some time after its
+  handles are garbage collected, closing its backend session. A document with a store in flight
+  waits for it to settle, and one whose save failed stays loaded. See
+  [Document lifetime](./packages/automerge-repo/README.md#document-lifetime).
+- Removed `repo.removeFromCache()`. Drop a document's handles to unload it.
+- `repo.handles` and `repo.metrics()` now cover only documents in use, not
+  every document opened.
+- The `document` event fires each time a document is loaded, so a document
+  unloaded and found again is announced again.
+
+### Changed
+
+- The React hooks no longer keep handles of documents they have found: a
+  mounted component holds its own, and settled lookups stay cached for 5
+  seconds. A failed lookup is tried again after that.
+- Documented the `SedimentreeBackend.store()` contract: it resolves once the
+  records are stored and rejects if they can't be.
 
 ## [3.0.0-beta.1] - 2026-12-07
 
