@@ -15,6 +15,7 @@ import {
   longUrl,
   setup,
   setupDelayedRepo,
+  setupLateDoc,
   setupLongUrl,
   setupSharedDoc,
   pause,
@@ -304,6 +305,29 @@ describe("useDocHandle", () => {
         expect(onHandle).toHaveBeenLastCalledWith(undefined)
         expect(handleCache(repo).has(cacheKey(url))).toBe(false)
       })
+    })
+
+    it("returns the handle once an unavailable document becomes ready", async () => {
+      const { repo, url, handle, ready, wrapper } = await setupLateDoc()
+      const onHandle = vi.fn()
+
+      const NonSuspenseComponent = ({ url }: { url: AutomergeUrl }) => {
+        onHandle(useDocHandle(url, { suspense: false }))
+        return null
+      }
+
+      render(<NonSuspenseComponent url={url} />, { wrapper })
+
+      // The first lookup gives up: find rejects and its wrapper is dropped.
+      await waitFor(() =>
+        expect(handleCache(repo).has(cacheKey(url))).toBe(false)
+      )
+      expect(onHandle).toHaveBeenLastCalledWith(undefined)
+
+      // The records arrive later, with nothing re-rendering the component.
+      act(() => ready())
+
+      await waitFor(() => expect(onHandle).toHaveBeenLastCalledWith(handle))
     })
 
     it("updates the handle when url changes (docs are loaded)", async () => {

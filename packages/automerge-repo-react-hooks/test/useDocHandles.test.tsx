@@ -13,6 +13,7 @@ import {
   longUrl,
   setup,
   setupDelayedRepo,
+  setupLateDoc,
   setupLongUrl,
   setupSharedDoc,
   pause,
@@ -253,6 +254,24 @@ describe("useDocHandles", () => {
       onHandles(handle)
       return null
     }
+
+    it("adds a handle once an unavailable document becomes ready", async () => {
+      const { url, handle, ready, wrapper } = await setupLateDoc()
+      const onHandles = mockOnHandles()
+
+      render(<Component urls={[url]} onHandles={onHandles} />, { wrapper })
+
+      // The first lookup gives up and the map settles without the handle.
+      await act(() => pause(10))
+      expect(onHandles.mock.lastCall?.at(0)?.get(url)).toBeUndefined()
+
+      // The records arrive later, with nothing re-rendering the component.
+      act(() => ready())
+
+      await waitFor(() =>
+        expect(onHandles.mock.lastCall?.at(0)?.get(url)).toBe(handle)
+      )
+    })
 
     it("keys a loaded long URL's handle by the URL passed in", async () => {
       const { handle, wrapper } = await setupLongUrl()
