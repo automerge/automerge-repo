@@ -9,6 +9,10 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ### Breaking
 
+- Removed `addConnection()` and `acceptConnection()` from `SubductionBackend`
+  and `KeyhiveBackend`. Register adapters with `network` or `addNetworkAdapter()`;
+  adapters initiate and accept connections through `host.dial()` and `host.accept()`.
+  For direct access to the native node, `SubductionBackend.subduction` is unchanged.
 - Added an `unloaded` status to `QueryState`, reserved for unloading a
   document explicitly
 - Keyed `Presence` peer states by `senderId` and `originId` together, so a

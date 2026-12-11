@@ -32,6 +32,17 @@ it("rejects a relay key that is not 32 bytes", async () => {
   expect(() => backend.addRelay(new Uint8Array(31))).toThrow(/32 bytes/)
 })
 
+it("registers and removes network adapters without exposing the inner backend", async () => {
+  const { backend } = await createPeer()
+  const adapter = { start: vi.fn(), stop: vi.fn(async () => {}) }
+  backend.addNetworkAdapter(adapter)
+  expect(adapter.start).toHaveBeenCalledOnce()
+  await backend.removeNetworkAdapter(adapter)
+  await backend.close()
+  expect(adapter.stop).toHaveBeenCalledOnce()
+  expect(() => backend.addNetworkAdapter(adapter)).toThrow("closed")
+})
+
 it("passes a burst of stores to Subduction in a few batches", async () => {
   const peer = await createPeer()
   const repo = new Repo({ backend: peer.backend })

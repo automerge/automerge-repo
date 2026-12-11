@@ -42,7 +42,7 @@ Pass `backend` to `new Repo({ backend })`; see the
 
 - Initialize Subduction's WASM first. The package imports `@automerge/subduction/slim` and
   never initializes it
-- The backend starts its network adapters at construction and stops them in `close()`.
+- The backend starts the adapters in `network` at construction. `close()` removes all remaining adapters, including ones added later.
 - The in-memory signer and `DummySubductionStorageAdapter` do not survive restart. Inject a
   persistent signer if peer identity must.
 - Shut down in order: `repo.shutdown()` (which closes the backend), then `storage.close()`. If using the backend without a Repo, call `backend.close()` before `storage.close()`.
@@ -76,6 +76,17 @@ An adapter implements `SubductionStorageAdapterInterface`.
 
 - [automerge-repo-subduction-network-websocket](../automerge-repo-subduction-network-websocket/README.md):
   WebSocket client.
+
+Pass initial adapters as `network`, or add and remove them later by instance:
+
+```ts
+backend.addNetworkAdapter(adapter)
+await backend.removeNetworkAdapter(adapter)
+```
+
+Adding an active instance or removing an absent one does nothing. Removal waits
+for cleanup, even when it races backend shutdown. To reconnect after removing a
+built-in WebSocket adapter, add a fresh instance: its `stop()` is terminal.
 
 An adapter implements `start({ dial, accept })` and `stop()`. It can
 dial endpoints, listen for incoming transports, or do both. The backend does

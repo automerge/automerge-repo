@@ -5,41 +5,15 @@ import { sedimentreeId } from "@automerge/automerge-repo/sedimentree"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   SubductionBackend,
-  type SubductionConnect,
+  type NetworkAdapterHost,
   type SubductionNetworkAdapterInterface,
 } from "../src/index.js"
 import { runSubductionNetworkAdapterTests } from "../src/helpers/tests/subduction-network-adapter-tests.js"
 import { DummySubductionStorageAdapter } from "../src/helpers/DummySubductionStorageAdapter.js"
+import { LinkedAdapter } from "./linkedAdapter.js"
 import { PairedTransport } from "./transport.js"
 import { deferred } from "./storage.js"
 import { nodeOf } from "./native.js"
-
-const serviceName = "linked.test"
-
-/** Dials `remote` in-process once `hold` resolves; no reconnection. */
-class LinkedAdapter implements SubductionNetworkAdapterInterface {
-  readonly wires: PairedTransport[] = []
-  #stopped = deferred()
-  #isStopped = false
-  constructor(
-    private readonly remote?: SubductionBackend,
-    private readonly hold?: Promise<void>
-  ) {}
-  async start(connect: SubductionConnect): Promise<void> {
-    await Promise.race([this.hold, this.#stopped.promise])
-    if (this.#isStopped) throw new Error("Adapter stopped")
-    if (!this.remote) throw new Error("Remote unreachable")
-    const [local, remote] = PairedTransport.pair()
-    this.wires.push(local)
-    void this.remote.acceptConnection(remote, { serviceName }).catch(() => {})
-    await connect(local, { serviceName })
-  }
-  async stop(): Promise<void> {
-    this.#isStopped = true
-    this.#stopped.resolve()
-    await Promise.all(this.wires.map(wire => wire.disconnect()))
-  }
-}
 
 function backend(network?: SubductionNetworkAdapterInterface[]) {
   return new SubductionBackend({
@@ -148,6 +122,182 @@ describe("backend-owned network adapters", () => {
     )
   })
 
+  const audience = { serviceName: "registration.test" }
+  function listener() {
+    let host: NetworkAdapterHost
+    return {
+      start: vi.fn((h: NetworkAdapterHost) => {
+        host = h
+      }),
+      stop: vi.fn(async () => {}),
+      get host() {
+        return host
+      },
+    }
+  }
+
+  it("cancels an unretained dial and releases its lookup window", async () => {
+    const local = backend()
+    const localRepo = repo(local)
+    const attempt = Promise.withResolvers<AbortSignal>()
+    const opener = {
+      connect: vi.fn((signal: AbortSignal) => {
+        attempt.resolve(signal)
+        return new Promise<N.Transport>((_, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          })
+        )
+      }),
+    }
+    const adapter = {
+      start: vi.fn(({ dial }: NetworkAdapterHost) => {
+        dial(opener, { audience, retry: {}, settleAfterMilliseconds: 10_000 })
+      }),
+      stop: vi.fn(async () => {}),
+    }
+    local.addNetworkAdapter(adapter)
+    local.addNetworkAdapter(adapter)
+    expect(adapter.start).toHaveBeenCalledOnce()
+    const signal = await attempt.promise
+    const lookup = expect(
+      localRepo.find(generateAutomergeUrl())
+    ).rejects.toThrow("unavailable")
+    await Promise.all([local.removeNetworkAdapter(adapter), lookup])
+    expect(signal.aborted).toBe(true)
+    expect(opener.connect).toHaveBeenCalledOnce()
+    await local.removeNetworkAdapter(adapter)
+    expect(adapter.stop).toHaveBeenCalledOnce()
+  })
+
+  it("disconnects pending and authenticated accepts without dropping another link to the same peer", async () => {
+    const first = listener(),
+      second = listener()
+    const local = backend([first]),
+      remote = backend()
+    cleanup.push(
+      () => remote.close(),
+      () => local.close()
+    )
+    local.addNetworkAdapter(second)
+    async function connect(host: NetworkAdapterHost) {
+      const [a, b] = PairedTransport.pair()
+      await Promise.all([
+        host.accept(a, audience),
+        remote.subduction.connectTransport(b, audience),
+      ])
+      return a
+    }
+    const a = await connect(first.host),
+      b = await connect(second.host)
+    const [silent] = PairedTransport.pair()
+    const handshake = expect(
+      first.host.accept(silent, audience)
+    ).rejects.toThrow()
+    await local.removeNetworkAdapter(first)
+    await handshake
+    expect(a.disconnected).toBe(true)
+    expect(silent.disconnected).toBe(true)
+    expect(b.disconnected).toBe(false)
+    expect(await local.subduction.getConnectedPeerIds()).toEqual([
+      remote.peerId,
+    ])
+    await local.removeNetworkAdapter(second)
+    expect(b.disconnected).toBe(true)
+    await vi.waitFor(async () =>
+      expect(await local.subduction.getConnectedPeerIds()).toEqual([])
+    )
+  })
+
+  it("revokes the old host before stop and joins an in-progress removal on shutdown", async () => {
+    const adapter = listener(),
+      gate = Promise.withResolvers<void>()
+    adapter.stop.mockImplementation(() => gate.promise)
+    const local = backend([adapter])
+    const [pending] = PairedTransport.pair()
+    const handshake = expect(
+      adapter.host.accept(pending, audience)
+    ).rejects.toThrow()
+    const removed = local.removeNetworkAdapter(adapter)
+    expect(() => local.addNetworkAdapter(adapter)).toThrow(
+      "removal in progress"
+    )
+    const [late] = PairedTransport.pair()
+    await expect(adapter.host.accept(late, audience)).rejects.toThrow("removed")
+    expect(late.disconnected).toBe(true)
+    expect(() => adapter.host.dial({ connect: vi.fn() }, { audience })).toThrow(
+      "removed"
+    )
+    const closing = expect(local.close()).rejects.toThrow("close failed")
+    const failed = expect(removed).rejects.toThrow("removal failed")
+    await handshake // does not wait for stop to finish
+    gate.reject(new Error("stop failed"))
+    await Promise.all([closing, failed])
+    expect(adapter.stop).toHaveBeenCalledOnce()
+    expect(() => local.addNetworkAdapter(listener())).toThrow("closed")
+  })
+
+  it("keeps an old host revoked after the same adapter is registered again", async () => {
+    const local = backend(),
+      adapter = listener()
+    cleanup.push(() => local.close())
+    local.addNetworkAdapter(adapter)
+    const old = adapter.host
+    await local.removeNetworkAdapter(adapter)
+    local.addNetworkAdapter(adapter)
+    expect(() => old.dial({ connect: vi.fn() }, { audience })).toThrow(
+      "removed"
+    )
+    expect(adapter.host).not.toBe(old)
+    const [invalid] = PairedTransport.pair()
+    const disconnect = vi.spyOn(invalid, "disconnect")
+    await expect(
+      adapter.host.accept(invalid, { expectedPeerId: "invalid" })
+    ).rejects.toThrow()
+    await local.removeNetworkAdapter(adapter)
+    expect(disconnect).toHaveBeenCalledOnce()
+  })
+
+  it("rolls back a failed dynamic start without stopping other registrations", async () => {
+    const active = listener(),
+      broken = listener()
+    const local = backend([active])
+    cleanup.push(() => local.close())
+    const [wire] = PairedTransport.pair()
+    let handshake: Promise<unknown> | undefined
+    broken.start.mockImplementation(({ accept }) => {
+      handshake = expect(accept(wire, audience)).rejects.toThrow()
+      throw new Error("start failed")
+    })
+    expect(() => local.addNetworkAdapter(broken)).toThrow("start failed")
+    await local.removeNetworkAdapter(broken)
+    await handshake
+    expect(wire.disconnected).toBe(true)
+    expect(broken.stop).not.toHaveBeenCalled()
+    expect(active.stop).not.toHaveBeenCalled()
+  })
+
+  it("stops previously started adapters if a later admission fails", async () => {
+    const first = new LinkedAdapter(undefined, new Promise(() => {}))
+    const stop = vi.spyOn(first, "stop")
+    const invalid: SubductionNetworkAdapterInterface = {
+      start({ dial }) {
+        dial(
+          { connect: () => new Promise(() => {}) },
+          {
+            audience: { serviceName: "invalid" },
+            attemptTimeoutMilliseconds: 0,
+          }
+        )
+      },
+      stop: async () => {},
+    }
+    expect(() => backend([first, invalid])).toThrow()
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
+    await stop.mock.results[0].value
+    expect(first.wires).toHaveLength(0)
+  })
+
   it("stops its adapters on close and reports stop failures", async () => {
     const adapter = new LinkedAdapter()
     const stop = vi
@@ -162,7 +312,15 @@ describe("backend-owned network adapters", () => {
 
   it("unblocks pending lookups when closed while an adapter is connecting", async () => {
     const adapter: SubductionNetworkAdapterInterface = {
-      start: () => new Promise(() => {}),
+      start: ({ dial }) => {
+        dial(
+          { connect: () => new Promise(() => {}) },
+          {
+            audience: { serviceName: "offline" },
+            settleAfterMilliseconds: 10_000,
+          }
+        )
+      },
       stop: async () => {},
     }
     const b = backend([adapter])

@@ -1199,7 +1199,7 @@ describe("connected peers", () => {
     const [a, b] = peers
     const pair = PairedTransport.pair()
     try {
-      await connectBackends(a, b, pair)
+      await connectBackends(a.backend, b.backend, pair)
       const id = await a.backend.create([record(1)])
       // Same tick: accepted while create's round is still in flight.
       void a.backend.store(id, [record(2, [1])])
@@ -1223,7 +1223,7 @@ describe("connected peers", () => {
       // An open session syncs each new connection itself.
       const session = a.backend.open(id)
       await initial(session)
-      await connectBackends(a, b, pair)
+      await connectBackends(a.backend, b.backend, pair)
       // Same tick: accepted while the new connection's first round is in flight.
       void a.backend.store(id, [record(2, [1])])
       await vi.waitFor(

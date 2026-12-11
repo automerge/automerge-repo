@@ -81,7 +81,7 @@ describe("real native ephemerals", () => {
   ) {
     const pair = PairedTransport.pair()
     wires.push(...pair)
-    await connectBackends(a, b, pair)
+    await connectBackends(a.backend, b.backend, pair)
     // Ordered sends ensure native interest announcements have arrived.
     await Promise.all([
       nodeOf(a.backend).getConnectedPeerIds(),

@@ -171,7 +171,9 @@ describe.skipIf(!binary)("through a Subduction sync server", () => {
     // Leave without closing, as a reloaded page does: closing would also
     // save an archive of bob's whole keyhive.
     await bob.backend.flush()
-    await bob.inner.subduction.disconnectAll()
+    expect(await bob.inner.subduction.disconnectFromPeer(server.peerId)).toBe(
+      true
+    )
 
     const reloaded = await createPeer(bob.storage, { relays: [server.key] })
     const reloadedRepo = new Repo({ backend: reloaded.backend })

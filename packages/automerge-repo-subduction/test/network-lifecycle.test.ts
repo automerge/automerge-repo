@@ -157,7 +157,7 @@ describe("authenticated network failure and lifecycle barriers", () => {
   async function connect(a: Peer, b: Peer) {
     const pair = PairedTransport.pair()
     transports.push(...pair)
-    await connectBackends(a, b, pair)
+    await connectBackends(a.backend, b.backend, pair)
     return pair
   }
   async function settledConnection(a: Peer, b: Peer) {

@@ -66,11 +66,7 @@ export type TestPeer = Awaited<ReturnType<typeof createPeer>>
 /** Connect two peers directly. */
 export async function connect(a: TestPeer, b: TestPeer) {
   const wires = PairedTransport.pair()
-  await connectBackends(
-    { backend: a.backend, signer: a.signer },
-    { backend: b.backend, signer: b.signer },
-    wires
-  )
+  await connectBackends(a.inner, b.inner, wires)
   return { disconnect: () => wires[0].disconnect() }
 }
 
