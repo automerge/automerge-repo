@@ -29,6 +29,7 @@ import {
   groupWith,
   readerWithoutKeys,
   unseenCommit,
+  whenReady,
   type TestPeer,
 } from "./helpers.js"
 
@@ -128,6 +129,47 @@ describe("document membership through DocKeyhive", () => {
     const atBob = await bobRepo.find<Note>(handle.url)
     expect(atBob.doc()).toEqual({ text: "for the group" })
   }, 20000)
+
+  it("tells change listeners about keyhive state received from a peer", async () => {
+    const [alice, bob] = [await createPeer(), await createPeer()]
+    const handle = await (await repoOf(alice)).create<Note>({ text: "" })
+    const doc = handle.keyhive().documentId
+    const bobId = new Identifier(bob.backend.keyhive().id.toBytes())
+    const received = new Promise<void>(resolve => {
+      const stop = bob.backend.keyhive().onChange(async () => {
+        if (await bob.backend.keyhive().accessForDoc(bobId, doc)) resolve()
+      })
+      cleanup.push(async () => void stop())
+    })
+
+    await handle
+      .keyhive()
+      .addMemberFromContactCard(
+        await bob.backend.keyhive().getExistingContactCard(),
+        Power.read()
+      )
+    await link(alice, bob)
+    await received
+  }, 20000)
+
+  it("keeps imported prekey secrets across a reload", async () => {
+    const key = crypto.getRandomValues(new Uint8Array(32))
+    const issuer = await createPeer(undefined, { signingKey: key })
+    const card = await issuer.backend.keyhive().getExistingContactCard()
+    const secrets = await issuer.keyhive.exportPrekeySecrets()
+    await issuer.backend.close()
+    const alice = await createPeer()
+    const handle = await (await repoOf(alice)).create<Note>({ text: "shared" })
+    await handle.keyhive().addMemberFromContactCard(card, Power.read())
+    const holder = await createPeer(undefined, { signingKey: key })
+
+    await holder.backend.keyhive().importPrekeySecrets(secrets)
+    await holder.backend.flush()
+    const reloaded = await createPeer(holder.storage, { signingKey: key })
+    await link(alice, reloaded)
+    const atHolder = await whenReady<Note>(await repoOf(reloaded), handle.url)
+    expect(atHolder.doc()).toEqual({ text: "shared" })
+  }, 30000)
 
   it("resolves a revoked member's edits once access returns", async () => {
     const [alice, bob] = [await createPeer(), await createPeer()]

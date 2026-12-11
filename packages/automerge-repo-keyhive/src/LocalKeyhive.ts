@@ -46,6 +46,7 @@ export class LocalKeyhive {
   #changeCounter = 0
   onLocalChange?: () => void
   #access?: KeyhiveAccess
+  readonly #listeners = new Set<() => void>()
 
   private constructor(
     keyhive: Keyhive,
@@ -160,6 +161,26 @@ export class LocalKeyhive {
     })
   }
 
+  /**
+   * Add prekey secrets exported from another keyhive with the same signing
+   * key.
+   */
+  importPrekeySecrets(secrets: Uint8Array): Promise<void> {
+    return this.#change(async keyhive => {
+      await keyhive.importPrekeySecrets(secrets)
+      this.#prekeysChanged = true
+    })
+  }
+
+  /**
+   * Call `listener` after each batch of keyhive changes has been stored.
+   * Returns a function that removes `listener`.
+   */
+  onChange(listener: () => void): () => void {
+    this.#listeners.add(listener)
+    return () => this.#listeners.delete(listener)
+  }
+
   /** The documents this replica has access to. */
   reachableDocs(): Promise<Summary[]> {
     return this.queue.run(() => this.#keyhive.reachableDocs())
@@ -244,6 +265,16 @@ export class LocalKeyhive {
     })
   }
 
+  #notify(): void {
+    for (const listener of this.#listeners) {
+      try {
+        listener()
+      } catch (error) {
+        log.error("[LocalKeyhive] change listener failed:", error)
+      }
+    }
+  }
+
   /** Set keyhive's content heads for `id` to its stored heads. */
   async #setContentHeads(id: SedimentreeId): Promise<void> {
     const heads = (await this.storedHeads(id)).map(
@@ -278,6 +309,7 @@ export class LocalKeyhive {
       .run(async () => {
         this.#persistQueued = false
         await this.persist()
+        this.#notify()
       })
       .catch(error => log.error("[LocalKeyhive] persist failed:", error))
   }
