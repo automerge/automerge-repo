@@ -75,7 +75,7 @@ An adapter implements `SubductionStorageAdapterInterface`.
 ## Network adapters
 
 - [automerge-repo-subduction-network-websocket](../automerge-repo-subduction-network-websocket/README.md):
-  WebSocket client.
+  WebSocket client and listener.
 
 Pass initial adapters as `network`, or add and remove them later by instance:
 

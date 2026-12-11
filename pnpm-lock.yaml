@@ -447,6 +447,10 @@ importers:
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@26.1.0)(@vitest/coverage-v8@4.1.10)(@vitest/ui@4.1.10)(happy-dom@20.10.6)(vite@8.1.3(@types/node@26.1.0)(esbuild@0.28.0)(jiti@1.21.7)(tsx@4.23.0)(yaml@2.9.0))
 
   packages/automerge-repo-subduction-network-websocket:
+    dependencies:
+      '@automerge/subduction':
+        specifier: 'catalog:'
+        version: 0.29.0-automerge-repo-niceties.1
     devDependencies:
       '@automerge/automerge-repo':
         specifier: workspace:*
@@ -454,9 +458,6 @@ importers:
       '@automerge/automerge-repo-subduction':
         specifier: workspace:*
         version: link:../automerge-repo-subduction
-      '@automerge/subduction':
-        specifier: 'catalog:'
-        version: 0.29.0-automerge-repo-niceties.1
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.1
