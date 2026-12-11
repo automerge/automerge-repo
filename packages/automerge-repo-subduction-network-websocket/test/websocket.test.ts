@@ -1,12 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type Mock,
-} from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTransport } from "../src/websocket.js"
 
 class TestWebSocket {
@@ -25,12 +17,10 @@ class TestWebSocket {
 
 describe("owned WebSocket transport", () => {
   let abort: AbortController
-  let disconnected: Mock<(cause: unknown) => void>
   beforeEach(() => {
     vi.stubGlobal("WebSocket", TestWebSocket)
     TestWebSocket.sockets = []
     abort = new AbortController()
-    disconnected = vi.fn()
   })
   afterEach(() => {
     abort.abort()
@@ -38,11 +28,7 @@ describe("owned WebSocket transport", () => {
     vi.unstubAllGlobals()
   })
   function open() {
-    return openTransport(
-      new URL("ws://localhost:8080"),
-      abort.signal,
-      disconnected
-    )
+    return openTransport(new URL("ws://localhost:8080"), abort.signal)
   }
 
   it("resolves after open, buffers ordered binary frames, and disconnects once", async () => {
@@ -68,7 +54,6 @@ describe("owned WebSocket transport", () => {
     await transport.disconnect()
     abort.abort()
     expect(socket.close).toHaveBeenCalledOnce()
-    expect(disconnected).toHaveBeenCalledOnce()
     expect(callback).toHaveBeenCalledOnce()
     await expect(transport.sendBytes(new Uint8Array())).rejects.toThrow(
       "disconnected"
@@ -90,7 +75,6 @@ describe("owned WebSocket transport", () => {
     abort.abort(new Error("cancelled"))
     await pending
     expect(TestWebSocket.sockets[0].close).toHaveBeenCalledOnce()
-    expect(disconnected).toHaveBeenCalledOnce()
   })
 
   it("rejects a server close before open", async () => {

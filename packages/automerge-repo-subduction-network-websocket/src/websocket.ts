@@ -1,11 +1,9 @@
 import type * as N from "@automerge/subduction/slim"
 
-/** Own the socket so cancellation also interrupts the native handshake:
- * aborting closes it, failing any pending receive. */
+/** One fresh wire per native attempt. Aborting an unfinished open closes its socket. */
 export async function openTransport(
   url: URL,
-  signal: AbortSignal,
-  onDisconnect: (cause: unknown) => void
+  signal: AbortSignal
 ): Promise<N.Transport> {
   signal.throwIfAborted()
   const socket = new WebSocket(url)
@@ -34,7 +32,6 @@ export async function openTransport(
     frames.length = 0
     rejectOpen(cause)
     for (const receiver of receivers.splice(0)) receiver.reject(cause)
-    onDisconnect(cause)
     for (const callback of callbacks) callback()
     callbacks.clear()
   }
