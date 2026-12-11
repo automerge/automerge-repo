@@ -3,6 +3,13 @@ import { Repo } from "../src/Repo.js"
 import { MemoryBackend } from "../src/sedimentree/memory/MemoryBackend.js"
 import { trackSessions } from "./helpers/releases.js"
 import { gcAvailable, waitForGC } from "./helpers/flushGC.js"
+import { scriptedBackend } from "./helpers/scriptedBackend.js"
+import { next as A } from "@automerge/automerge"
+import { commitId } from "../src/sedimentree/index.js"
+import {
+  generateAutomergeUrl,
+  parseAutomergeUrl,
+} from "../src/automerge/url.js"
 
 type Doc = { count: number; items: { n: number }[] }
 
@@ -88,6 +95,53 @@ describe("repo.unload", () => {
       expect(handle.isUnloaded()).toBe(true)
     }
   )
+
+  it("tells no more listeners of a change once a listener unloads the document", async () => {
+    const { repo } = setup()
+    const handle = await created(repo)
+    const other = handle.sub("items")
+    handle.on("change", () => void repo.unload(handle.url))
+    const later = vi.fn()
+    handle.on("change", later)
+    other.on("change", later)
+    await handle.change(d => {
+      d.items.push({ n: 1 })
+    })
+    expect(handle.isUnloaded()).toBe(true)
+    expect(later).not.toHaveBeenCalled()
+  })
+
+  itGC("lets history received while loading be collected", async () => {
+    const scripted = scriptedBackend()
+    const repo = new Repo({ backend: scripted.backend })
+    repos.push(repo)
+    const { documentId } = parseAutomergeUrl(generateAutomergeUrl())
+    const query = repo.query(documentId)
+    const session = await scripted.session()
+    const received = await (async () => {
+      const [blob] = A.getAllChanges(A.from({ count: 1 }))
+      const change = A.decodeChange(blob)
+      await session.push({
+        type: "records",
+        phase: "initial",
+        sequence: 1,
+        records: [
+          {
+            kind: "commit",
+            id: commitId(change.hash),
+            parents: [],
+            blob,
+          },
+        ],
+      })
+      return new WeakRef(blob)
+    })()
+    // Still loading: the backend hasn't finished its scan.
+    expect(query.state().status).toBe("loading")
+    await repo.unload(documentId)
+    expect(await waitForGC(() => received.deref() === undefined)).toBe(true)
+    expect(query.state().status).toBe("unloaded")
+  })
 
   it("loads a new copy when the document is found again", async () => {
     const { repo } = setup()

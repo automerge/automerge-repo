@@ -372,6 +372,9 @@ export class Document {
    * in flight still settle; the Repo then releases the session. */
   unload(): void {
     this.#cancelScheduled()
+    // Records buffered while loading hold history too.
+    this.#initial = []
+    this.#due.clear()
     this.state.unload()
   }
 

@@ -157,6 +157,10 @@ export class DocumentState {
     this.#events = []
     this.query.unloaded()
     this.listeners.emitAll("unload", handle => ({ handle }))
+    // Nothing more reaches them, including the rest of a change being
+    // delivered when a listener unloaded the document.
+    this.listeners.removeEvery()
+    this.#headsSubscribers.clear()
   }
 
   /** Throws once unloaded: the state is gone. */
@@ -332,6 +336,8 @@ export class DocumentState {
         { writableOnly: true }
       )
       for (const fn of [...this.#headsSubscribers]) {
+        // Skip one removed meanwhile, e.g. by an unload.
+        if (!this.#headsSubscribers.has(fn)) continue
         try {
           fn()
         } catch (e) {

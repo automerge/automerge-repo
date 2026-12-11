@@ -95,23 +95,20 @@ export function useDocumentsIn(
     handleMap.forEach((handle, id) => {
       // Unloaded since this render: the next render drops it.
       if (handle && !handle.isUnloaded()) {
-        const onChange = () => {
+        // Read when React applies the update: by then it may be unloaded.
+        const update = () =>
           setDocMap(prev => {
             const next = new Map(prev)
-            next.set(id, handle.doc())
+            const doc = docOf(handle)
+            if (doc === undefined) next.delete(id)
+            else next.set(id, doc)
             return next
           })
-        }
-
         // Initial state
-        setDocMap(prev => {
-          const next = new Map(prev)
-          next.set(id, handle.doc())
-          return next
-        })
+        update()
 
-        handle.on("change", onChange)
-        listeners.set(id, onChange)
+        handle.on("change", update)
+        listeners.set(id, update)
       }
     })
 

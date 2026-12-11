@@ -459,6 +459,57 @@ describe("unloaded documents", () => {
       expect(result.current).toBeUndefined()
     })
 
+  for (const [name, use] of [
+    ["useDocument", (url: AutomergeUrl) => useDocument<Doc>(url)[0]],
+    [
+      "useDocuments",
+      (url: AutomergeUrl) =>
+        useDocuments<Doc>([url], { suspense: false })[0].get(url),
+    ],
+  ] as const)
+    it(`${name} gives no document when changed, then unloaded, in one update`, async () => {
+      const { repo } = trackedRepo()
+      const handle = await repo.create<Doc>({ foo: "bar" })
+      const { result } = renderHook(() => use(handle.url), {
+        wrapper: wrapperOf(repo),
+      })
+      expect(await until(() => result.current !== undefined)).toBe(true)
+      await act(async () => {
+        await handle.change(d => {
+          d.foo = "baz"
+        })
+        await handle.change(d => {
+          d.foo = "qux"
+        })
+        await repo.unload(handle.url)
+      })
+      expect(result.current).toBeUndefined()
+    })
+
+  itGC(
+    "useDocument with suspense keeps no copy of an unloaded document",
+    async () => {
+      const { repo } = trackedRepo()
+      const handle = await repo.create<Doc>({ foo: "bar" })
+      const snapshot = new WeakRef(handle.doc())
+      const Component = () => {
+        useDocument<Doc>(handle.url, { suspense: true })
+        return null
+      }
+      render(
+        <Suspense fallback={null}>
+          <Component />
+        </Suspense>,
+        { wrapper: wrapperOf(repo) }
+      )
+      await act(nextTask)
+      await act(() => repo.unload(handle.url))
+      expect(await collectUntil(() => snapshot.deref() === undefined)).toBe(
+        true
+      )
+    }
+  )
+
   describe("unmounting stops watching for the document to load again", () => {
     const Suspended = (props: PropsWithChildren) => (
       <Suspense fallback={null}>{props.children}</Suspense>

@@ -34,7 +34,8 @@ export interface CoreHandleEvents<V = unknown, H = AnyHandle> {
   change: (payload: { handle: H; doc: V | undefined }) => void
   delete: (payload: { handle: H }) => void
   /** The document was unloaded with `repo.unload()`. Its state is dropped:
-   * reading or changing it through the handle then throws. */
+   * reading or changing it through the handle then throws. The handle's
+   * listeners are removed after this event. */
   unload: (payload: { handle: H }) => void
   /**
    * A peer reported its heads. Reports received before the handle is ready

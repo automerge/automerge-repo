@@ -67,10 +67,15 @@ export class Listeners {
     return this.#listeners.size
   }
 
+  removeEvery(): void {
+    this.#listeners.clear()
+  }
+
   /**
    * Deliver `event` on `handle` to its listeners, from a snapshot. A
-   * `once` callback is removed just before it runs, unless re-added as
-   * permanent meanwhile. Swallows per-listener exceptions.
+   * callback removed meanwhile is skipped; a `once` callback is removed just
+   * before it runs, unless re-added as permanent meanwhile. Swallows
+   * per-listener exceptions.
    */
   emit(
     handle: Handle<any, any, any>,
@@ -81,8 +86,9 @@ export class Listeners {
     if (!s?.size) return false
     for (const fn of [...s.keys()]) {
       // Read live: the event's map is replaced if it empties mid-dispatch.
-      if (this.#listeners.get(handle)?.get(event)?.get(fn))
-        this.remove(handle, event, fn)
+      const once = this.#listeners.get(handle)?.get(event)?.get(fn)
+      if (once === undefined) continue
+      if (once) this.remove(handle, event, fn)
       try {
         fn(payload)
       } catch (e) {
