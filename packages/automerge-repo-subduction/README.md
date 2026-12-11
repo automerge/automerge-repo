@@ -77,8 +77,28 @@ An adapter implements `SubductionStorageAdapterInterface`.
 - [automerge-repo-subduction-network-websocket](../automerge-repo-subduction-network-websocket/README.md):
   WebSocket client.
 
-An adapter implements `SubductionNetworkAdapterInterface`. It only supplies byte transports;
-Subduction authenticates them and drives all traffic.
+An adapter implements `start({ dial, accept })` and `stop()`. It can
+dial endpoints, listen for incoming transports, or do both. The backend does
+not await `start`: register startup dials and listeners before returning, not
+after an `await`. If `start` throws, undo any partial adapter-local setup; the backend only
+calls `stop` on adapters whose `start` returned successfully.
+
+- **Dial:** during `start`, synchronously register configured outbound endpoints
+  with `dial(opener, options)`. Each opener supplies a fresh byte transport for
+  one attempt. The node owns retries and bounded startup and recovery windows.
+  Keep the returned handle only if you need status, retry, or early close.
+- **Listen:** attach a handler during `start`. For each incoming open transport,
+  call `accept(transport, audience)`. The promise resolves to the peer
+  ID after responder authentication and registration. A passive listener does
+  not keep document lookups searching while it waits for a connection.
+
+The host belongs to one registration. When it is removed, the backend closes
+its dials and disconnects every wire handed to `accept`, even if authentication
+is still pending. A late `dial` throws; a late `accept` disconnects the offered
+wire and rejects. An adapter's `stop()` only needs to detach listeners and
+release resources it hasn't handed to the host. Advanced callers can still use
+`backend.subduction` directly; connections made that way do not belong to an
+adapter and are not closed when an adapter is removed.
 
 ## Document IDs
 

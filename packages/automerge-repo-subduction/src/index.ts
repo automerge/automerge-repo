@@ -50,7 +50,8 @@ export {
 } from "./ephemeral.js"
 export type { SubductionStorageAdapterInterface } from "./storage/SubductionStorageAdapterInterface.js"
 export type {
-  SubductionConnect,
+  NetworkAdapterHost,
+  SubductionDial,
   SubductionNetworkAdapterInterface,
 } from "./network/SubductionNetworkAdapterInterface.js"
 /** Keep alive through backend.close(). Requires a valid Ed25519 verifying

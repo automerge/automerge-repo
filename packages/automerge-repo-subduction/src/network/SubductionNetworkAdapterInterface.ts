@@ -1,27 +1,24 @@
 import type * as N from "@automerge/subduction/slim"
 
-/** Authenticate an outgoing transport with the backend's signer and register
- * it; resolves to the remote peer ID. Subduction then drives all traffic over
- * the transport until it disconnects. */
-export type SubductionConnect = (
-  transport: N.Transport,
-  audience: N.TransportAudience
-) => Promise<string>
+/** Scoped to one adapter registration. Removal closes all its dials and
+ * disconnects all wires handed to accept, including pending handshakes. */
+export interface NetworkAdapterHost {
+  /** Throws if this registration is no longer active. */
+  dial: N.Subduction["dial"]
+  /** Takes ownership of a fresh inbound wire immediately. After removal,
+   * disconnects the offered wire and rejects. */
+  accept: N.Subduction["acceptTransport"]
+}
+export type SubductionDial = NetworkAdapterHost["dial"]
 
-/** Supplies transports to a Subduction backend, which owns its lifecycle.
- *
- * @remarks
- * The backend calls `start` once at construction and `stop` once on close.
- * Adapters only produce transports; they never handle messages.
- */
 export interface SubductionNetworkAdapterInterface {
-  /** Start connecting, including any later reconnection. Settles once the
-   * first attempt has: resolves when connected, rejects when it failed. Must
-   * settle, as the backend waits on it before deciding a document is
-   * unavailable. */
-  start(connect: SubductionConnect): Promise<void>
+  /** Register startup dials and attach listeners before returning; the backend
+   * does not await start. Listeners pass each arriving wire to accept.
+   * If start throws, undo any partial adapter-local setup: the backend only stops adapters
+   * that started successfully. */
+  start(host: NetworkAdapterHost): void
 
-  /** Stop retries, cancel attempts and close this adapter's transports;
-   * resolves once cleanup is complete. Never calls `connect` afterwards. */
+  /** Detach listeners and release adapter-local resources. The backend
+   * closes this registration's network resources concurrently with stop. */
   stop(): Promise<void>
 }
