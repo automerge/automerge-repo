@@ -12,25 +12,22 @@ vi.mock("../src/websocket.js", () => ({ openTransport }))
 
 function connectTo(remoteBackend: SubductionBackend) {
   const wires: PairedTransport[] = []
-  openTransport
-    .mockReset()
-    .mockImplementation(async (url: URL, signal, disconnect) => {
-      const [a, b] = PairedTransport.pair()
-      wires.push(a)
-      const abort = () => {
-        void a.disconnect()
-      }
-      signal.addEventListener("abort", abort, { once: true })
-      a.onDisconnect(() => {
-        signal.removeEventListener("abort", abort)
-        disconnect(new Error("Test wire disconnected"))
-      })
-      // The local peer discovers the remote by the server's service name.
-      void remoteBackend
-        .acceptConnection(b, { serviceName: url.host })
-        .catch(() => {})
-      return a
+  openTransport.mockReset().mockImplementation(async (url: URL, signal) => {
+    const [a, b] = PairedTransport.pair()
+    wires.push(a)
+    const abort = () => {
+      void a.disconnect()
+    }
+    signal.addEventListener("abort", abort, { once: true })
+    a.onDisconnect(() => {
+      signal.removeEventListener("abort", abort)
     })
+    // The local peer discovers the remote by the server's service name.
+    void remoteBackend.subduction
+      .acceptTransport(b, { serviceName: url.host })
+      .catch(() => {})
+    return a
+  })
   return wires
 }
 
@@ -45,11 +42,11 @@ it("syncs through real native handshakes and keeps the connection across deleteL
   })
   const local = new SubductionBackend({
     storage: new DummySubductionStorageAdapter(),
-    network: [adapter],
   })
   const localRepo = new Repo({ backend: local })
   const remoteRepo = new Repo({ backend: remoteBackend })
   try {
+    local.addNetworkAdapter(adapter)
     await adapter.connected()
     const handle = await localRepo.create({ count: 0 })
     const remoteHandle = await remoteRepo.find<{ count: number }>(
@@ -67,8 +64,7 @@ it("syncs through real native handshakes and keeps the connection across deleteL
       },
       { timeout: 10_000 }
     )
-    await localRepo.shutdown()
-    await local.close()
+    await local.removeNetworkAdapter(adapter)
     expect(adapter.status).toBe("closed")
   } finally {
     await Promise.all([localRepo.shutdown(), remoteRepo.shutdown()])
@@ -93,15 +89,12 @@ it("completes onboarding while an unrelated deletion runs", async () => {
   const entered = new Promise<void>(resolve => {
     enter = resolve
   })
-  // The backend starts its adapter on construction; pause onboarding first.
-  const add = SubductionBackend.prototype.addConnection
-  vi.spyOn(SubductionBackend.prototype, "addConnection").mockImplementationOnce(
-    async function (this: SubductionBackend, transport, audience) {
-      enter()
-      await paused
-      return add.call(this, transport, audience)
-    }
-  )
+  const open = openTransport.getMockImplementation()!
+  openTransport.mockImplementationOnce(async (...args) => {
+    enter()
+    await paused
+    return open(...args)
+  })
   const adapter = new WebSocketNetworkAdapter("ws://localhost:8080", {
     retry: { initialMs: 10, maxMs: 50 },
   })
