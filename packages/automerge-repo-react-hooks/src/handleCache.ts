@@ -52,15 +52,16 @@ export function settledHandle(
   }
 }
 
-/** The cached lookup for `key`. A lookup whose document has been deleted
- * since is dropped, so a new lookup reports the deletion instead of handing
- * out the deleted handle. */
+/** The cached lookup for `key`. A lookup whose document has been deleted or
+ * unloaded since is dropped, so a new lookup reports the deletion, or loads
+ * the document again, instead of handing out the old handle. */
 export function cachedLookup(
   cache: HandleCache,
   key: string
 ): PromiseWrapper<DocHandle<unknown>> | undefined {
   const wrapper = cache.get(key)
-  if (wrapper && settledHandle(wrapper)?.isDeleted()) {
+  const handle = wrapper && settledHandle(wrapper)
+  if (handle && (handle.isDeleted() || handle.isUnloaded())) {
     cache.delete(key)
     return undefined
   }

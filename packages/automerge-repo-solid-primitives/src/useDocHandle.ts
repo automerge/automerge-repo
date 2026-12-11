@@ -10,6 +10,9 @@ import type {
 import {
   createEffect,
   createResource,
+  createSignal,
+  onCleanup,
+  untrack,
   useContext,
   type Resource,
 } from "solid-js"
@@ -78,9 +81,28 @@ export function useDocHandleIn(
     return state.status === "ready" ? (state.handle as AnyHandle) : undefined
   }
 
-  const [handle, { mutate }] = createResource(
+  // After `repo.unload()`: no handle until something else loads the document
+  // again (e.g. `repo.find()` to recover it), then the new one. Never loads it
+  // itself, which would undo the unload.
+  const [unloaded, setUnloaded] = createSignal<AnyHandle["documentId"]>()
+
+  const [handle, { mutate, refetch }] = createResource(
     url,
-    url => repo.find(url, docTypeOptions) as Promise<AnyHandle>,
+    async (requested): Promise<AnyHandle | undefined> => {
+      const query = repo.query(requested, docTypeOptions)
+      try {
+        return (await repo.find(requested, docTypeOptions)) as AnyHandle
+      } catch (error) {
+        if (query.state().status !== "unloaded") throw error
+        // Unloaded while loading: as after any unload, unless the URL has
+        // changed since.
+        if (
+          untrack(() => (typeof url == "function" ? url() : url)) === requested
+        )
+          setUnloaded(query.documentId)
+        return undefined
+      }
+    },
     { initialValue: getExistingHandle() }
   )
 
@@ -89,6 +111,38 @@ export function useDocHandleIn(
     if (!unwrappedURL) {
       mutate()
     }
+  })
+
+  createEffect(() => {
+    const current = handle()
+    if (!current) return
+    const onUnload = () => {
+      setUnloaded(current.documentId)
+      mutate()
+    }
+    // Unloaded already: a lookup that settled after the unload.
+    if (current.isUnloaded()) return onUnload()
+    current.on("unload", onUnload)
+    onCleanup(() => current.off("unload", onUnload))
+  })
+  createEffect(() => {
+    const documentId = unloaded()
+    if (!documentId) return
+    const loadedAgain = () => {
+      setUnloaded()
+      void refetch()
+    }
+    const onDocument = ({ handle }: { handle: { documentId: string } }) => {
+      if (handle.documentId === documentId) loadedAgain()
+    }
+    repo.on("document", onDocument)
+    onCleanup(() => repo.off("document", onDocument))
+    if (repo.handles[documentId]?.isReady()) loadedAgain()
+  })
+  // A new URL is a new lookup.
+  createEffect(() => {
+    void (typeof url == "function" ? url() : url)
+    setUnloaded()
   })
 
   return handle

@@ -9,8 +9,8 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ### Breaking
 
-- Added an `unloaded` status to `QueryState`, reserved for unloading a
-  document explicitly
+- Added an `unloaded` status to `QueryState`, for documents unloaded with
+  `repo.unload()`.
 - Keyed `Presence` peer states by `senderId` and `originId` together, so a
   peer cannot update or remove another peer's entry by claiming its
   `originId`. Keys are opaque; build one with `peerStateKey`. The `pruning`
@@ -34,6 +34,19 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
   every document opened.
 - The `document` event fires each time a document is loaded, so a document
   unloaded and found again is announced again.
+
+### Added
+
+- `repo.unload(id)` unloads a document now, freeing its memory even while its
+  handles are held: they emit `unload`, reading or changing the document
+  through them throws, and its query becomes `unloaded`. The Repo emits `unload-document`. `handle.isUnloaded()`
+  reports it.
+  To recover a document whose save failed, unload it and `find()` it again;
+  its unsaved edits are lost.
+- The React hooks and Solid's `useDocHandle` give no handle for a document
+  unloaded while mounted (`useDocHandle` with suspense suspends), without
+  loading it again themselves; once something else loads it, they give the
+  new handle. A Svelte store's value becomes `null`.
 
 ### Changed
 

@@ -652,7 +652,6 @@ describe("DocHandle", () => {
         "inState",
         "whenReady",
         "getRemoteHeads",
-        "isUnloaded",
         "begin",
         "doneLoading",
         "unavailable",

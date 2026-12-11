@@ -112,6 +112,15 @@ describe("handle listeners", () => {
     expect(handle.listenerCount("change")).toBe(1)
   })
 
+  it("does not call a listener that an earlier one removed", async () => {
+    const { handle, edit } = setup()
+    const second = vi.fn()
+    handle.on("change", () => handle.off("change", second))
+    handle.on("change", second)
+    await edit()
+    expect(second).not.toHaveBeenCalled()
+  })
+
   it("keeps running listeners after one throws, logging the error", () => {
     const error = vi.fn()
     setLoggerFactory(() => ({ ...console, error }))

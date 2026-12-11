@@ -11,7 +11,7 @@ import {
   renderHook,
   screen,
 } from "@testing-library/react"
-import React, { Suspense, type PropsWithChildren } from "react"
+import React, { Suspense, useLayoutEffect, type PropsWithChildren } from "react"
 import { ErrorBoundary } from "react-error-boundary"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import "@testing-library/jest-dom"
@@ -22,6 +22,7 @@ import { wrapPromise } from "../src/wrapPromise"
 import { useDocHandle } from "../src/useDocHandle"
 import { useDocHandles } from "../src/useDocHandles"
 import { useDocument } from "../src/useDocument"
+import { useDocuments } from "../src/useDocuments"
 import { RepoContext } from "../src/useRepo"
 import {
   flushGC,
@@ -292,5 +293,295 @@ describe("document release", () => {
     rerender({ id: undefined })
     vi.advanceTimersByTime(SETTLED_LOOKUP_MS)
     expect(await collectUntil(() => open() === 0)).toBe(true)
+  })
+})
+
+describe("unloaded documents", () => {
+  const wrapperOf =
+    (repo: Repo) =>
+    ({ children }: PropsWithChildren) => (
+      <RepoContext.Provider value={repo}>{children}</RepoContext.Provider>
+    )
+
+  it("useDocHandle returns undefined, without looking the document up again", async () => {
+    const { repo } = trackedRepo()
+    const url = await created(repo)
+    const wrapper = wrapperOf(repo)
+    const { result } = renderHook(() => useDocHandle(url), { wrapper })
+    expect(await until(() => result.current !== undefined)).toBe(true)
+    const find = vi.spyOn(repo, "find")
+    const query = vi.spyOn(repo, "query")
+    await act(() => repo.unload(url))
+    expect(result.current).toBeUndefined()
+    expect(find).not.toHaveBeenCalled()
+    expect(query).not.toHaveBeenCalled()
+    // A component mounting later loads it again.
+    const later = renderHook(() => useDocHandle(url), { wrapper })
+    expect(await until(() => later.result.current !== undefined)).toBe(true)
+    expect(later.result.current?.isUnloaded()).toBe(false)
+  })
+
+  it("useDocHandle gives the document's current handle while it is loaded, and none while unloaded", async () => {
+    const { repo } = trackedRepo()
+    const handle = await repo.create<Doc>({ foo: "bar" })
+    const { url, documentId } = handle
+    const { result } = renderHook(() => useDocHandle(url), {
+      wrapper: wrapperOf(repo),
+    })
+    expect(await until(() => result.current !== undefined)).toBe(true)
+    await act(() => repo.unload(url))
+    expect(result.current).toBeUndefined()
+    // Loaded again elsewhere, e.g. to recover it.
+    await act(() => repo.find(url))
+    expect(result.current).toBeDefined()
+    expect(result.current).not.toBe(handle)
+    expect(result.current?.isUnloaded()).toBe(false)
+    // Loaded and unloaded again within one update.
+    await act(async () => {
+      await repo.unload(url)
+      await repo.find(url)
+      await repo.unload(url)
+    })
+    await act(nextTask)
+    expect(result.current).toBeUndefined()
+    expect(repo.handles[documentId]).toBeUndefined()
+  })
+
+  it("useDocHandle with suspense suspends while unloaded", async () => {
+    const { repo } = trackedRepo()
+    const url = await created(repo)
+    const Component = () => {
+      const handle = useDocHandle<Doc>(url, { suspense: true })
+      return <div data-testid="value">{handle.doc()?.foo}</div>
+    }
+    render(
+      <Suspense fallback={<div data-testid="fallback" />}>
+        <Component />
+      </Suspense>,
+      { wrapper: wrapperOf(repo) }
+    )
+    const suspended = () => screen.queryByTestId("fallback") !== null
+    expect(await until(() => screen.queryByTestId("value") !== null)).toBe(true)
+    expect(suspended()).toBe(false)
+    await act(() => repo.unload(url))
+    expect(await until(suspended)).toBe(true)
+    await act(() => repo.find(url))
+    expect(await until(() => !suspended())).toBe(true)
+    expect(screen.getByTestId("value")).toHaveTextContent("bar")
+  })
+
+  it("useDocHandles maps an unloaded document to undefined", async () => {
+    const { repo } = trackedRepo()
+    const url = await created(repo)
+    const { result } = renderHook(() => useDocHandles([url]), {
+      wrapper: wrapperOf(repo),
+    })
+    expect(await until(() => result.current.get(url) !== undefined)).toBe(true)
+    const find = vi.spyOn(repo, "find")
+    await act(() => repo.unload(url))
+    expect(result.current.get(url)).toBeUndefined()
+    expect(find).not.toHaveBeenCalled()
+    find.mockRestore()
+    // Recovering: load the document again.
+    await act(() => repo.find(url))
+    expect(result.current.get(url)?.isUnloaded()).toBe(false)
+  })
+
+  it("useDocuments drops an unloaded document", async () => {
+    const { repo } = trackedRepo()
+    const url = await created(repo)
+    let renders = 0
+    const { result } = renderHook(
+      () => {
+        renders++
+        return useDocuments<Doc>([url], { suspense: false })
+      },
+      { wrapper: wrapperOf(repo) }
+    )
+    expect(await until(() => result.current[0].get(url) !== undefined)).toBe(
+      true
+    )
+    await act(() => repo.unload(url))
+    // It settles, without further renders.
+    await act(nextTask)
+    const settled = renders
+    await act(nextTask)
+    expect(renders).toBe(settled)
+    expect(result.current[0].has(url)).toBe(false)
+  })
+
+  it("useDocHandle returns undefined for a document unloaded during its first render", async () => {
+    const { repo } = trackedRepo()
+    const url = await created(repo)
+    let unloading: Promise<void> | undefined
+    const { result } = renderHook(
+      () => {
+        const handle = useDocHandle(url)
+        useLayoutEffect(() => {
+          unloading = repo.unload(url)
+        }, [])
+        return handle
+      },
+      { wrapper: wrapperOf(repo) }
+    )
+    await act(async () => {
+      await unloading
+    })
+    expect(result.current).toBeUndefined()
+  })
+
+  for (const [name, use] of [
+    ["useDocument", (url: AutomergeUrl) => useDocument<Doc>(url)[0]],
+    [
+      "useDocuments",
+      (url: AutomergeUrl) =>
+        useDocuments<Doc>([url], { suspense: false })[0].get(url),
+    ],
+  ] as const)
+    it(`${name} gives no document for one unloaded during its first render`, async () => {
+      const { repo } = trackedRepo()
+      const url = await created(repo)
+      let unloading: Promise<void> | undefined
+      const { result } = renderHook(
+        () => {
+          const doc = use(url)
+          useLayoutEffect(() => {
+            unloading = repo.unload(url)
+          }, [])
+          return doc
+        },
+        { wrapper: wrapperOf(repo) }
+      )
+      await act(async () => {
+        await unloading
+      })
+      await act(nextTask)
+      expect(result.current).toBeUndefined()
+    })
+
+  for (const [name, use] of [
+    ["useDocument", (url: AutomergeUrl) => useDocument<Doc>(url)[0]],
+    [
+      "useDocuments",
+      (url: AutomergeUrl) =>
+        useDocuments<Doc>([url], { suspense: false })[0].get(url),
+    ],
+  ] as const)
+    it(`${name} gives no document when changed, then unloaded, in one update`, async () => {
+      const { repo } = trackedRepo()
+      const handle = await repo.create<Doc>({ foo: "bar" })
+      const { result } = renderHook(() => use(handle.url), {
+        wrapper: wrapperOf(repo),
+      })
+      expect(await until(() => result.current !== undefined)).toBe(true)
+      await act(async () => {
+        await handle.change(d => {
+          d.foo = "baz"
+        })
+        await handle.change(d => {
+          d.foo = "qux"
+        })
+        await repo.unload(handle.url)
+      })
+      expect(result.current).toBeUndefined()
+    })
+
+  itGC(
+    "useDocument with suspense keeps no copy of an unloaded document",
+    async () => {
+      const { repo } = trackedRepo()
+      const handle = await repo.create<Doc>({ foo: "bar" })
+      const snapshot = new WeakRef(handle.doc())
+      const Component = () => {
+        useDocument<Doc>(handle.url, { suspense: true })
+        return null
+      }
+      render(
+        <Suspense fallback={null}>
+          <Component />
+        </Suspense>,
+        { wrapper: wrapperOf(repo) }
+      )
+      await act(nextTask)
+      await act(() => repo.unload(handle.url))
+      expect(await collectUntil(() => snapshot.deref() === undefined)).toBe(
+        true
+      )
+    }
+  )
+
+  describe("unmounting stops watching for the document to load again", () => {
+    const Suspended = (props: PropsWithChildren) => (
+      <Suspense fallback={null}>{props.children}</Suspense>
+    )
+    // Another resource in the same component that never settles.
+    const pending = new Promise<never>(() => {})
+    const cases: {
+      name: string
+      mount: (repo: Repo, url: AutomergeUrl) => ReturnType<typeof renderHook>
+      // A render after the unload.
+      unloaded?: (
+        view: ReturnType<typeof renderHook>,
+        url: AutomergeUrl
+      ) => void
+    }[] = [
+      {
+        name: "useDocHandle",
+        mount: (repo, url) =>
+          renderHook(() => useDocHandle(url), { wrapper: wrapperOf(repo) }),
+      },
+      {
+        name: "useDocHandle with suspense",
+        mount: (repo, url) =>
+          renderHook(() => useDocHandle(url, { suspense: true }), {
+            wrapper: ({ children }) =>
+              wrapperOf(repo)({ children: <Suspended>{children}</Suspended> }),
+          }),
+      },
+      {
+        name: "useDocHandle with suspense, suspended by another resource",
+        mount: (repo, url) => {
+          const view = renderHook(
+            ({ id }: { id?: AutomergeUrl }) => {
+              const handle = useDocHandle(id, { suspense: true } as {
+                suspense: false
+              })
+              if (id) throw pending
+              return handle
+            },
+            {
+              initialProps: {},
+              wrapper: ({ children }) =>
+                wrapperOf(repo)({
+                  children: <Suspended>{children}</Suspended>,
+                }),
+            }
+          )
+          view.rerender({ id: url })
+          return view as ReturnType<typeof renderHook>
+        },
+        unloaded: (view, url) => view.rerender({ id: url }),
+      },
+      {
+        name: "useDocHandles, with two URLs for one document",
+        mount: (repo, url) =>
+          renderHook(() => useDocHandles([url, `${url}/` as AutomergeUrl]), {
+            wrapper: wrapperOf(repo),
+          }),
+      },
+    ]
+    for (const { name, mount, unloaded } of cases)
+      it(name, async () => {
+        const { repo } = trackedRepo()
+        const url = await created(repo)
+        const before = repo.listenerCount("document")
+        const view = mount(repo, url)
+        await act(nextTask)
+        await act(() => repo.unload(url))
+        unloaded?.(view, url)
+        expect(repo.listenerCount("document")).toBeGreaterThan(before)
+        view.unmount()
+        expect(repo.listenerCount("document")).toBe(before)
+      })
   })
 })

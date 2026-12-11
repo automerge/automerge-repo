@@ -368,6 +368,16 @@ export class Document {
     this.state.close()
   }
 
+  /** Stop edits and settle the query as unloaded, telling handles. Stores
+   * in flight still settle; the Repo then releases the session. */
+  unload(): void {
+    this.#cancelScheduled()
+    // Records buffered while loading hold history too.
+    this.#initial = []
+    this.#due.clear()
+    this.state.unload()
+  }
+
   /** Stop edits and stores, settle the query as deleted, and notify handles. */
   markDeleted(): void {
     this.close()

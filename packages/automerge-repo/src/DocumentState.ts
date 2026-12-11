@@ -57,6 +57,8 @@ export class DocumentState {
 
   /** Set by {@link DocumentState.delete}. */
   deleted = false
+  /** Set by {@link DocumentState.unload}. */
+  unloaded = false
   #closed = false
   /** The first failed local write; once set, local edits are rejected. */
   writeFailure?: { error: unknown }
@@ -115,6 +117,7 @@ export class DocumentState {
 
   /** The doc type's current state, made empty on first need. */
   get current(): unknown {
+    this.assertLoaded()
     if (this.#current === undefined)
       this.#current = this.docType.apply(undefined, [])
     return this.#current
@@ -141,6 +144,28 @@ export class DocumentState {
     // Settle acquisition before delete listeners can synchronously find the ID.
     this.query.deleted()
     this.listeners.emitAll("delete", handle => ({ handle }))
+  }
+
+  /** Close, drop the state so it can be collected, settle the query as
+   * unloaded, then notify every handle. Reads then throw. */
+  unload(): void {
+    if (this.unloaded || this.deleted) return
+    this.unloaded = true
+    this.close()
+    this.#current = undefined
+    // Undelivered changes hold states too.
+    this.#events = []
+    this.query.unloaded()
+    this.listeners.emitAll("unload", handle => ({ handle }))
+    // Nothing more reaches them, including the rest of a change being
+    // delivered when a listener unloaded the document.
+    this.listeners.removeEvery()
+    this.#headsSubscribers.clear()
+  }
+
+  /** Throws once unloaded: the state is gone. */
+  assertLoaded(): void {
+    if (this.unloaded) throw new Error("Document is unloaded")
   }
 
   /** The current state, without making an empty one. */
@@ -217,6 +242,7 @@ export class DocumentState {
    * don't recompute them.
    */
   viewAt(heads: UrlHeads | undefined): unknown {
+    this.assertLoaded()
     if (!heads) return this.current
     const docType = this.docType
     if (!docType.view)
@@ -240,7 +266,10 @@ export class DocumentState {
     options: { incoming?: boolean; compact?: boolean } = {}
   ): Promise<void> {
     if (this.deleted) throw new Error("Document is deleted")
-    if (this.closed) throw new Error("Document is closed")
+    if (this.closed)
+      throw new Error(
+        this.unloaded ? "Document is unloaded" : "Document is closed"
+      )
     if (!options.incoming && !this.ready)
       throw new Error("Document is not ready")
     if (!options.incoming && this.writeFailure)
@@ -307,6 +336,8 @@ export class DocumentState {
         { writableOnly: true }
       )
       for (const fn of [...this.#headsSubscribers]) {
+        // Skip one removed meanwhile, e.g. by an unload.
+        if (!this.#headsSubscribers.has(fn)) continue
         try {
           fn()
         } catch (e) {

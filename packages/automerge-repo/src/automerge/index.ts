@@ -7,6 +7,7 @@ export type {
   DocHandleEncodedChangePayload,
   DocHandleHeadsChangedPayload,
   DocHandleRemoteHeadsPayload,
+  DocHandleUnloadPayload,
   DocHandleEvents,
 } from "./events.js"
 

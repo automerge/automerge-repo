@@ -11,6 +11,9 @@ export interface DocHandleEvents<T> {
   "heads-changed": (payload: DocHandleHeadsChangedPayload<T>) => void
   change: (payload: DocHandleChangePayload<T>) => void
   delete: (payload: DocHandleDeletePayload<T>) => void
+  /** The document was unloaded with `repo.unload()`. Reading or changing it
+   * through the handle then throws, and its listeners are removed. */
+  unload: (payload: DocHandleUnloadPayload<T>) => void
   /**
    * A peer reported its heads. Reports received before the handle is ready
    * are delivered once, per peer with its latest heads, shortly after it
@@ -61,6 +64,11 @@ export interface DocHandleChangePayload<T> {
 
 /** Emitted when this document is deleted */
 export interface DocHandleDeletePayload<T> {
+  handle: DocHandle<T>
+}
+
+/** Emitted when this document is unloaded with `repo.unload()` */
+export interface DocHandleUnloadPayload<T> {
   handle: DocHandle<T>
 }
 

@@ -33,6 +33,10 @@ export interface CoreHandleEvents<V = unknown, H = AnyHandle> {
   "heads-changed": (payload: { handle: H; doc: V }) => void
   change: (payload: { handle: H; doc: V | undefined }) => void
   delete: (payload: { handle: H }) => void
+  /** The document was unloaded with `repo.unload()`. Its state is dropped:
+   * reading or changing it through the handle then throws. The handle's
+   * listeners are removed after this event. */
+  unload: (payload: { handle: H }) => void
   /**
    * A peer reported its heads. Reports received before the handle is ready
    * are delivered once, per peer with its latest heads, shortly after it
@@ -201,6 +205,11 @@ export class Handle<
    */
   isDeleted = () => this.#state.deleted
 
+  /**
+   * @returns true if the document has been unloaded with `repo.unload()`.
+   */
+  isUnloaded = () => this.#state.unloaded
+
   /** The document's value at this handle's heads. */
   doc(): V {
     return this.#state.docType.value(this.#state.viewAt(this.#heads)) as V
@@ -212,6 +221,7 @@ export class Handle<
    * @returns the current document's heads (which may be fixed by .view() or equivalent)
    */
   heads(): UrlHeads {
+    this.#state.assertLoaded()
     if (this.#heads) return this.#heads
     return encodeHeads(this.#state.heads())
   }

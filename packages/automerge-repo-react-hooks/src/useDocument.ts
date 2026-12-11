@@ -10,13 +10,14 @@ import type {
   SchemeOf,
 } from "@automerge/automerge-repo/slim"
 import { ChangeFn, ChangeOptions, Doc } from "@automerge/automerge/slim"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useReducer, useState } from "react"
 import {
   useDocHandleIn,
   type AnyHookParams,
   type DocTypeOption,
 } from "./useDocHandle.js"
 import { useRepo } from "./useRepo.js"
+import { docOf } from "./unloaded.js"
 
 /**
  * A hook which returns a document and a function to change it.
@@ -108,20 +109,19 @@ export function useDocumentIn(
   params: AnyHookParams = { suspense: false }
 ): [unknown, (...args: any[]) => Promise<void>] {
   const handle = useDocHandleIn(repo, id, params)
-  // Initialize with current doc state
-  const [doc, setDoc] = useState<unknown>(() => handle?.doc())
+  // Rerenders on change, rather than keeping a copy of the document in
+  // React state: read while rendering, the document isn't kept by a
+  // component that is suspended or has lost its handle to an unload.
+  // `doc()` gives the same value until the document changes.
+  const [, changed] = useReducer((n: number) => n + 1, 0)
+  const doc = docOf(handle)
   const [deleteError, setDeleteError] = useState<Error>()
-
-  // Reinitialize doc when handle changes
-  useEffect(() => {
-    setDoc(() => handle?.doc())
-  }, [handle])
 
   useEffect(() => {
     if (!handle) {
       return
     }
-    const onChange = () => setDoc(() => handle.doc())
+    const onChange = () => changed()
     const onDelete = () => {
       setDeleteError(new Error(`Document ${id} was deleted`))
     }

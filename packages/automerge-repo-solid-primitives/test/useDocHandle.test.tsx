@@ -1,6 +1,7 @@
 import {
   type AutomergeUrl,
   type DocHandle,
+  MemoryBackend,
   Repo,
   stringifyAutomergeUrl,
 } from "@automerge/automerge-repo"
@@ -201,5 +202,46 @@ describe("useDocHandle", () => {
     // set url to doc B
     updateURL(handleB.url)
     await waitFor(() => expect(onHandle2).not.toHaveBeenCalledWith(handleA))
+  })
+
+  it("gives no handle after an unload, until the document is loaded again", async () => {
+    const { handleA, wrapper } = await setup()
+    const { result } = renderHook(useDocHandle, {
+      initialProps: [handleA.url],
+      wrapper,
+    })
+    await waitFor(() => expect(result()).toBe(handleA))
+    const find = vi.spyOn(repo, "find")
+    await repo.unload(handleA.url)
+    await waitFor(() => expect(result()).toBeUndefined())
+    expect(find).not.toHaveBeenCalled()
+    find.mockRestore()
+    // Recovering: load the document again.
+    const found = await repo.find<ExampleDoc>(handleA.url)
+    await waitFor(() => expect(result()).toBe(found))
+    expect(found.isUnloaded()).toBe(false)
+  })
+
+  it("gives no handle when unloaded while loading, until the document is loaded again", async () => {
+    // Stored by one Repo, so another loads it asynchronously.
+    const backend = new MemoryBackend()
+    const writer = new Repo({ backend })
+    const { url } = await writer.create<ExampleDoc>({ foo: "A" })
+    const reader = new Repo({ backend })
+    try {
+      const { result } = renderHook(useDocHandle, {
+        initialProps: [url],
+        wrapper: getRepoWrapper(reader),
+      })
+      expect(result.loading).toBe(true)
+      await reader.unload(url)
+      await waitFor(() => expect(result.loading).toBe(false))
+      expect(result.error).toBeUndefined()
+      expect(result()).toBeUndefined()
+      const found = await reader.find<ExampleDoc>(url)
+      await waitFor(() => expect(result()).toBe(found))
+    } finally {
+      await Promise.all([writer.shutdown(), reader.shutdown()])
+    }
   })
 })

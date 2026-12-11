@@ -53,7 +53,8 @@ export default function makeDocumentProjection<T extends object>(
     store: doc,
     cleanup() {
       handle.off("change", patch)
-      handle.off("delete", ondelete)
+      handle.off("delete", empty)
+      handle.off("unload", empty)
       // https://github.com/chee/solid-automerge/pull/5
       cache.delete(handle)
     },
@@ -68,12 +69,14 @@ export default function makeDocumentProjection<T extends object>(
     set(produce(autoproduce(payload)))
   }
 
-  function ondelete() {
+  // Deleted, or unloaded with `repo.unload()`: keep none of its data.
+  function empty() {
     set(reconcile({} as T))
   }
 
   handle.on("change", patch)
-  handle.on("delete", ondelete)
+  handle.on("delete", empty)
+  handle.on("unload", empty)
 
   return doc
 }

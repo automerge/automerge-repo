@@ -15,6 +15,7 @@ import { useCallback, useEffect, useState } from "react"
 import { useDocHandlesIn } from "./useDocHandles.js"
 import type { AnyHookParams, DocTypeOption } from "./useDocHandle.js"
 import { useRepo } from "./useRepo.js"
+import { docOf } from "./unloaded.js"
 
 export type DocMap<T> = Map<AutomergeUrl, Doc<T>>
 export type ChangeDocFn<T> = (
@@ -82,7 +83,8 @@ export function useDocumentsIn(
   const [docMap, setDocMap] = useState(() => {
     const docs = new Map<DocumentUrl, unknown>()
     handleMap.forEach((handle, id) => {
-      if (handle) docs.set(id, handle.doc())
+      const doc = docOf(handle)
+      if (doc !== undefined) docs.set(id, doc)
     })
     return docs
   })
@@ -91,32 +93,31 @@ export function useDocumentsIn(
     const listeners = new Map<DocumentUrl, () => void>()
 
     handleMap.forEach((handle, id) => {
-      if (handle) {
-        const onChange = () => {
+      // Unloaded since this render: the next render drops it.
+      if (handle && !handle.isUnloaded()) {
+        // Read when React applies the update: by then it may be unloaded.
+        const update = () =>
           setDocMap(prev => {
             const next = new Map(prev)
-            next.set(id, handle.doc())
+            const doc = docOf(handle)
+            if (doc === undefined) next.delete(id)
+            else next.set(id, doc)
             return next
           })
-        }
-
         // Initial state
-        setDocMap(prev => {
-          const next = new Map(prev)
-          next.set(id, handle.doc())
-          return next
-        })
+        update()
 
-        handle.on("change", onChange)
-        listeners.set(id, onChange)
+        handle.on("change", update)
+        listeners.set(id, update)
       }
     })
 
-    // Clear docs that are no longer in handleMap
+    // Clear docs that are no longer in handleMap, or whose document was
+    // unloaded
     setDocMap(prev => {
       const next = new Map(prev)
       for (const [id] of next) {
-        if (!handleMap.has(id)) {
+        if (!handleMap.get(id)) {
           next.delete(id)
         }
       }

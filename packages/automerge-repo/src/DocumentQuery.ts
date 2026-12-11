@@ -17,8 +17,8 @@ const log = makeLogger("automerge-repo:query")
  * - `unavailable`: no history has arrived and the backend isn't currently
  *   pursuing more. The lookup can resume, or a later record can make it `ready`.
  * - `deleted`: the document was deleted locally. Terminal.
- * - `unloaded`: reserved for unloading a document explicitly, which a later
- *   release will add; not reported yet. Terminal.
+ * - `unloaded`: the document was unloaded with {@link Repo.unload}. Terminal
+ *   for this query; a later lookup loads the document again.
  * - `failed`: observation stopped with an error. Terminal.
  */
 export type QueryState<
@@ -108,6 +108,10 @@ export class RootQuery {
 
   deleted(): void {
     if (!this.terminal) this.#transition({ status: "deleted" })
+  }
+
+  unloaded(): void {
+    if (!this.terminal) this.#transition({ status: "unloaded" })
   }
 
   fail(error: Error): void {

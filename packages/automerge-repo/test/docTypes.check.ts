@@ -38,6 +38,7 @@ void handle.change(d => {
   d.title = "x"
 })
 handle.fullDoc() satisfies { title: string }
+handle.on("unload", ({ handle: h }) => h satisfies DocHandle<Doc>)
 
 // In generic code too: the doc type parameter is concrete, so nothing is
 // left unresolved (a conditional on `T` would make `h` a union here).
