@@ -275,6 +275,17 @@ describe("makeDocumentProjection", () => {
       clean()
     }
   })
+
+  it("keeps none of the document's data once it is unloaded", async () => {
+    const { repo, handle } = await setup()
+    await createRoot(async dispose => {
+      const doc = makeDocumentProjection(handle)
+      expect(doc.key).toBe("value")
+      await repo.unload(handle.url)
+      expect({ ...doc }).toEqual({})
+      dispose()
+    })
+  })
 })
 
 interface ExampleDoc {
