@@ -3,6 +3,10 @@ import { get } from "svelte/store"
 import { expect, it, vi } from "vitest"
 import { createAutomergeStore, document } from "../src/lib/index.js"
 import { counter, CounterHandle } from "./counter.js"
+import {
+  gcAvailable,
+  waitForGC,
+} from "../../automerge-repo/test/helpers/flushGC.js"
 
 it("opens and creates documents of other doc types", async () => {
   const repo = new Repo()
@@ -91,3 +95,46 @@ it("attaches the change listener on subscribe and detaches when unsubscribed", a
     await repo.shutdown()
   }
 })
+
+it("becomes null once its document is unloaded", async () => {
+  const repo = new Repo()
+  try {
+    const stores = createAutomergeStore(repo)
+    const store = await stores.create({ count: 1 })
+    const values: unknown[] = []
+    const unsubscribe = store.subscribe(doc => values.push(doc))
+    await repo.unload(store.url)
+    expect(get(store)).toBeNull()
+    expect(values.at(-1)).toBeNull()
+    // `update()` starts from `null`.
+    store.update(doc => doc)
+    expect(get(store)).toBeNull()
+    expect(() => store.change(doc => doc.count++)).toThrow(
+      "Document is unloaded"
+    )
+    unsubscribe()
+    // A new store for the document loaded again.
+    const found = await stores.find<{ count: number }>(store.url)
+    expect(get(found!)).toEqual({ count: 1 })
+  } finally {
+    await repo.shutdown()
+  }
+})
+
+it.skipIf(!gcAvailable)(
+  "keeps no snapshot of the document while it has no subscribers",
+  async () => {
+    const repo = new Repo()
+    try {
+      const stores = createAutomergeStore(repo)
+      const store = await stores.create({ count: 1 })
+      expect(get(store)).toEqual({ count: 1 })
+      const snapshot = new WeakRef(store.handle.doc() as object)
+      await repo.unload(store.url)
+      expect(await waitForGC(() => snapshot.deref() === undefined)).toBe(true)
+      expect(get(store)).toBeNull()
+    } finally {
+      await repo.shutdown()
+    }
+  }
+)

@@ -18,7 +18,8 @@ import {
   handleCache,
   settledHandle,
 } from "./handleCache.js"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useReducer, useRef, useState } from "react"
+import { watchUnload, type UnloadWatch } from "./unloaded.js"
 
 export interface UseDocHandleSuspendingParams {
   suspense: true
@@ -87,11 +88,14 @@ export function useDocHandleIn(
   const heldRef = useRef<
     { repo: Repo; key: string; handle: AnyHandle } | undefined
   >(undefined)
+  // Watches the handle this component holds for `repo.unload()`.
+  const watchRef = useRef<UnloadWatch | undefined>(undefined)
   // With the Repo and lookup key it came from: a handle found on another Repo
   // or for another ID/docType is not this lookup's.
   const [found, setFound] = useState<
     { repo: Repo; key: string; handle: AnyHandle } | undefined
   >()
+  const [, rerender] = useReducer((n: number) => n + 1, 0)
   const key = id ? cacheKey(id, docType) : undefined
   // A handle found for another lookup would keep its document loaded.
   if (found && (found.repo !== repo || found.key !== key)) setFound(undefined)
@@ -106,6 +110,18 @@ export function useDocHandleIn(
       : held && held.repo === repo && held.key === key
         ? held.handle
         : undefined
+  // Unloaded with `repo.unload()`: this component gets no handle until
+  // something else loads the document again, then looks it up as usual.
+  // Holding the old handle until then keeps it from loading it itself.
+  const watch =
+    currentHandle && watchRef.current?.handle === currentHandle
+      ? watchRef.current
+      : undefined
+  if (currentHandle?.isUnloaded() && watch?.loadedAgain) {
+    if (found?.handle === currentHandle) setFound(undefined)
+    currentHandle = undefined
+  }
+  const unloaded = currentHandle?.isUnloaded() ?? false
 
   // Typed as Automerge's: `repo.query` and `repo.find` default to it.
   const options = { docType } as { docType: AnyDocType }
@@ -164,6 +180,30 @@ export function useDocHandleIn(
       active = false
     }
   }, [currentHandle, suspense, wrapper, key, repo])
+
+  // Rerender when the held handle is unloaded, and when its document is
+  // loaded again.
+  useEffect(() => {
+    const watch = currentHandle && watchUnload(repo, currentHandle, rerender)
+    watchRef.current = watch
+    // Also with no handle: a later suspended render, which commits no
+    // effects, may start a watch, and this is what stops it.
+    return () => {
+      watch?.stop()
+      watchRef.current?.stop()
+      watchRef.current = undefined
+    }
+  }, [currentHandle, repo])
+
+  if (unloaded) {
+    heldRef.current = key ? { repo, key, handle: currentHandle! } : undefined
+    if (!suspense) return undefined
+    // Suspended, as while loading, until the document is loaded again. A
+    // handle this component never committed with has no watch yet; the
+    // committed effect above stops this one.
+    watchRef.current = watch ?? watchUnload(repo, currentHandle!, () => {})
+    throw watchRef.current.promise
+  }
 
   const result =
     currentHandle || !suspense || !wrapper

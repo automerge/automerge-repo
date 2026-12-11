@@ -420,16 +420,18 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     }
     this.#documents.delete(id)
     document.close()
-    this.#release(document)
+    void this.#release(document).catch(() => {})
   }
 
   /** Close a document's session; on failure, keep it to retry on flush. */
-  #release(document: Document): void {
+  #release(document: Document): Promise<void> {
     this.#releasing.delete(document)
-    void this.#track(document.release()).catch(error => {
+    const releasing = this.#track(document.release())
+    releasing.catch(error => {
       this.#releasing.add(document)
       this.#log.error("failed to release a document", error)
     })
+    return releasing
   }
 
   #backendId(id: DocumentId): SedimentreeId {
@@ -480,7 +482,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
       this.#documents.delete(id)
       // Shutdown releases sessions itself.
       if (this.#closed) return
-      this.#release(document)
+      void this.#release(document).catch(() => {})
       if (state.status === "deleted")
         this.emit("delete-document", { documentId: id })
     })
@@ -541,6 +543,53 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   }
 
   /**
+   * Unload a document now, dropping its state even while handles to it are
+   * held: they emit `unload`, reading or changing the document through them
+   * throws, and its query becomes `unloaded`.
+   * Waits for stores in flight, then closes the backend session and emits
+   * `unload-document`. If closing fails, the event is still emitted and the
+   * returned promise rejects; the next `flush()` closes it again. Unsaved
+   * edits of a failed save are dropped. A later
+   * `find()` loads the document again, with new handles. Does nothing, with
+   * a warning, if the document isn't loaded.
+   */
+  unload<D extends AnyDocType>(
+    id: AnyDocumentId<SchemeOf<D>>,
+    options: { docType: D }
+  ): Promise<void>
+  unload(id: AnyDocumentId): Promise<void>
+  unload(
+    id: AnyDocumentId,
+    { docType }: { docType?: AnyDocType } = {}
+  ): Promise<void> {
+    try {
+      this.#checkOpen()
+      const documentId = interpretAsDocumentId(id, docType)
+      const entry = this.#documents.get(documentId)
+      if (!entry) {
+        this.#log.warn(`unload: document ${documentId} is not loaded`)
+        return Promise.resolve()
+      }
+      this.#documents.delete(documentId)
+      const { document } = entry
+      document.unload()
+      return this.#track(
+        (async () => {
+          await document.storesSettled()
+          try {
+            await this.#release(document)
+          } finally {
+            // Unloaded either way: a failed close is retried on flush.
+            this.emit("unload-document", { documentId })
+          }
+        })()
+      )
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
+
+  /**
    * The backend's persistence barrier: drain accepted local history and reject
    * after it settles whenever a targeted document has ever failed to store.
    * Due compactions run first, so their fragments are inside the barrier.
@@ -556,7 +605,8 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
       const targets = documents
         ? documents.flatMap(id => this.#documents.get(id)?.document ?? [])
         : [...this.#documents.values()].map(entry => entry.document)
-      for (const document of [...this.#releasing]) this.#release(document)
+      for (const document of [...this.#releasing])
+        void this.#release(document).catch(() => {})
       return this.#track(
         (async () => {
           // Compactions submit their stores synchronously, so the barrier
@@ -685,5 +735,6 @@ export type DocumentPayload<X extends HandleExtensionSpec = {}> = {
 export interface RepoEvents<X extends HandleExtensionSpec = {}> {
   document: (payload: DocumentPayload<X>) => void
   "delete-document": (payload: DeleteDocumentPayload) => void
+  "unload-document": (payload: DeleteDocumentPayload) => void
   "unavailable-document": (payload: DeleteDocumentPayload) => void
 }

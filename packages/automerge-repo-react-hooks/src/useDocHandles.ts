@@ -8,7 +8,7 @@ import type {
   Repo,
   SchemeOf,
 } from "@automerge/automerge-repo/slim"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo, useReducer, useRef } from "react"
 import { useRepo } from "./useRepo.js"
 import { PromiseWrapper, wrapPromise } from "./wrapPromise.js"
 import {
@@ -19,6 +19,7 @@ import {
   settledHandle,
 } from "./handleCache.js"
 import { useSet } from "./helpers/useSet.js"
+import { watchUnload, type UnloadWatch } from "./unloaded.js"
 import type { AnyHandle, AnyHookParams, DocTypeOption } from "./useDocHandle.js"
 
 export interface UseDocHandlesParams {
@@ -86,6 +87,9 @@ export function useDocHandlesIn(
 ): Map<DocumentUrl, AnyHandle | undefined> {
   type HandleMap = Map<DocumentUrl, AnyHandle | undefined>
   const idSet = useSet(ids)
+  const [, rerender] = useReducer((n: number) => n + 1, 0)
+  // Watches the handles in the map for `repo.unload()`.
+  const watchesRef = useRef(new Map<AnyHandle, UnloadWatch>())
   // Initialize the map with any handles that are ready
   const [found, setFound] = useState(() => ({
     repo,
@@ -100,6 +104,18 @@ export function useDocHandlesIn(
     setFound({ repo, docType, map: handleMap })
   }
   const setHandleMap = (map: HandleMap) => setFound({ repo, docType, map })
+  // Documents unloaded, then loaded again by something else: take their new
+  // handles. Until then an unloaded one is kept, so it isn't looked up.
+  const revived = [...handleMap].filter(
+    ([, handle]) =>
+      handle?.isUnloaded() && watchesRef.current.get(handle)?.loadedAgain
+  )
+  if (revived.length) {
+    handleMap = new Map(handleMap)
+    for (const [id] of revived)
+      handleMap.set(id, readyHandle(repo, id, docType))
+    setHandleMap(handleMap)
+  }
 
   const pendingPromises: PromiseWrapper<AnyHandle>[] = []
   const pendingIds: DocumentUrl[] = []
@@ -147,6 +163,23 @@ export function useDocHandlesIn(
     }
   }
 
+  // An unloaded document maps to `undefined`. Its handle stays in state, so
+  // it is not looked up again while its URL is listed. The map is rebuilt
+  // only when the handles or how many are unloaded change, so it stays stable.
+  const unloaded = [...handleMap.values()].filter(h => h?.isUnloaded()).length
+  const visibleMap = useMemo(
+    () =>
+      unloaded
+        ? new Map(
+            [...handleMap].map(([id, handle]) => [
+              id,
+              handle?.isUnloaded() ? undefined : handle,
+            ])
+          )
+        : handleMap,
+    [handleMap, unloaded]
+  )
+
   // Suspense is handled quasi-synchronously below by throwing if we still have
   // unresolved promises.
   useEffect(() => {
@@ -174,6 +207,20 @@ export function useDocHandlesIn(
     }
   }, [suspense, idSet, repo, docType])
 
+  // Rerender when a document is unloaded with `repo.unload()`, and when an
+  // unloaded one is loaded again.
+  useEffect(() => {
+    const watches = new Map<AnyHandle, UnloadWatch>()
+    // One per handle: equivalent URLs can share one.
+    for (const handle of handleMap.values())
+      if (handle && !watches.has(handle))
+        watches.set(handle, watchUnload(repo, handle, rerender))
+    watchesRef.current = watches
+    return () => {
+      for (const watch of watches.values()) watch.stop()
+    }
+  }, [handleMap, repo])
+
   // If any promises are pending, suspend with Promise.all
   // Note that this behaviour is different from the synchronous
   // form where we get gradual load-in of child documents.
@@ -184,5 +231,5 @@ export function useDocHandlesIn(
     throw Promise.all(pendingPromises.map(p => p.promise))
   }
 
-  return handleMap
+  return visibleMap
 }

@@ -17,6 +17,7 @@ import {
   type DocTypeOption,
 } from "./useDocHandle.js"
 import { useRepo } from "./useRepo.js"
+import { docOf } from "./unloaded.js"
 
 /**
  * A hook which returns a document and a function to change it.
@@ -109,12 +110,12 @@ export function useDocumentIn(
 ): [unknown, (...args: any[]) => Promise<void>] {
   const handle = useDocHandleIn(repo, id, params)
   // Initialize with current doc state
-  const [doc, setDoc] = useState<unknown>(() => handle?.doc())
+  const [doc, setDoc] = useState<unknown>(() => docOf(handle))
   const [deleteError, setDeleteError] = useState<Error>()
 
   // Reinitialize doc when handle changes
   useEffect(() => {
-    setDoc(() => handle?.doc())
+    setDoc(() => docOf(handle))
   }, [handle])
 
   useEffect(() => {

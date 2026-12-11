@@ -24,8 +24,15 @@ export default function makeDocSignal(
     setSignal(() => handle.doc())
   }
 
+  // Unloaded with `repo.unload()`: drop the last value, freeing the document.
+  const unload = () => setSignal(undefined)
+
   handle.on("change", update)
-  onCleanup(() => handle.off("change", update))
+  handle.on("unload", unload)
+  onCleanup(() => {
+    handle.off("change", update)
+    handle.off("unload", unload)
+  })
 
   return signal
 }

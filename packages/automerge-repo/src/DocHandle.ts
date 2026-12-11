@@ -5,7 +5,11 @@ import type { AnyHandleExtension } from "./sedimentree/extension.js"
  * @internal The members a handle defines on each instance, not its
  * prototype. Extensions may not redefine these either.
  */
-export const instanceMembers: readonly string[] = ["isReady", "isDeleted"]
+export const instanceMembers: readonly string[] = [
+  "isReady",
+  "isDeleted",
+  "isUnloaded",
+]
 
 /**
  * @internal One subclass of a doc type's handle class per Repo, with the

@@ -136,6 +136,8 @@ In v2, `peerId` identified both the Repo and its network peer. v3 splits them:
 `import`, `export`, `clone` and `metrics` are currently for Automerge handles only.
 
 - `delete(id)`: deletes the local copy. _Not deleted on other peers._
+- `unload(id)`: unloads a document now, even if its handles are held. See
+  [Document lifetime](#document-lifetime).
 - `flush(ids?)`: waits until pending writes are stored. Rejects on write failures.
 - `shutdown()`: stores pending writes and closes. Logs errors rather than rejecting;
   call `flush()` first if you need them.
@@ -151,6 +153,7 @@ repo.on("document", ({ handle }) => {})
 - `document` `{ handle }`: a document was created, imported or loaded. Once per load: a
   document that is unloaded and found again is announced again.
 - `delete-document` `{ documentId }`: a document was deleted locally.
+- `unload-document` `{ documentId }`: a document was unloaded with `unload()`.
 - `unavailable-document` `{ documentId }`: a document was not found locally or on
   connected peers. It may still arrive later.
 
@@ -167,6 +170,21 @@ Node it can be well after the handles were dropped.
 - A document whose save failed stays loaded for the life of the Repo, as it holds the
   only copy of the unsaved edits; `flush()` keeps reporting the failure.
 - Until a document is unloaded it keeps syncing, even if nothing uses it.
+
+`repo.unload(id)` unloads a document straight away instead, freeing its memory even
+while its handles are held. It waits for stores in flight, then closes the backend
+session. Handles held emit `unload`, and reading or changing the document through them
+throws; the document's query becomes `unloaded`. A later `find()` loads the document
+again, with new handles. Values already read from a handle (such as `handle.doc()`) are
+not revoked: while held, they keep their part of the document in memory.
+
+A document whose save failed refuses further edits. To recover, unload it and find it
+again; the edits that were not saved are lost:
+
+```ts
+await repo.unload(handle.url)
+const recovered = await repo.find(handle.url)
+```
 
 ## DocHandle
 
@@ -220,6 +238,7 @@ handle.off("change", onChange)
   `true` when the whole subtree was replaced or removed.
 - `heads-changed` `{ handle, doc }`: the document's heads changed.
 - `delete` `{ handle }`: the document was deleted.
+- `unload` `{ handle }`: the document was unloaded with `repo.unload()`.
 - `remote-heads` `{ peerId, heads, timestamp }`: a peer reported its heads
 
 ## DocumentQuery
@@ -256,7 +275,7 @@ const unsubscribe = query.subscribe(state => {
 | `ready`       | `handle` is usable.                                              |
 | `unavailable` | Not in storage or on connected peers. May still become `ready`.  |
 | `deleted`     | Deleted locally. Final.                                          |
-| `unloaded`    | Reserved for unloading a document explicitly; not reported yet.  |
+| `unloaded`    | Unloaded with `repo.unload()`. Final; `find()` loads it again.   |
 | `failed`      | Backend error or shutdown. Final; a later `find()` starts again. |
 
 `find()` resolves on `ready` and rejects on anything else and uses DocumentQuery under the hood.

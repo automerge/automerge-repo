@@ -144,8 +144,11 @@ type AnyHandle = {
   readonly documentId: DocumentId
   doc(): unknown
   change(...args: any[]): Promise<void>
+  isUnloaded(): boolean
   on(event: "change", fn: (payload: { doc: unknown }) => void): unknown
   off(event: "change", fn: (payload: { doc: unknown }) => void): unknown
+  on(event: "unload", fn: () => void): unknown
+  off(event: "unload", fn: () => void): unknown
 }
 
 /**
@@ -202,15 +205,24 @@ export function createAutomergeStore<R extends Repo>(
    * Create a reactive document store for a handle
    */
   function createDocumentStore(handle: AnyHandle) {
-    // Attach the handle listener only while the store has subscribers.
-    const { subscribe, set } = writable<unknown>(handle.doc() ?? null, set => {
-      set(handle.doc() ?? null)
+    // `null` once the document is unloaded with `repo.unload()`: the store
+    // keeps its handle, so `find()` the document again for a new store.
+    const current = () => (handle.isUnloaded() ? null : (handle.doc() ?? null))
+    // Attach the handle listeners only while the store has subscribers. The
+    // value is read on subscribe and dropped after the last unsubscribe, so
+    // an unsubscribed store keeps no snapshot of the document in memory.
+    const { subscribe, set } = writable<unknown>(null, set => {
+      set(current())
       const onChange = ({ doc }: { doc: unknown }) => {
         set(doc ?? null)
       }
+      const onUnload = () => set(null)
       handle.on("change", onChange)
+      handle.on("unload", onUnload)
       return () => {
         handle.off("change", onChange)
+        handle.off("unload", onUnload)
+        set(null)
       }
     })
 
@@ -219,11 +231,7 @@ export function createAutomergeStore<R extends Repo>(
       subscribe,
       set,
       update: (updater: (value: unknown) => unknown) => {
-        // doc() may return undefined; the store value is `null` then
-        // (matching onChange above).
-        const currentDoc = handle.doc()
-        const newValue = updater(currentDoc ?? null)
-        set(newValue)
+        set(updater(current()))
       },
 
       // Method to make changes to the document
