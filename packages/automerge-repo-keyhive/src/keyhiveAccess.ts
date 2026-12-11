@@ -1,7 +1,4 @@
-import type {
-  KeyhiveAccess,
-  KeyhiveAgentEvents,
-} from "@automerge/subduction/slim"
+import type { KeyhiveAccess } from "@automerge/subduction/slim"
 import {
   Archive,
   ContactCard,
@@ -36,27 +33,13 @@ export function keyhiveAccess(keyhive: Keyhive): KeyhiveAccess {
 
     isKnownAgent: id => freeAfter(new Identifier(id), i => keyhive.hasAgent(i)),
 
+    // Keyhive 0.10.1 exposes eventsForAgent, but not its cached variant yet.
     eventsForAgent: async id => {
       const principal = await freeAfter(new Identifier(id), i =>
         keyhive.getPrincipal(i)
       )
       return freeAfter(principal, p => keyhive.eventsForAgent(p))
     },
-
-    allAgentEvents: async () =>
-      freeAfter(
-        await keyhive.allAgentEvents(),
-        (all): KeyhiveAgentEvents => ({
-          events: all.events,
-          membershipSources: all.membershipSources,
-          prekeySources: all.prekeySources,
-          cgkaSources: all.cgkaSources,
-          agentMembershipSources: all.agentMembershipSources,
-          agentPrekeySources: all.agentPrekeySources,
-          agentCgkaSources: all.agentCgkaSources,
-          explanations: all.explanations,
-        })
-      ),
 
     signBytes: async payload =>
       freeAfter(await keyhive.trySign(payload), signed => signed.toBytes()),

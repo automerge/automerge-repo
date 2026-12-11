@@ -200,13 +200,9 @@ describe("content that arrives before its key", () => {
       doc.text = "shared with Bob"
     })
     await peers.aliceRepo.flush()
-    await vi.waitFor(
-      async () => {
-        peers.sync()
-        expect(await peers.bob.keyhive.hasDocument(peers.docId)).toBe(true)
-      },
-      { timeout: 8000, interval: 250 }
-    )
+    // Deliver the initial grant once. Starting another round while checking
+    // for it could deliver the rotated key before the next assertion.
+    peers.sync()
     const read = await peers.bobRepo.find<Note>(peers.handle.url)
     await vi.waitFor(
       () => expect(read.doc()).toEqual({ text: "shared with Bob" }),
