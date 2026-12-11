@@ -5,6 +5,8 @@ import type {
 } from "@automerge/automerge-repo-subduction"
 import { openTransport } from "./websocket.js"
 
+export { WebSocketListenerAdapter } from "./listener.js"
+
 export type SubductionWebSocketServer =
   | string
   | URL

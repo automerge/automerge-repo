@@ -22,6 +22,9 @@
     "watch": "tsc --watch",
     "test": "vitest"
   },
+  "dependencies": {
+    "@automerge/subduction": "catalog:"
+  },
   "peerDependencies": {
     "@automerge/automerge-repo": "workspace:*",
     "@automerge/automerge-repo-subduction": "workspace:*"
@@ -29,7 +32,6 @@
   "devDependencies": {
     "@automerge/automerge-repo": "workspace:*",
     "@automerge/automerge-repo-subduction": "workspace:*",
-    "@automerge/subduction": "catalog:",
     "@types/ws": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
