@@ -9,8 +9,8 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ### Breaking
 
-- Added an `unloaded` status to `QueryState`, reserved for unloading a
-  document explicitly
+- Added an `unloaded` status to `QueryState`, for documents unloaded with
+  `repo.unload()`.
 - Keyed `Presence` peer states by `senderId` and `originId` together, so a
   peer cannot update or remove another peer's entry by claiming its
   `originId`. Keys are opaque; build one with `peerStateKey`. The `pruning`
