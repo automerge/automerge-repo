@@ -240,6 +240,7 @@ const unsubscribe = query.subscribe(state => {
 | `ready`       | `handle` is usable.                                              |
 | `unavailable` | Not in storage or on connected peers. May still become `ready`.  |
 | `deleted`     | Deleted locally. Final.                                          |
+| `unloaded`    | Reserved for unloading a document explicitly; not reported yet.  |
 | `failed`      | Backend error or shutdown. Final; a later `find()` starts again. |
 
 `find()` resolves on `ready` and rejects on anything else and uses DocumentQuery under the hood.

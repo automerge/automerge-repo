@@ -16,6 +16,8 @@ const log = makeLogger("automerge-repo:query")
  * - `unavailable`: no history has arrived and the backend isn't currently
  *   pursuing more. The lookup can resume, or a later record can make it `ready`.
  * - `deleted`: the document was deleted locally. Terminal.
+ * - `unloaded`: reserved for unloading a document explicitly, which a later
+ *   release will add; not reported yet. Terminal.
  * - `failed`: observation stopped with an error. Terminal.
  */
 export type QueryState<
@@ -27,6 +29,7 @@ export type QueryState<
   | { status: "ready"; handle: DocHandle<T, X, K> }
   | { status: "unavailable" }
   | { status: "deleted" }
+  | { status: "unloaded" }
   | { status: "failed"; error: Error }
 
 /** An observable view of a document's readiness, returned by {@link Repo.query}. */
@@ -47,7 +50,7 @@ export interface DocumentQuery<
 
 /**
  * The single per-document query, driven by the Repo and its Document.
- * Terminal states (`deleted`, `failed`) ignore later reports.
+ * Terminal states (`deleted`, `unloaded`, `failed`) ignore later reports.
  *
  * @internal
  */
@@ -80,7 +83,7 @@ export class RootQuery<T> implements DocumentQuery<T> {
 
   get terminal(): boolean {
     const { status } = this.#state
-    return status === "deleted" || status === "failed"
+    return status === "deleted" || status === "unloaded" || status === "failed"
   }
 
   ready(): void {
@@ -248,6 +251,8 @@ export function stateError(
       return state.error
     case "deleted":
       return new Error(`Document ${documentId} was deleted`)
+    case "unloaded":
+      return new Error(`Document ${documentId} was unloaded`)
     default:
       return new Error(`Document ${documentId} is unavailable`)
   }

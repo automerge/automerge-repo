@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   queryAtHeads,
   queryMapped,
+  stateError,
   waitUntilReady,
   type QueryState,
 } from "../src/DocumentQuery.js"
@@ -203,6 +204,16 @@ function atHeadsOf<T>(
   })
   return { query, watching: () => watching }
 }
+
+describe("stateError", () => {
+  it.each([
+    [{ status: "deleted" }, `Document ${docId} was deleted`],
+    [{ status: "unloaded" }, `Document ${docId} was unloaded`],
+    [{ status: "unavailable" }, `Document ${docId} is unavailable`],
+  ] as const)("describes %o", (state, message) => {
+    expect(stateError(docId, state).message).toBe(message)
+  })
+})
 
 describe("queryAtHeads", () => {
   function future(handle: DocHandle<{ value: string }>) {
