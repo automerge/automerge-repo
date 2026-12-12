@@ -1,7 +1,7 @@
 import type {
+  NetworkAdapter,
   NetworkAdapterHost,
   SubductionDial,
-  SubductionNetworkAdapterInterface,
 } from "@automerge/automerge-repo-subduction"
 import { openTransport } from "./websocket.js"
 
@@ -24,7 +24,7 @@ export interface WebSocketNetworkAdapterOptions {
 }
 
 /** Supplies fresh WebSocket transports to one node-owned outbound dial. */
-export class WebSocketNetworkAdapter implements SubductionNetworkAdapterInterface {
+export class WebSocketNetworkAdapter implements NetworkAdapter {
   readonly url: string
   readonly #options: Parameters<SubductionDial>[1]
   #handle?: DialHandle

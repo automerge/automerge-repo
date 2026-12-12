@@ -23,7 +23,7 @@ import type { PeerId } from "@automerge/automerge-repo/slim"
 import { StorageBridge } from "./storage.js"
 import type { SubductionStorageAdapterInterface } from "./storage/SubductionStorageAdapterInterface.js"
 import { AdapterRegistration } from "./network/AdapterRegistration.js"
-import type { SubductionNetworkAdapterInterface } from "./network/SubductionNetworkAdapterInterface.js"
+import type { NetworkAdapter } from "./network/NetworkAdapter.js"
 import { Watch } from "./watch.js"
 import type { SessionState } from "./session.js"
 import { ephemeral, maxEphemeralBytes } from "./ephemeral.js"
@@ -48,10 +48,10 @@ export {
 } from "./ephemeral.js"
 export type { SubductionStorageAdapterInterface } from "./storage/SubductionStorageAdapterInterface.js"
 export type {
+  NetworkAdapter,
   NetworkAdapterHost,
   SubductionDial,
-  SubductionNetworkAdapterInterface,
-} from "./network/SubductionNetworkAdapterInterface.js"
+} from "./network/NetworkAdapter.js"
 /** Keep alive through backend.close(). Requires a valid Ed25519 verifying
  * key and matching signatures; native does not validate providers safely.
  */
@@ -65,7 +65,7 @@ export interface SubductionBackendOptions {
   signer?: NativeSigner
   storage: SubductionStorageAdapterInterface
   /** Initial adapters, registered as if by addNetworkAdapter. */
-  network?: readonly SubductionNetworkAdapterInterface[]
+  network?: readonly NetworkAdapter[]
   /** Native default request deadline (Subduction's own default when unset;
    * validated by Subduction). Not a deadline on local storage, handshake,
    * or loadAndWatch attempts; bound Repo lookups with an AbortSignal. */
@@ -183,10 +183,7 @@ export class SubductionBackend implements SedimentreeBackend {
   #sequence = 0
   readonly #signer: NativeSigner
   readonly #mintDocumentId?: MintDocumentId
-  readonly #network = new Map<
-    SubductionNetworkAdapterInterface,
-    AdapterRegistration
-  >()
+  readonly #network = new Map<NetworkAdapter, AdapterRegistration>()
   readonly #syncPolicy?: SyncPolicy
   #keyhiveOutcome?: KeyhiveOutcomeListener
 
@@ -220,7 +217,7 @@ export class SubductionBackend implements SedimentreeBackend {
   }
   /** Start an adapter synchronously. Adding the same active instance is a
    * no-op; wait for removal before starting a new registration. */
-  addNetworkAdapter(adapter: SubductionNetworkAdapterInterface): void {
+  addNetworkAdapter(adapter: NetworkAdapter): void {
     this.#check("synchronize")
     const existing = this.#network.get(adapter)
     if (existing) {
@@ -251,9 +248,7 @@ export class SubductionBackend implements SedimentreeBackend {
 
   /** Revoke an adapter's host immediately, then wait for its dials, accepted
    * wires and stop hook. Removing an unregistered adapter is a no-op. */
-  async removeNetworkAdapter(
-    adapter: SubductionNetworkAdapterInterface
-  ): Promise<void> {
+  async removeNetworkAdapter(adapter: NetworkAdapter): Promise<void> {
     const registration = this.#network.get(adapter)
     if (!registration) return
     try {

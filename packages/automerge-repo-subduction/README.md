@@ -88,7 +88,7 @@ Adding an active instance or removing an absent one does nothing. Removal waits
 for cleanup, even when it races backend shutdown. To reconnect after removing a
 built-in WebSocket adapter, add a fresh instance: its `stop()` is terminal.
 
-An adapter implements `start({ dial, accept })` and `stop()`. It can
+A `NetworkAdapter` implements `start({ dial, accept })` and `stop()`. It can
 dial endpoints, listen for incoming transports, or do both. The backend does
 not await `start`: register startup dials and listeners before returning, not
 after an `await`. If `start` throws, undo any partial adapter-local setup; the backend only

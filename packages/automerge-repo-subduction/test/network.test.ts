@@ -5,8 +5,8 @@ import { sedimentreeId } from "@automerge/automerge-repo/sedimentree"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   SubductionBackend,
+  type NetworkAdapter,
   type NetworkAdapterHost,
-  type SubductionNetworkAdapterInterface,
 } from "../src/index.js"
 import { runSubductionNetworkAdapterTests } from "../src/helpers/tests/subduction-network-adapter-tests.js"
 import { DummySubductionStorageAdapter } from "../src/helpers/DummySubductionStorageAdapter.js"
@@ -15,7 +15,7 @@ import { PairedTransport } from "./transport.js"
 import { deferred } from "./storage.js"
 import { nodeOf } from "./native.js"
 
-function backend(network?: SubductionNetworkAdapterInterface[]) {
+function backend(network?: NetworkAdapter[]) {
   return new SubductionBackend({
     storage: new DummySubductionStorageAdapter(),
     network,
@@ -280,7 +280,7 @@ describe("backend-owned network adapters", () => {
   it("stops previously started adapters if a later admission fails", async () => {
     const first = new LinkedAdapter(undefined, new Promise(() => {}))
     const stop = vi.spyOn(first, "stop")
-    const invalid: SubductionNetworkAdapterInterface = {
+    const invalid: NetworkAdapter = {
       start({ dial }) {
         dial(
           { connect: () => new Promise(() => {}) },
@@ -311,7 +311,7 @@ describe("backend-owned network adapters", () => {
   })
 
   it("unblocks pending lookups when closed while an adapter is connecting", async () => {
-    const adapter: SubductionNetworkAdapterInterface = {
+    const adapter: NetworkAdapter = {
       start: ({ dial }) => {
         dial(
           { connect: () => new Promise(() => {}) },
