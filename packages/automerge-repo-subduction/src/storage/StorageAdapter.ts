@@ -6,7 +6,7 @@
  * Successful resolution means recoverable under the adapter's documented
  * guarantees (not necessarily fsync).
  */
-export interface SubductionStorageAdapterInterface {
+export interface StorageAdapter {
   /** One consistent read, in input order; missing values are `undefined`. */
   loadMany(keys: readonly string[]): Promise<(Uint8Array | undefined)[]>
 

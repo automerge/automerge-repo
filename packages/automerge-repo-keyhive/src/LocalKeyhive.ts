@@ -4,7 +4,7 @@ import {
   type CommitId,
   type SedimentreeId,
 } from "@automerge/automerge-repo/sedimentree"
-import type { SubductionStorageAdapterInterface } from "@automerge/automerge-repo-subduction"
+import type { StorageAdapter } from "@automerge/automerge-repo-subduction"
 import type { KeyhiveAccess } from "@automerge/subduction/slim"
 import {
   ChangeId,
@@ -63,7 +63,7 @@ export class LocalKeyhive {
    */
   static async open(
     signer: Signer,
-    adapter: SubductionStorageAdapterInterface,
+    adapter: StorageAdapter,
     storedHeads: StoredHeads
   ): Promise<LocalKeyhive> {
     const storage = new KeyhiveStorage(adapter)

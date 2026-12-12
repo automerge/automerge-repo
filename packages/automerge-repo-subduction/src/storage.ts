@@ -1,5 +1,5 @@
 import type * as N from "@automerge/subduction/slim"
-import type { SubductionStorageAdapterInterface } from "./storage/SubductionStorageAdapterInterface.js"
+import type { StorageAdapter } from "./storage/StorageAdapter.js"
 
 const ROOT = "subduction/"
 const IDS = `${ROOT}ids/`
@@ -35,7 +35,7 @@ const EMPTY = new Uint8Array(0)
  * written atomically by `saveBatch`.
  */
 export class StorageBridge implements N.SedimentreeStorage {
-  constructor(private readonly storage: SubductionStorageAdapterInterface) {}
+  constructor(private readonly storage: StorageAdapter) {}
 
   async #loadRecord(
     tree: string,

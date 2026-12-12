@@ -2,7 +2,7 @@
 
 Browser storage for `@automerge/automerge-repo-subduction`: an
 `IndexedDBStorageAdapter` implementing
-`SubductionStorageAdapterInterface`.
+`StorageAdapter`.
 
 ```ts
 import { SubductionBackend } from "@automerge/automerge-repo-subduction"

@@ -1,4 +1,4 @@
-import type { SubductionStorageAdapterInterface } from "@automerge/automerge-repo-subduction"
+import type { StorageAdapter } from "@automerge/automerge-repo-subduction"
 import { Archive, type Keyhive } from "@keyhive/keyhive/slim"
 import { freeAfter, uint8ArrayToHex } from "./utilities.js"
 
@@ -9,7 +9,7 @@ const SIGNING_KEY = "keyhive/signing-key"
 
 /** Keyhive state in a storage adapter. */
 export class KeyhiveStorage {
-  constructor(private readonly adapter: SubductionStorageAdapterInterface) {}
+  constructor(private readonly adapter: StorageAdapter) {}
 
   async saveEvents(events: readonly Uint8Array[]): Promise<void> {
     const entries = await Promise.all(

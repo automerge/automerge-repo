@@ -21,8 +21,8 @@ import {
   type SedimentreeRecord,
 } from "@automerge/automerge-repo/sedimentree"
 import {
+  type StorageAdapter,
   SubductionBackend,
-  type SubductionStorageAdapterInterface,
   type SubductionBackendOptions,
   type SubductionEvent,
 } from "../src/index.js"
@@ -395,7 +395,7 @@ describe("local Subduction fragments", () => {
     await create().store(tree, [loose(1), loose(4, [1]), fragment(4)])
     // Count top-level calls on a wrapper, not the store's own internals.
     const calls: string[] = []
-    const counted: SubductionStorageAdapterInterface = {
+    const counted: StorageAdapter = {
       loadMany: keys => (calls.push("loadMany"), storage.loadMany(keys)),
       saveBatch: entries => (
         calls.push("saveBatch"),

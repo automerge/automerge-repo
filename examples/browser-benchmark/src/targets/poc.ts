@@ -5,8 +5,8 @@ import "@automerge/subduction"
 // eslint-disable-next-line no-restricted-imports
 import { Repo } from "@automerge/automerge-repo"
 import {
+  type StorageAdapter,
   SubductionBackend,
-  type SubductionStorageAdapterInterface,
 } from "@automerge/automerge-repo-subduction"
 import { IndexedDBStorageAdapter } from "@automerge/automerge-repo-subduction-storage-indexeddb"
 import type { Handle, StorageStats, Target } from "../target.js"
@@ -14,7 +14,7 @@ import type { Handle, StorageStats, Target } from "../target.js"
 function profile(
   store: IndexedDBStorageAdapter,
   stats: StorageStats
-): SubductionStorageAdapterInterface {
+): StorageAdapter {
   return {
     async loadMany(keys) {
       const start = performance.now()

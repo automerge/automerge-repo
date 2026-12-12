@@ -1,7 +1,7 @@
-import type { SubductionStorageAdapterInterface } from "../storage/SubductionStorageAdapterInterface.js"
+import type { StorageAdapter } from "../storage/StorageAdapter.js"
 
 /** In-memory adapter for tests and throwaway peers; nothing survives the process. */
-export class DummySubductionStorageAdapter implements SubductionStorageAdapterInterface {
+export class DummySubductionStorageAdapter implements StorageAdapter {
   #data = new Map<string, Uint8Array>()
   // Sorted index of #data's keys, so prefix reads cost the size of the result
   // rather than a scan of the whole store.

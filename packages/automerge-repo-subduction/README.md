@@ -70,7 +70,7 @@ const alias = {
   browser storage
 - `DummySubductionStorageAdapter` (`helpers/` subpath): in-memory, for tests and throwaway peers.
 
-An adapter implements `SubductionStorageAdapterInterface`.
+An adapter implements `StorageAdapter`.
 
 ## Network adapters
 
