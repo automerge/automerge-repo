@@ -17,9 +17,9 @@ import {
 } from "@automerge/automerge-repo/sedimentree"
 import {
   ephemeral,
+  type NetworkAdapter,
   SubductionBackend,
   type SubductionBackendOptions,
-  type SubductionNetworkAdapterInterface,
 } from "@automerge/automerge-repo-subduction"
 import { createMemorySigner } from "@automerge/subduction/slim"
 import {
@@ -327,16 +327,14 @@ export class KeyhiveBackend implements SedimentreeBackend {
   }
 
   /** See {@link SubductionBackend.addNetworkAdapter}. */
-  addNetworkAdapter(adapter: SubductionNetworkAdapterInterface): void {
+  addNetworkAdapter(adapter: NetworkAdapter): void {
     if (this.#closed)
       throw new BackendError("synchronize", "closed", "Backend is closed")
     this.#inner.addNetworkAdapter(adapter)
   }
 
   /** See {@link SubductionBackend.removeNetworkAdapter}. */
-  removeNetworkAdapter(
-    adapter: SubductionNetworkAdapterInterface
-  ): Promise<void> {
+  removeNetworkAdapter(adapter: NetworkAdapter): Promise<void> {
     return this.#inner.removeNetworkAdapter(adapter)
   }
 

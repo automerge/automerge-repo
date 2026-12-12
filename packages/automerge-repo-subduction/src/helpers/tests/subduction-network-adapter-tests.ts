@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type {
+  NetworkAdapter,
   SubductionDial,
-  SubductionNetworkAdapterInterface,
-} from "../../network/SubductionNetworkAdapterInterface.js"
+} from "../../network/NetworkAdapter.js"
 
 export type NetworkSetupFn = () => Promise<{
   /** An adapter configured to dial a reachable endpoint. */
-  adapter: SubductionNetworkAdapterInterface
+  adapter: NetworkAdapter
   teardown?: () => void | Promise<void>
 }>
 
@@ -17,7 +17,7 @@ export function runSubductionNetworkAdapterTests(
   title?: string
 ): void {
   describe(`Subduction network adapter acceptance tests${title ? ` (${title})` : ""}`, () => {
-    let adapter: SubductionNetworkAdapterInterface
+    let adapter: NetworkAdapter
     let teardown: (() => void | Promise<void>) | undefined
     const status = {
       state: "connecting",

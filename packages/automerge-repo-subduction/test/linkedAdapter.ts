@@ -1,14 +1,14 @@
 import type {
+  NetworkAdapter,
   NetworkAdapterHost,
   SubductionBackend,
-  SubductionNetworkAdapterInterface,
 } from "../src/index.js"
 import { PairedTransport } from "./transport.js"
 
 const serviceName = "linked.test"
 
 /** One native dial to an in-process peer, optionally held before opening. */
-export class LinkedAdapter implements SubductionNetworkAdapterInterface {
+export class LinkedAdapter implements NetworkAdapter {
   readonly wires: PairedTransport[] = []
   constructor(
     private readonly remote?: SubductionBackend,

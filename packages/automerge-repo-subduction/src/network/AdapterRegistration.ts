@@ -1,14 +1,11 @@
 import type * as N from "@automerge/subduction/slim"
-import type {
-  NetworkAdapterHost,
-  SubductionNetworkAdapterInterface,
-} from "./SubductionNetworkAdapterInterface.js"
+import type { NetworkAdapter, NetworkAdapterHost } from "./NetworkAdapter.js"
 
 /** One revocable host. Only resources introduced through this host are closed;
  * a peer can also have links through other adapters or one-off connections. */
 export class AdapterRegistration implements NetworkAdapterHost {
   #host?: NetworkAdapterHost
-  #adapter?: SubductionNetworkAdapterInterface
+  #adapter?: NetworkAdapter
   #closing?: Promise<void>
   readonly #dials = new Set<N.DialHandle>()
   readonly #wires = new Set<N.Transport>()
@@ -18,7 +15,7 @@ export class AdapterRegistration implements NetworkAdapterHost {
     this.#host = host
   }
 
-  start(adapter: SubductionNetworkAdapterInterface): void {
+  start(adapter: NetworkAdapter): void {
     adapter.start({ dial: this.dial, accept: this.accept })
     this.#adapter = adapter // only successful starts get a matching stop
   }

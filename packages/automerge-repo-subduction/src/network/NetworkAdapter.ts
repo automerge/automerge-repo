@@ -11,7 +11,7 @@ export interface NetworkAdapterHost {
 }
 export type SubductionDial = NetworkAdapterHost["dial"]
 
-export interface SubductionNetworkAdapterInterface {
+export interface NetworkAdapter {
   /** Register startup dials and attach listeners before returning; the backend
    * does not await start. Listeners pass each arriving wire to accept.
    * If start throws, undo any partial adapter-local setup: the backend only stops adapters

@@ -1,6 +1,6 @@
 import type {
+  NetworkAdapter,
   NetworkAdapterHost,
-  SubductionNetworkAdapterInterface,
 } from "@automerge/automerge-repo-subduction"
 import {
   listenWebSocket,
@@ -8,7 +8,7 @@ import {
 } from "@automerge/subduction/slim"
 
 /** Accept Subduction connections on a caller-owned WebSocket server. */
-export class WebSocketListenerAdapter implements SubductionNetworkAdapterInterface {
+export class WebSocketListenerAdapter implements NetworkAdapter {
   #listener?: ReturnType<typeof listenWebSocket>
   #closing?: Promise<void>
 
