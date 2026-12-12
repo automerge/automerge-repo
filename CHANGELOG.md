@@ -7,17 +7,21 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ## [Unreleased]
 
+## [3.0.0-rc.1] - 2026-12-12
+
 ### Breaking
 
 - Removed `addConnection()` and `acceptConnection()` from `SubductionBackend`
   and `KeyhiveBackend`. Register adapters with `network` or `addNetworkAdapter()`;
   adapters initiate and accept connections through `host.dial()` and `host.accept()`.
   For direct access to the native node, `SubductionBackend.subduction` is unchanged.
+- Replaced `WebSocketNetworkAdapter.reconnect()` with `retryNow()`, which
+  shortens backoff without interrupting an active connection attempt.
 - Renamed `SubductionNetworkAdapterInterface` to `NetworkAdapter` and
   `SubductionStorageAdapterInterface` to `StorageAdapter` in
   `@automerge/automerge-repo-subduction`.
 - Added an `unloaded` status to `QueryState`, reserved for unloading a
-  document explicitly
+  document explicitly.
 - Keyed `Presence` peer states by `senderId` and `originId` together, so a
   peer cannot update or remove another peer's entry by claiming its
   `originId`. Keys are opaque; build one with `peerStateKey`. The `pruning`
@@ -30,6 +34,18 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
   `publishEphemeral(bytes)` and `ephemeral` events `{ sender, bytes }`. The
   handle extension encodes and decodes; `EphemeralEnvelope` is now
   `{ origin, message }`.
+
+### Added
+
+- Added `WebSocketListenerAdapter` to accept incoming connections on a
+  caller-owned WebSocket server. Both backends can remove network adapters
+  at runtime with `removeNetworkAdapter()`.
+
+### Changed
+
+- Moved WebSocket dialing and retries into the Subduction node. Startup and
+  recovery windows bound how long document lookups wait for a connection.
+- Updated `@automerge/subduction` to `0.29.0-automerge-repo-niceties.1`.
 
 ## [3.0.0-beta.1] - 2026-12-07
 
@@ -123,7 +139,8 @@ for the v2-to-v3 reference table.
 - Legacy wrappers and starter templates: `@automerge/automerge-vanillajs`,
   `create-repo-node-app`, and `create-vite-app`.
 
-[Unreleased]: https://github.com/automerge/automerge-repo/compare/v3.0.0-beta.1...HEAD
+[Unreleased]: https://github.com/automerge/automerge-repo/compare/v3.0.0-rc.1...HEAD
+[3.0.0-rc.1]: https://github.com/automerge/automerge-repo/compare/v3.0.0-beta.1...v3.0.0-rc.1
 [3.0.0-beta.1]: https://github.com/automerge/automerge-repo/compare/v3.0.0-beta.0...v3.0.0-beta.1
 [0.9.0-alpha.0]: https://github.com/automerge/automerge-repo/releases/tag/keyhive-v0.9.0-alpha.0
 [3.0.0-beta.0]: https://github.com/automerge/automerge-repo/releases/tag/v3.0.0-beta.0
