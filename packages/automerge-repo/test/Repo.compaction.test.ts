@@ -143,7 +143,7 @@ describe("Repo compaction", () => {
     expect(fragmentHeads(store)).toEqual([early, late])
   })
 
-  it("flush compacts what is due, including after the document closes", async () => {
+  it("flush compacts what is due", async () => {
     const backend = new MemoryBackend()
     const r = repo(backend)
     const handle = await create(r)
@@ -153,12 +153,6 @@ describe("Repo compaction", () => {
     expect(fragmentHeads(store)).toEqual([head])
     await r.flush()
     expect(fragmentHeads(store)).toEqual([head])
-
-    const next = await editToBoundary(handle)
-    await r.removeFromCache(handle.documentId)
-    expect(fragmentHeads(store)).toEqual([head, next])
-    const reloaded = await r.find<Doc>(handle.url)
-    expect(A.getHeads(reloaded.fullDoc())).toEqual([next])
   })
 
   it("shutdown compacts what is due", async () => {

@@ -2,6 +2,7 @@ import React, { type PropsWithChildren } from "react"
 import {
   MemoryBackend,
   Repo,
+  interpretAsDocumentId,
   parseAutomergeUrl,
   type AutomergeUrl,
   type PresenceInbound,
@@ -83,9 +84,10 @@ export function setupDelayedRepo(latency = 10) {
     const local = localQuery(id)
     if (local.state().status === "ready") return local
     const query = repoCreator.query(id)
-    // Hide the creator's state until the delayed find has "loaded" it.
+    // Hide the creator's state until the delayed find has "loaded" it, however
+    // the ID is written.
     const hide = (state: QueryState<unknown>): QueryState<unknown> =>
-      loaded.has(String(id)) ? state : { status: "loading" }
+      loaded.has(interpretAsDocumentId(id)) ? state : { status: "loading" }
     return {
       documentId: query.documentId,
       state: () => hide(query.state()),
@@ -98,7 +100,7 @@ export function setupDelayedRepo(latency = 10) {
     await pause(latency)
     options?.signal?.throwIfAborted()
     const handle = await repoCreator.find(id, options)
-    loaded.add(String(id))
+    loaded.add(interpretAsDocumentId(id))
     return handle
   })
 
