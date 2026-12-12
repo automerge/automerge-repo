@@ -348,9 +348,21 @@ for (const { description, groups, pattern } of [
   },
   {
     description: "an unknown key",
-    groups: { default: { ...d, changelog: "x" } },
-    pattern: /unknown keys: changelog/,
+    groups: { default: { ...d, unknown: "x" } },
+    pattern: /unknown keys: unknown/,
   },
+  ...[
+    null,
+    "",
+    "/CHANGELOG.md",
+    "../CHANGELOG.md",
+    "packages/../CHANGELOG.md",
+    "C:\\CHANGELOG.md",
+  ].map(changelog => ({
+    description: `the changelog path ${JSON.stringify(changelog)}`,
+    groups: { default: { ...d, changelog } },
+    pattern: /changelog must be a file path relative to the repository root/,
+  })),
   {
     description: "a malformed version",
     groups: { default: { ...d, version: "1.2" } },
@@ -680,6 +692,36 @@ await test("notes reads the repository CHANGELOG.md for v3.0.0-beta.0", () => {
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /### Breaking/)
   assert.doesNotMatch(result.stdout, /\[Unreleased\]:/)
+})
+
+await test("notes selects the changelog by tag prefix even when versions match", () => {
+  const changelog = "packages/extra/CHANGELOG.md"
+  withFixture(
+    { groups: { ...twoGroups, extra: { ...twoGroups.extra, changelog } } },
+    dir => {
+      writeFileSync(
+        path.join(dir, "CHANGELOG.md"),
+        "## [0.1.0-alpha.1]\n\nRoot notes.\n"
+      )
+      const extraChangelog = path.join(dir, changelog)
+      writeFileSync(extraChangelog, "## [0.1.0-alpha.1]\n\nExtra notes.\n")
+
+      for (const [args, expected] of [
+        [["v0.1.0-alpha.1"], "Root notes.\n"],
+        [["extra-v0.1.0-alpha.1"], "Extra notes.\n"],
+        [["extra-v0.1.0-alpha.1", "--file", "CHANGELOG.md"], "Root notes.\n"],
+      ] as const) {
+        const result = run(dir, "notes", ...args)
+        assert.equal(result.status, 0, result.stderr)
+        assert.equal(result.stdout, expected)
+      }
+
+      rmSync(extraChangelog)
+      const result = run(dir, "notes", "extra-v0.1.0-alpha.1")
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.stdout, "")
+    }
+  )
 })
 
 await test("notes rejects malformed tags and bad arguments", () => {

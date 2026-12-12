@@ -1,6 +1,6 @@
 {
   "name": "@automerge/automerge-repo-keyhive",
-  "version": "0.9.0-alpha.0",
+  "version": "0.9.0-alpha.1",
   "description": "Keyhive access control and E2EE for Automerge Repo",
   "publishConfig": {
     "access": "public"

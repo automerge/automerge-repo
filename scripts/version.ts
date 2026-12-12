@@ -33,7 +33,6 @@ const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const ROOT_PACKAGE_PATH = path.join(REPO_ROOT, "package.json")
 const CONFIG_FILE = "release-groups.json"
 const CONFIG_PATH = path.join(REPO_ROOT, CONFIG_FILE)
-const DEFAULT_CHANGELOG_PATH = path.join(REPO_ROOT, "CHANGELOG.md")
 const RELEASE_WORKFLOW_PATH = path.join(
   REPO_ROOT,
   ".github",
@@ -63,6 +62,8 @@ ${CONFIG_FILE}, which maps each group name to:
   packages   The group's workspace package directories, each written out
              relative to the repository root (for example
              "packages/automerge-repo").
+  changelog  Optional changelog file relative to the repository root.
+             Defaults to "CHANGELOG.md".
 
 Commands:
   bump
@@ -93,8 +94,8 @@ Commands:
     (the space-separated group names), and print a summary.
 
   notes <tag> [--file <path>]
-    Print the changelog section for a release tag's version from
-    CHANGELOG.md (or --file). Print nothing when the changelog or section is
+    Print the changelog section for a release tag's version from the group's
+    changelog (or --file). Print nothing when the changelog or section is
     missing or empty.
 
   tag <group> [<commitish>]
@@ -269,8 +270,8 @@ function changed({
 }
 
 function printReleaseNotes(tag: string, file: string | undefined): void {
-  const { version } = parseTag(tag, readConfig())
-  const changelogPath = file ?? DEFAULT_CHANGELOG_PATH
+  const { group, version } = parseTag(tag, readConfig())
+  const changelogPath = file ?? path.join(REPO_ROOT, group.changelog)
   if (file === undefined && !existsSync(changelogPath)) return
 
   const contents = readFileSync(changelogPath, "utf8")
@@ -520,9 +521,12 @@ function findGroup<G extends GroupVersion>(
 type PackageDir = Brand<string, "PackageDir">
 
 /** A group as release-groups.json describes it, before the workspace. */
-type GroupSpec = GroupVersion & { readonly dirs: readonly PackageDir[] }
+type GroupSpec = GroupVersion & {
+  readonly dirs: readonly PackageDir[]
+  readonly changelog: string
+}
 
-const GROUP_KEYS = ["version", "tagPrefix", "packages"]
+const GROUP_KEYS = ["version", "tagPrefix", "packages", "changelog"]
 
 function readConfig(): GroupSpec[] {
   return parseConfig(readFileSync(CONFIG_PATH, "utf8"), CONFIG_FILE)
@@ -622,7 +626,19 @@ function parseGroupSpec(
     throw new Error(`${where} lists ${duplicate} more than once`)
   }
 
-  return { name, version, tagPrefix, dirs }
+  const { changelog = "CHANGELOG.md" } = group
+  if (
+    typeof changelog !== "string" ||
+    /[\\:]/.test(changelog) ||
+    changelog.includes("\0") ||
+    changelog.split("/").some(part => !part || part === "." || part === "..")
+  ) {
+    throw new Error(
+      `${where} changelog must be a file path relative to the repository root`
+    )
+  }
+
+  return { name, version, tagPrefix, dirs, changelog }
 }
 
 function parsePackageDir(text: string): PackageDir | undefined {
