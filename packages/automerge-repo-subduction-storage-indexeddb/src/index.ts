@@ -1,7 +1,7 @@
-import type { SubductionStorageAdapterInterface } from "@automerge/automerge-repo-subduction"
+import type { StorageAdapter } from "@automerge/automerge-repo-subduction"
 
 /** Browser storage adapter. Use one live Subduction backend per database. */
-export class IndexedDBStorageAdapter implements SubductionStorageAdapterInterface {
+export class IndexedDBStorageAdapter implements StorageAdapter {
   #db?: Promise<IDBDatabase>
 
   constructor(

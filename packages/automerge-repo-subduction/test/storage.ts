@@ -7,12 +7,12 @@ import {
 } from "@automerge/automerge-repo/sedimentree"
 import { DummySubductionStorageAdapter } from "../src/helpers/DummySubductionStorageAdapter.js"
 import { StorageBridge } from "../src/storage.js"
-import type { SubductionStorageAdapterInterface } from "../src/index.js"
+import type { StorageAdapter } from "../src/index.js"
 
 /** Test inspection: stored records, commits then fragments, decoded by a
  * scratch node over the same storage. */
 export async function storedRecords(
-  storage: SubductionStorageAdapterInterface | StorageBridge,
+  storage: StorageAdapter | StorageBridge,
   id: SedimentreeId
 ): Promise<SedimentreeRecord[]> {
   const bridge =

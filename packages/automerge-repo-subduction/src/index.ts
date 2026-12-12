@@ -21,7 +21,7 @@ import {
 } from "@automerge/automerge-repo/sedimentree"
 import type { PeerId } from "@automerge/automerge-repo/slim"
 import { StorageBridge } from "./storage.js"
-import type { SubductionStorageAdapterInterface } from "./storage/SubductionStorageAdapterInterface.js"
+import type { StorageAdapter } from "./storage/StorageAdapter.js"
 import { AdapterRegistration } from "./network/AdapterRegistration.js"
 import type { NetworkAdapter } from "./network/NetworkAdapter.js"
 import { Watch } from "./watch.js"
@@ -46,7 +46,7 @@ export {
   type EphemeralSession,
   type EphemeralSpec,
 } from "./ephemeral.js"
-export type { SubductionStorageAdapterInterface } from "./storage/SubductionStorageAdapterInterface.js"
+export type { StorageAdapter } from "./storage/StorageAdapter.js"
 export type {
   NetworkAdapter,
   NetworkAdapterHost,
@@ -63,7 +63,7 @@ export type TransportAudience = N.TransportAudience
 export interface SubductionBackendOptions {
   /** Defaults to a new in-memory identity, which does not survive restart. */
   signer?: NativeSigner
-  storage: SubductionStorageAdapterInterface
+  storage: StorageAdapter
   /** Initial adapters, registered as if by addNetworkAdapter. */
   network?: readonly NetworkAdapter[]
   /** Native default request deadline (Subduction's own default when unset;

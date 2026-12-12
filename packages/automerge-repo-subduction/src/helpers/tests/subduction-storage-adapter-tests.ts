@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import type { SubductionStorageAdapterInterface } from "../../storage/SubductionStorageAdapterInterface.js"
+import type { StorageAdapter } from "../../storage/StorageAdapter.js"
 
 export type SetupFn = () => Promise<{
-  adapter: SubductionStorageAdapterInterface
+  adapter: StorageAdapter
   teardown?: () => void | Promise<void>
 }>
 
-/** Acceptance tests every `SubductionStorageAdapterInterface` must pass. */
+/** Acceptance tests every `StorageAdapter` must pass. */
 export function runSubductionStorageAdapterTests(
   setup: SetupFn,
   title?: string
@@ -14,7 +14,7 @@ export function runSubductionStorageAdapterTests(
   describe(`Subduction storage adapter acceptance tests${
     title ? ` (${title})` : ""
   }`, () => {
-    let store: SubductionStorageAdapterInterface
+    let store: StorageAdapter
     let teardown: (() => void | Promise<void>) | undefined
     beforeEach(async () => {
       ;({ adapter: store, teardown } = await setup())
