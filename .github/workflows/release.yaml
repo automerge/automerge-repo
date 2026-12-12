@@ -15,6 +15,7 @@ on:
   push:
     tags:
       - "v*"
+      - "keyhive-v*"
 
 permissions:
   contents: write
@@ -81,13 +82,24 @@ jobs:
             exit 0
           fi
 
+          dist_tag="$(node scripts/version.ts dist-tag "$RELEASE_TAG")"
           release_args=()
-          if [[ "$RELEASE_TAG" == *-* ]]; then
+          if [[ "$dist_tag" != latest ]]; then
             release_args+=(--prerelease --latest=false)
+          fi
+
+          notes_file="$(mktemp)"
+          trap 'rm -f "$notes_file"' EXIT
+          node scripts/version.ts notes "$RELEASE_TAG" > "$notes_file"
+
+          if [[ -s "$notes_file" ]]; then
+            release_args+=(--notes-file "$notes_file")
+          else
+            echo "No CHANGELOG.md entry for $RELEASE_TAG; falling back to generated notes" >&2
+            release_args+=(--generate-notes)
           fi
 
           gh release create "$RELEASE_TAG" \
             --verify-tag \
             --title "$RELEASE_TAG" \
-            --generate-notes \
             "${release_args[@]}"

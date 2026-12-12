@@ -69,7 +69,7 @@ for (const tag of [
     assert.equal(result.stdout, "")
     assert.match(
       result.stderr,
-      /Expected <prefix>X.Y.Z or <prefix>X.Y.Z-<channel>.n with a group tag prefix \(v\)/
+      /Expected <prefix>X.Y.Z or <prefix>X.Y.Z-<channel>.n with a group tag prefix/
     )
   })
 }
@@ -84,9 +84,9 @@ for (const args of [[], ["v3.0.0", "extra"]]) {
 }
 
 await test("dist-tag rejects a tag whose prefix is not a group's", () => {
-  const result = distTag("keyhive-v1.0.0")
+  const result = distTag("unknown-v1.0.0")
   assert.equal(result.status, 1)
-  assert.match(result.stderr, /group tag prefix \(v\)/)
+  assert.match(result.stderr, /group tag prefix/)
 })
 
 await test("the repository's release groups are valid", () => {
@@ -348,9 +348,21 @@ for (const { description, groups, pattern } of [
   },
   {
     description: "an unknown key",
-    groups: { default: { ...d, changelog: "x" } },
-    pattern: /unknown keys: changelog/,
+    groups: { default: { ...d, unknown: "x" } },
+    pattern: /unknown keys: unknown/,
   },
+  ...[
+    null,
+    "",
+    "/CHANGELOG.md",
+    "../CHANGELOG.md",
+    "packages/../CHANGELOG.md",
+    "C:\\CHANGELOG.md",
+  ].map(changelog => ({
+    description: `the changelog path ${JSON.stringify(changelog)}`,
+    groups: { default: { ...d, changelog } },
+    pattern: /changelog must be a file path relative to the repository root/,
+  })),
   {
     description: "a malformed version",
     groups: { default: { ...d, version: "1.2" } },
@@ -580,4 +592,146 @@ await test("publish checks the tag before running pnpm", () => {
       )
     }
   )
+})
+
+function notes(...args: string[]) {
+  return spawnSync(process.execPath, [script, "notes", ...args], {
+    encoding: "utf8",
+  })
+}
+
+function withTempChangelog(contents: string, fn: (file: string) => void) {
+  const dir = mkdtempSync(path.join(tmpdir(), "version-notes-"))
+  const file = path.join(dir, "CHANGELOG.md")
+  writeFileSync(file, contents)
+  try {
+    fn(file)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const sampleChangelog = `# Changelog
+
+## [Unreleased]
+
+- Pending change
+
+## [3.0.0-beta.1] - 2026-12-01
+
+### Added
+
+- Something new.
+
+\`\`\`md
+## [3.0.0-beta.0] - 2026-11-27
+\`\`\`
+
+- Still in beta.1.
+
+## [3.0.0-beta.0] - 2026-11-27
+
+### Breaking
+
+- Replaced adapters with backends.
+
+## 3.0.0-empty.0 - 2026-11-20
+
+[Unreleased]: https://example.com/compare/v3.0.0-beta.1...HEAD
+[3.0.0-beta.1]: https://example.com/releases/tag/v3.0.0-beta.1
+[3.0.0-beta.0]: https://example.com/releases/tag/v3.0.0-beta.0
+`
+
+await test("notes extracts a middle section and ignores fenced ## headings", () => {
+  withTempChangelog(sampleChangelog, file => {
+    const result = notes("v3.0.0-beta.1", "--file", file)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(
+      result.stdout,
+      `### Added\n\n- Something new.\n\n\`\`\`md\n## [3.0.0-beta.0] - 2026-11-27\n\`\`\`\n\n- Still in beta.1.\n`
+    )
+    assert.equal(result.stderr, "")
+  })
+})
+
+await test("notes strips trailing reference links from the last populated section", () => {
+  const changelog = `# Changelog
+
+## [3.0.0-beta.0] - 2026-11-27
+
+### Breaking
+
+- Replaced adapters with backends.
+
+[Unreleased]: https://example.com/compare/v3.0.0-beta.0...HEAD
+[3.0.0-beta.0]: https://example.com/releases/tag/v3.0.0-beta.0
+`
+  withTempChangelog(changelog, file => {
+    const result = notes("v3.0.0-beta.0", "--file", file)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(
+      result.stdout,
+      "### Breaking\n\n- Replaced adapters with backends.\n"
+    )
+  })
+})
+
+await test("notes prints nothing for missing or empty sections and does not match prefixes", () => {
+  withTempChangelog(sampleChangelog, file => {
+    for (const tag of ["v3.0.0", "v3.0.0-beta.9", "v3.0.0-empty.0"]) {
+      const result = notes(tag, "--file", file)
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.stdout, "")
+      assert.equal(result.stderr, "")
+    }
+  })
+})
+
+await test("notes reads the repository CHANGELOG.md for v3.0.0-beta.0", () => {
+  const result = notes("v3.0.0-beta.0")
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /### Breaking/)
+  assert.doesNotMatch(result.stdout, /\[Unreleased\]:/)
+})
+
+await test("notes selects the changelog by tag prefix even when versions match", () => {
+  const changelog = "packages/extra/CHANGELOG.md"
+  withFixture(
+    { groups: { ...twoGroups, extra: { ...twoGroups.extra, changelog } } },
+    dir => {
+      writeFileSync(
+        path.join(dir, "CHANGELOG.md"),
+        "## [0.1.0-alpha.1]\n\nRoot notes.\n"
+      )
+      const extraChangelog = path.join(dir, changelog)
+      writeFileSync(extraChangelog, "## [0.1.0-alpha.1]\n\nExtra notes.\n")
+
+      for (const [args, expected] of [
+        [["v0.1.0-alpha.1"], "Root notes.\n"],
+        [["extra-v0.1.0-alpha.1"], "Extra notes.\n"],
+        [["extra-v0.1.0-alpha.1", "--file", "CHANGELOG.md"], "Root notes.\n"],
+      ] as const) {
+        const result = run(dir, "notes", ...args)
+        assert.equal(result.status, 0, result.stderr)
+        assert.equal(result.stdout, expected)
+      }
+
+      rmSync(extraChangelog)
+      const result = run(dir, "notes", "extra-v0.1.0-alpha.1")
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.stdout, "")
+    }
+  )
+})
+
+await test("notes rejects malformed tags and bad arguments", () => {
+  for (const args of [
+    [],
+    ["3.0.0"],
+    ["v3.0.0", "--wrong", "x"],
+  ] as string[][]) {
+    const result = notes(...args)
+    assert.equal(result.status, 1)
+    assert.equal(result.stdout, "")
+  }
 })
