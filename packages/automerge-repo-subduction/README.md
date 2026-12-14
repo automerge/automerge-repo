@@ -74,9 +74,12 @@ const alias = {
 
 ## Storage adapters
 
-- [automerge-repo-subduction-storage-indexeddb](../automerge-repo-subduction-storage-indexeddb/README.md):
-  browser storage
-- `DummySubductionStorageAdapter` (`helpers/` subpath): in-memory, for tests and throwaway peers.
+For persistent storage, we recommend:
+
+- [IndexedDB](../automerge-repo-subduction-storage-indexeddb/README.md) in browsers
+- [SQLite](../automerge-repo-subduction-storage-sqlite/README.md) on Node.js
+
+For tests and throwaway peers, use `DummySubductionStorageAdapter` (`helpers/` subpath) for in-memory storage.
 
 An adapter implements `StorageAdapter`.
 

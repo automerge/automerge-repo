@@ -10,6 +10,7 @@
       "packages/automerge-repo-subduction",
       "packages/automerge-repo-subduction-network-websocket",
       "packages/automerge-repo-subduction-storage-indexeddb",
+      "packages/automerge-repo-subduction-storage-sqlite",
       "packages/automerge-repo-svelte-store",
       "examples/browser-benchmark",
       "examples/node-benchmark",
