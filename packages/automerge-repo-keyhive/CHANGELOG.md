@@ -5,6 +5,17 @@ see the [Repo changelog](../../CHANGELOG.md).
 
 ## [Unreleased]
 
+## [0.9.0-alpha.2] - 2026-12-14
+
+### Added
+
+- Added `LocalKeyhive.onChange()`, which calls a listener after each batch of
+  keyhive changes, local or from a peer, is stored.
+- Added `LocalKeyhive.importPrekeySecrets()` to import prekey secrets
+  exported from another keyhive with the same signing key.
+- Added `hasAgent()`, `getPrincipal()`, `members()` and `transitiveMembers()`
+  to `LocalKeyhive`.
+
 ## [0.9.0-alpha.1] - 2026-12-12
 
 ### Breaking
@@ -33,6 +44,7 @@ First independent release of `@automerge/automerge-repo-keyhive` for Repo v3.
 It provides a `KeyhiveBackend` for access control and end-to-end encryption
 and depends on Automerge Repo and its Subduction backend at `3.0.0-beta.1`.
 
-[Unreleased]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.1...HEAD
+[Unreleased]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.2...HEAD
+[0.9.0-alpha.2]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.1...keyhive-v0.9.0-alpha.2
 [0.9.0-alpha.1]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.0...keyhive-v0.9.0-alpha.1
 [0.9.0-alpha.0]: https://github.com/automerge/automerge-repo/releases/tag/keyhive-v0.9.0-alpha.0
