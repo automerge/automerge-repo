@@ -30,6 +30,8 @@ documents at once, with pluggable persistence and synchronization.
 - [automerge-repo-subduction](./packages/automerge-repo-subduction/): The backend.
 - [automerge-repo-subduction-storage-indexeddb](./packages/automerge-repo-subduction-storage-indexeddb/):
   Browser storage.
+- [automerge-repo-subduction-storage-sqlite](./packages/automerge-repo-subduction-storage-sqlite/):
+  SQLite storage for Node.js.
 - [automerge-repo-subduction-network-websocket](./packages/automerge-repo-subduction-network-websocket/):
   WebSocket client.
 

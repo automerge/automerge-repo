@@ -10,7 +10,9 @@ We have included a [Subduction Backend](../automerge-repo-subduction/) in this b
 
 ## Quick Start
 
-While v3 is in beta, install from the `next` dist-tag:
+We recommend [IndexedDB for browsers](../automerge-repo-subduction-storage-indexeddb/)
+and [SQLite for Node.js](../automerge-repo-subduction-storage-sqlite/).
+This example uses IndexedDB.
 
 ```sh
 npm install @automerge/automerge-repo@next @automerge/automerge-repo-subduction@next @automerge/automerge-repo-subduction-storage-indexeddb@next @automerge/automerge-repo-subduction-network-websocket@next
@@ -39,6 +41,15 @@ await handle.change(doc => {
 })
 
 const found = await repo.find<{ count: number }>(handle.url)
+```
+
+For Node.js, install `@automerge/automerge-repo-subduction-storage-sqlite@next`
+instead of the IndexedDB package and replace the storage import and constructor:
+
+```ts
+import { SQLiteStorageAdapter } from "@automerge/automerge-repo-subduction-storage-sqlite"
+
+const storage = new SQLiteStorageAdapter("./repo.sqlite")
 ```
 
 `new Repo()` uses an in-memory `MemoryBackend`: documents survive `removeFromCache`, but nothing outlives the process or reaches other peers.
