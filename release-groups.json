@@ -8,6 +8,7 @@
       "packages/automerge-repo-react-hooks",
       "packages/automerge-repo-solid-primitives",
       "packages/automerge-repo-subduction",
+      "packages/automerge-repo-subduction-network-messagechannel",
       "packages/automerge-repo-subduction-network-websocket",
       "packages/automerge-repo-subduction-storage-indexeddb",
       "packages/automerge-repo-subduction-storage-sqlite",

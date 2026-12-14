@@ -32,6 +32,8 @@ documents at once, with pluggable persistence and synchronization.
   Browser storage.
 - [automerge-repo-subduction-storage-sqlite](./packages/automerge-repo-subduction-storage-sqlite/):
   SQLite storage for Node.js.
+- [automerge-repo-subduction-network-messagechannel](./packages/automerge-repo-subduction-network-messagechannel/):
+  MessageChannel connections between browser windows and workers.
 - [automerge-repo-subduction-network-websocket](./packages/automerge-repo-subduction-network-websocket/):
   WebSocket client.
 

@@ -12,6 +12,7 @@ const PROJECTS = [
   "packages/automerge-repo/test/sedimentree/tsconfig.json",
   "packages/automerge-repo-subduction/test/tsconfig.json",
   "packages/automerge-repo-subduction/test/tsconfig.consumer.json",
+  "packages/automerge-repo-subduction-network-messagechannel/test/tsconfig.json",
   "packages/automerge-repo-subduction-storage-sqlite/test/tsconfig.json",
   "packages/automerge-react/test/tsconfig.types.json",
   "packages/automerge-repo-solid-primitives/tsconfig.test.json",
