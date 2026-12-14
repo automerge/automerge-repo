@@ -85,6 +85,8 @@ An adapter implements `StorageAdapter`.
 
 ## Network adapters
 
+- [automerge-repo-subduction-network-messagechannel](../automerge-repo-subduction-network-messagechannel/README.md):
+  Connect browser windows and workers over a pair of message ports.
 - [automerge-repo-subduction-network-websocket](../automerge-repo-subduction-network-websocket/README.md):
   WebSocket client and listener.
 
