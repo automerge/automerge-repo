@@ -29,6 +29,7 @@ import {
   groupWith,
   readerWithoutKeys,
   unseenCommit,
+  whenReady,
   type TestPeer,
 } from "./helpers.js"
 
@@ -37,6 +38,10 @@ interface Note {
 }
 
 const options = { timeout: 10000, interval: 100 }
+
+function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, i) => byte === b[i])
+}
 
 /**
  * The heads of `url`'s document that later revocations by `keyhive` record,
@@ -128,6 +133,71 @@ describe("document membership through DocKeyhive", () => {
     const atBob = await bobRepo.find<Note>(handle.url)
     expect(atBob.doc()).toEqual({ text: "for the group" })
   }, 20000)
+
+  it("tells change listeners about keyhive state received from a peer", async () => {
+    const [alice, bob] = [await createPeer(), await createPeer()]
+    const handle = await (await repoOf(alice)).create<Note>({ text: "" })
+    const doc = handle.keyhive().documentId
+    const bobId = new Identifier(bob.backend.keyhive().id.toBytes())
+    const received = new Promise<void>(resolve => {
+      const stop = bob.backend.keyhive().onChange(async () => {
+        if (await bob.backend.keyhive().accessForDoc(bobId, doc)) resolve()
+      })
+      cleanup.push(async () => void stop())
+    })
+
+    await handle
+      .keyhive()
+      .addMemberFromContactCard(
+        await bob.backend.keyhive().getExistingContactCard(),
+        Power.read()
+      )
+    await link(alice, bob)
+    await received
+  }, 20000)
+
+  it("lists the members of a group and of a document granted to it", async () => {
+    const [alice, bob] = [await createPeer(), await createPeer()]
+    const local = alice.backend.keyhive()
+    const card = await bob.backend.keyhive().getExistingContactCard()
+    const group = await groupWith(local, card, Power.read())
+    const handle = await (await repoOf(alice)).create<Note>({ text: "" })
+    await handle.keyhive().addMember(group.toIdentifier(), Power.edit())
+    const bobId = card.id.toBytes()
+
+    const inGroup = await local.members(MemberedId.group(group))
+    const bobInGroup = inGroup?.find(m => equalBytes(m.who.toBytes(), bobId))
+    expect(bobInGroup?.can.toString()).toBe(Power.read().toString())
+    const doc = MemberedId.document(handle.keyhive().documentId)
+    const direct = (await local.members(doc)) ?? []
+    const principals = await Promise.all(
+      direct.map(m => local.getPrincipal(m.who))
+    )
+    expect(principals.filter(p => p.isGroup)).toHaveLength(1)
+    const transitive = (await local.transitiveMembers(doc)) ?? []
+    expect(transitive.some(m => equalBytes(m.who.id.toBytes(), bobId))).toBe(
+      true
+    )
+  })
+
+  it("keeps imported prekey secrets across a reload", async () => {
+    const key = crypto.getRandomValues(new Uint8Array(32))
+    const issuer = await createPeer(undefined, { signingKey: key })
+    const card = await issuer.backend.keyhive().getExistingContactCard()
+    const secrets = await issuer.keyhive.exportPrekeySecrets()
+    await issuer.backend.close()
+    const alice = await createPeer()
+    const handle = await (await repoOf(alice)).create<Note>({ text: "shared" })
+    await handle.keyhive().addMemberFromContactCard(card, Power.read())
+    const holder = await createPeer(undefined, { signingKey: key })
+
+    await holder.backend.keyhive().importPrekeySecrets(secrets)
+    await holder.backend.flush()
+    const reloaded = await createPeer(holder.storage, { signingKey: key })
+    await link(alice, reloaded)
+    const atHolder = await whenReady<Note>(await repoOf(reloaded), handle.url)
+    expect(atHolder.doc()).toEqual({ text: "shared" })
+  }, 30000)
 
   it("resolves a revoked member's edits once access returns", async () => {
     const [alice, bob] = [await createPeer(), await createPeer()]

@@ -10,15 +10,19 @@ import {
   ChangeId,
   CiphertextStore,
   DocumentId,
+  GroupId,
   Keyhive,
+  type Capability,
   type ContactCard,
+  type Document,
   type Event as KeyhiveEvent,
-  type GroupId,
+  type Group,
   type Identifier,
   type IndividualId,
   type MemberedId,
   type Membership,
   type Power,
+  type Principal,
   type SignedDelegation,
   type SignedRevocation,
   type Signer,
@@ -46,6 +50,7 @@ export class LocalKeyhive {
   #changeCounter = 0
   onLocalChange?: () => void
   #access?: KeyhiveAccess
+  readonly #listeners = new Set<() => void>()
 
   private constructor(
     keyhive: Keyhive,
@@ -160,6 +165,58 @@ export class LocalKeyhive {
     })
   }
 
+  /**
+   * Add prekey secrets exported from another keyhive with the same signing
+   * key.
+   */
+  importPrekeySecrets(secrets: Uint8Array): Promise<void> {
+    return this.#change(async keyhive => {
+      await keyhive.importPrekeySecrets(secrets)
+      this.#prekeysChanged = true
+    })
+  }
+
+  /** Whether keyhive knows `id` (an individual, group or document). */
+  hasAgent(id: Identifier): Promise<boolean> {
+    return this.queue.run(() => this.#keyhive.hasAgent(id))
+  }
+
+  /** The individual, group or document for `id`. */
+  getPrincipal(id: Identifier): Promise<Principal> {
+    return this.queue.run(() => this.#keyhive.getPrincipal(id))
+  }
+
+  /**
+   * The direct members of a group or document, one per delegation.
+   * Returns `undefined` if keyhive does not know it.
+   */
+  members(membered: MemberedId): Promise<Capability[] | undefined> {
+    return this.queue.run(async () => {
+      const subject = await this.#membered(membered)
+      return subject && freeAfter(subject, s => s.members())
+    })
+  }
+
+  /**
+   * The individuals with access to a group or document, directly or through
+   * groups, with their power. Returns `undefined` if keyhive does not know it.
+   */
+  transitiveMembers(membered: MemberedId): Promise<Membership[] | undefined> {
+    return this.queue.run(async () => {
+      const subject = await this.#membered(membered)
+      return subject && freeAfter(subject, s => s.transitiveMembers())
+    })
+  }
+
+  /**
+   * Call `listener` after each batch of keyhive changes has been stored.
+   * Returns a function that removes `listener`.
+   */
+  onChange(listener: () => void): () => void {
+    this.#listeners.add(listener)
+    return () => this.#listeners.delete(listener)
+  }
+
   /** The documents this replica has access to. */
   reachableDocs(): Promise<Summary[]> {
     return this.queue.run(() => this.#keyhive.reachableDocs())
@@ -244,6 +301,27 @@ export class LocalKeyhive {
     })
   }
 
+  /** The group or document for `membered`. Call inside the queue. */
+  async #membered(membered: MemberedId): Promise<Group | Document | undefined> {
+    const bytes = await freeAfter(membered.toIdentifier(), id => id.toBytes())
+    if (membered.isDocument) {
+      return freeAfter(new DocumentId(bytes), doc =>
+        this.#keyhive.getDocument(doc)
+      )
+    }
+    return freeAfter(new GroupId(bytes), group => this.#keyhive.getGroup(group))
+  }
+
+  #notify(): void {
+    for (const listener of this.#listeners) {
+      try {
+        listener()
+      } catch (error) {
+        log.error("[LocalKeyhive] change listener failed:", error)
+      }
+    }
+  }
+
   /** Set keyhive's content heads for `id` to its stored heads. */
   async #setContentHeads(id: SedimentreeId): Promise<void> {
     const heads = (await this.storedHeads(id)).map(
@@ -278,6 +356,7 @@ export class LocalKeyhive {
       .run(async () => {
         this.#persistQueued = false
         await this.persist()
+        this.#notify()
       })
       .catch(error => log.error("[LocalKeyhive] persist failed:", error))
   }
