@@ -11,6 +11,24 @@ export class DummySubductionStorageAdapter implements StorageAdapter {
     return keys.map(key => this.#data.get(key)?.slice())
   }
 
+  async compareAndSwap(
+    key: string,
+    expected: Uint8Array | null,
+    replacement: Uint8Array | null
+  ): Promise<boolean> {
+    const value = this.#data.get(key)
+    if (
+      expected === null
+        ? value !== undefined
+        : value?.length !== expected.length ||
+          !expected.every((b, i) => value[i] === b)
+    )
+      return false
+    if (replacement === null) this.#remove(key)
+    else this.#put(key, new Uint8Array(replacement))
+    return true
+  }
+
   async saveBatch(entries: readonly [string, Uint8Array][]): Promise<void> {
     // Copy everything first; then apply synchronously, so readers see all
     // entries or none.
@@ -25,8 +43,11 @@ export class DummySubductionStorageAdapter implements StorageAdapter {
 
   async removeBatch(keys: readonly string[]): Promise<void> {
     // Applied synchronously, so readers see all removals or none.
-    for (const key of keys)
-      if (this.#data.delete(key)) this.#keys.splice(this.#lowerBound(key), 1)
+    for (const key of keys) this.#remove(key)
+  }
+
+  #remove(key: string) {
+    if (this.#data.delete(key)) this.#keys.splice(this.#lowerBound(key), 1)
   }
 
   async removeRange(prefix: string): Promise<void> {

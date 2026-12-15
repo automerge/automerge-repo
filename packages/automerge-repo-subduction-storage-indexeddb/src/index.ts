@@ -81,6 +81,32 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
     })
   }
 
+  compareAndSwap(
+    key: string,
+    expected: Uint8Array | null,
+    replacement: Uint8Array | null
+  ): Promise<boolean> {
+    const before = expected && new Uint8Array(expected)
+    const after = replacement && new Uint8Array(replacement)
+    return this.#run("readwrite", store => {
+      let matched = false
+      const read = store.get(key)
+      // Queue the write while the same transaction is still active.
+      read.onsuccess = () => {
+        const value: Uint8Array | undefined = read.result
+        matched =
+          before === null
+            ? value === undefined
+            : value?.length === before.length &&
+              before.every((b, i) => value[i] === b)
+        if (!matched) return
+        if (after === null) store.delete(key)
+        else store.put(after, key)
+      }
+      return () => matched
+    })
+  }
+
   /** One readwrite transaction: IndexedDB commits every put or none. */
   saveBatch(entries: readonly [string, Uint8Array][]): Promise<void> {
     const copies = entries.map(

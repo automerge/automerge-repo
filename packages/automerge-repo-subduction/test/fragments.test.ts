@@ -396,6 +396,7 @@ describe("local Subduction fragments", () => {
     // Count top-level calls on a wrapper, not the store's own internals.
     const calls: string[] = []
     const counted: StorageAdapter = {
+      compareAndSwap: storage.compareAndSwap.bind(storage),
       loadMany: keys => (calls.push("loadMany"), storage.loadMany(keys)),
       saveBatch: entries => (
         calls.push("saveBatch"),
