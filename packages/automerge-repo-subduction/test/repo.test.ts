@@ -451,6 +451,33 @@ describe("public Repo with native Subduction", () => {
     })
   })
 
+  it("merges histories created concurrently by two Repos sharing storage", async () => {
+    const a = peer()
+    const b = peer(a.storage)
+    const { documentId: docId } = parseAutomergeUrl(generateAutomergeUrl())
+    const staged = deferred()
+    const resume = deferred()
+    a.storage.afterSave = async keys => {
+      if (!keys.some(isRecordKey)) return
+      a.storage.afterSave = undefined
+      staged.resolve()
+      await resume.promise
+    }
+    const pending = a.repo.import(A.save(A.from({ left: 1 })), { docId })
+    await staged.promise
+    try {
+      await b.repo.import(A.save(A.from({ right: 2 })), { docId })
+    } finally {
+      resume.resolve()
+    }
+    const merged = await pending
+    expect(merged.doc()).toEqual({ left: 1, right: 2 })
+    await Promise.all([a.repo.shutdown(), b.repo.shutdown()])
+    const reopened = await peer(a.storage).repo.find(docId)
+    expect(reopened.doc()).toEqual({ left: 1, right: 2 })
+    expect(A.getHeads(reopened.fullDoc())).toHaveLength(2)
+  })
+
   it("merges an import with uncached persisted history rather than replacing it", async () => {
     const p = peer()
     const handle = await p.repo.create<State>({ count: 0 })

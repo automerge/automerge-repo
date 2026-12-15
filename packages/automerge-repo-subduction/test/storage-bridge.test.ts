@@ -1,5 +1,5 @@
 import * as N from "@automerge/subduction"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { sedimentreeId } from "@automerge/automerge-repo/sedimentree"
 import { StorageBridge } from "../src/storage.js"
 import { DummySubductionStorageAdapter } from "../src/helpers/DummySubductionStorageAdapter.js"
@@ -68,11 +68,53 @@ describe("StorageBridge", () => {
     ])
     const previous = await treeRoot(store)
     await bridge.deleteSedimentreeId(tree)
+    expect(await store.list(previous + "/")).toEqual([])
     await bridge.saveCommit(tree, head(3), bytes(5), bytes(6))
+    expect(await treeRoot(store)).not.toBe(previous)
     expect(await new StorageBridge(store).listCommitIds(tree)).toEqual([
       head(3),
     ])
-    expect(await store.list(previous + "/")).toHaveLength(4)
+  })
+
+  it("still retires the tree if best-effort prefix cleanup fails", async () => {
+    const store = new DummySubductionStorageAdapter()
+    const bridge = new StorageBridge(store)
+    await bridge.saveCommit(tree, head(1), bytes(1), bytes(2))
+    const previous = await treeRoot(store)
+    vi.spyOn(store, "removeRange").mockRejectedValueOnce(
+      new Error("cleanup failed")
+    )
+    await bridge.deleteSedimentreeId(tree)
+    expect(await bridge.containsSedimentreeId(tree)).toBe(false)
+    expect(await new StorageBridge(store).loadAllCommits(tree)).toEqual([])
+    await bridge.saveCommit(tree, head(2), bytes(3), bytes(4))
+    const roots = new Set(
+      (await store.list("subduction/v1/"))
+        .filter(k => k.includes(`/trees/${tree}/`))
+        .map(k => k.split(/\/(commits|fragments)\//)[0])
+    )
+    expect(roots.size).toBe(2)
+    expect(roots.has(previous)).toBe(true)
+    expect(await new StorageBridge(store).listCommitIds(tree)).toEqual([
+      head(2),
+    ])
+  })
+
+  it("reports retirement rather than incomplete record if a concurrent delete tears a scan", async () => {
+    const store = new DummySubductionStorageAdapter()
+    const reader = new StorageBridge(store)
+    const owner = new StorageBridge(store)
+    await owner.saveCommit(tree, head(1), bytes(1), bytes(2))
+    expect(await reader.listCommitIds(tree)).toEqual([head(1)])
+    const loadPrefix = store.loadPrefix.bind(store)
+    vi.spyOn(store, "loadPrefix").mockImplementationOnce(async prefix => {
+      const entries = await loadPrefix(prefix)
+      await owner.deleteSedimentreeId(tree)
+      return entries.filter(([key]) => key.includes("/signed/"))
+    })
+    await expect(reader.loadAllCommits(tree)).rejects.toThrow(
+      "tree incarnation was deleted"
+    )
   })
 
   describe.each([
@@ -92,6 +134,7 @@ describe("StorageBridge", () => {
       const root = await treeRoot(store)
       expect(calls).toEqual([
         `saveBatch:${root}/${kind}/signed/${head(1)},${root}/${kind}/blob/${head(1)}`,
+        expect.stringContaining(`/ids/${tree}`),
       ])
       expect(await bridge[`load${singular}`](tree, head(1))).toEqual({
         signed: bytes(1, 2),
@@ -113,7 +156,10 @@ describe("StorageBridge", () => {
         bytes(1),
         bytes(2),
       ])
-      expect(store.calls).toEqual([`loadPrefix:${root}/${kind}/signed/`])
+      expect(store.calls).toEqual([
+        `loadPrefix:${root}/${kind}/signed/`,
+        expect.stringContaining(`/ids/${tree}`),
+      ])
     })
 
     it("overwrites a record saved under the same head", async () => {

@@ -88,7 +88,7 @@ export class Document {
   #cancelIdle?: () => void
   #compacting: Promise<void> = Promise.resolve()
   #running = false
-  /** Created locally with initial history: ready as soon as it starts. */
+  /** Locally created history need not wait for peers. */
   #created: boolean
   readonly state: DocumentState
   /** What the backend's handle extensions can do with this document. */
@@ -143,10 +143,7 @@ export class Document {
 
   /** Open the backend session and start consuming its events. */
   start(): void {
-    if (this.#created) {
-      this.#created = false
-      this.#complete()
-    }
+    if (this.#created) this.#complete()
     if (this.state.closed || this.#session) return
     let session: SedimentreeSession
     try {
@@ -338,13 +335,16 @@ export class Document {
 
   // -- Lifecycle --
 
-  /** Creation finished while a lookup was already observing this document. */
-  adopt(state: unknown): void {
+  /** Creation finished during a lookup. Only an import with a supplied ID
+   * needs the local snapshot before reporting readiness. */
+  adopt(state: unknown, waitForSnapshot: boolean): void {
+    this.#created = true
     void this.state.applyMutation(
       current => mergeStates(this.docType, current, state),
       { incoming: true }
     )
-    this.#complete()
+    if (waitForSnapshot) this.#checkReadiness()
+    else this.#complete()
   }
 
   /** Stop edits; stores in flight can still be awaited with the backend's flush. */
@@ -513,10 +513,13 @@ export class Document {
       if (this.docType.hasHeads(doc, this.#initialHeads)) this.#complete()
       return
     }
-    // Without local history, wait past in-flight peer data. Local writes
-    // and unsolicited pushes can still open a document without a round.
-    // Received records with missing dependencies do not count as applied.
-    if (!this.#waitingForPeer && this.state.heads().length > 0) this.#complete()
+    // An empty scan can race local creation. Once that write is durable,
+    // there's no need to wait for an in-flight peer lookup.
+    if (
+      (this.#created || !this.#waitingForPeer) &&
+      this.state.heads().length > 0
+    )
+      this.#complete()
   }
 
   #complete(): void {

@@ -30,7 +30,7 @@ import {
   applyRecords,
   extractRecords,
 } from "@automerge/automerge-repo/sedimentree/automerge"
-import { TestStore, deferred } from "./storage.js"
+import { TestStore, deferred, storedRecords } from "./storage.js"
 import { corruptFrame } from "./frame.js"
 import type { TestSigner } from "./transport.js"
 import { nodeOf, waitForIdle } from "./native.js"
@@ -273,7 +273,7 @@ describe("local Subduction fragments", () => {
     await expect(backend.store(tree, records)).rejects.toThrow()
     // Native's recovery scan finds nothing to expose.
     expect((await initial(backend)).records).toEqual([])
-    // Native may register the tree first; no record is stored.
+    // The failed batch never published a registration.
     expect(
       (await storage.list("subduction/v1/")).filter(key =>
         key.includes("/trees/")
@@ -351,13 +351,13 @@ describe("local Subduction fragments", () => {
   it("recovers ambiguous fragment saves for document observers", async () => {
     const backend = create()
     const watching = await initial(backend)
-    let fail = true
-    storage.afterSave = keys => {
-      if (keys.some(key => key.includes("/fragments/")) && fail) {
-        fail = false
-        throw new Error("ambiguous save")
+    const swap = storage.compareAndSwap.bind(storage)
+    vi.spyOn(storage, "compareAndSwap").mockImplementationOnce(
+      async (...args) => {
+        await swap(...args)
+        throw new Error("ambiguous publication")
       }
-    }
+    )
     await expect(backend.store(tree, [fragment(4)])).rejects.toThrow()
     // The committed fragment returns through native's recovery scan.
     expect(await next(watching.iterator)).toMatchObject({
@@ -420,7 +420,14 @@ describe("local Subduction fragments", () => {
     }
     const loaded = await initial(create({ storage: counted }))
     expect(loaded.records).toHaveLength(3)
-    expect(calls).toEqual(["loadMany", "loadMany", "loadPrefix", "loadPrefix"])
+    expect(calls).toEqual([
+      "loadMany",
+      "loadMany",
+      "loadPrefix",
+      "loadMany",
+      "loadPrefix",
+      "loadMany",
+    ])
   })
 
   it.each(["commits", "fragments"])(
@@ -468,18 +475,16 @@ describe("local Subduction fragments", () => {
   it("retries deletion after removal commits but then rejects", async () => {
     const backend = create()
     await backend.store(tree, [loose(1), fragment(4)])
-    const remove = storage.removeBatch.bind(storage)
-    let fail = true
-    vi.spyOn(storage, "removeBatch").mockImplementation(async keys => {
-      await remove(keys)
-      if (keys.some(key => key.includes("/ids/")) && fail) {
-        fail = false
+    const swap = storage.compareAndSwap.bind(storage)
+    vi.spyOn(storage, "compareAndSwap").mockImplementationOnce(
+      async (...args) => {
+        await swap(...args)
         throw new Error("ambiguous removal")
       }
-    })
+    )
     await expect(backend.deleteLocal(tree)).rejects.toThrow()
     await backend.deleteLocal(tree)
-    expect(await storage.list("subduction/v1/")).toEqual([])
+    expect(await storedRecords(storage, tree)).toEqual([])
   })
 
   it("close fences watches and drains a delayed fragment write", async () => {
@@ -527,6 +532,6 @@ describe("local Subduction fragments", () => {
     release.resolve()
     await writing
     await ending
-    expect(await storage.list("subduction/v1/")).toEqual([])
+    expect(await storedRecords(storage, tree)).toEqual([])
   })
 })

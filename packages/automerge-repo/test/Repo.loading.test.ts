@@ -803,6 +803,30 @@ describe("Repo loading", () => {
   })
 
   describe("creation races", () => {
+    it("returns a minted ID immediately and merges an in-flight lookup when it finishes", async () => {
+      const { r, handle, session, scripted } = await lookup()
+      const create = scripted.backend.create.bind(scripted.backend)
+      vi.spyOn(scripted.backend, "create").mockImplementationOnce(records =>
+        create(records, { documentId: session.id })
+      )
+      expect(await r.create({ count: 1 })).toBe(handle)
+      expect(handle.doc()).toEqual({ count: 1 })
+      await scan(session, A.getAllChanges(A.from({ nested: { value: 2 } })))
+      expect(handle.doc()).toEqual({ count: 1, nested: { value: 2 } })
+    })
+
+    it("waits for the local scan but not a syncing peer when creating during a lookup", async () => {
+      const { r, id, handle, progress, session } = await lookup()
+      await session.push(peerStates(["peer", "syncing"]))
+      const importing = r.import<Doc>(A.save(A.from({ count: 5 })), {
+        docId: id,
+      })
+      await vi.waitFor(() => expect(handle.heads()).toHaveLength(1))
+      expect(progress.state().status).toBe("loading")
+      await scan(session, [])
+      expect((await importing).doc()).toEqual({ count: 5 })
+    })
+
     it("adopts a lookup that began while backend creation was pending", async () => {
       const backend = new MemoryBackend()
       let release!: () => void
