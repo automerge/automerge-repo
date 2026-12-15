@@ -205,15 +205,21 @@ describe("real local Subduction", () => {
   function blockScan(id = tree) {
     const entered = deferred(),
       release = deferred()
-    const load = storage.loadPrefix.bind(storage)
-    const scan = `subduction/trees/${id}/`
     let blocked = false
+    const pause = async () => {
+      if (blocked) return
+      blocked = true
+      entered.resolve()
+      await release.promise
+    }
+    const lookup = storage.loadMany.bind(storage)
+    vi.spyOn(storage, "loadMany").mockImplementation(async keys => {
+      if (keys.some(key => key.endsWith(`/ids/${id}`))) await pause()
+      return lookup(keys)
+    })
+    const load = storage.loadPrefix.bind(storage)
     vi.spyOn(storage, "loadPrefix").mockImplementation(async prefix => {
-      if (!blocked && prefix.startsWith(scan)) {
-        blocked = true
-        entered.resolve()
-        await release.promise
-      }
+      if (prefix.includes(`/trees/${id}/`)) await pause()
       return load(prefix)
     })
     return { entered: entered.promise, release: release.resolve }
@@ -244,13 +250,11 @@ describe("real local Subduction", () => {
       },
       { sync: "forward" }
     )
-    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenCalledTimes(1)
     expect(save.mock.calls[0][0].map(([key]) => key)).toEqual([
       expect.stringContaining("/commits/signed/"),
       expect.stringContaining("/commits/blob/"),
-    ])
-    expect(save.mock.calls[1][0]).toEqual([
-      [`subduction/ids/${tree}`, new Uint8Array()],
+      expect.stringContaining(`/ids/${tree}`),
     ])
   })
 
@@ -399,7 +403,7 @@ describe("real local Subduction", () => {
 
   it("reports a rejected storage read as a terminal open failure", async () => {
     const backend = create()
-    vi.spyOn(storage, "loadPrefix").mockRejectedValue(
+    vi.spyOn(storage, "loadMany").mockRejectedValue(
       new Error("unreadable storage")
     )
     const iterator = backend.open(tree).events[Symbol.asyncIterator]()
@@ -858,8 +862,12 @@ describe("real local Subduction", () => {
 
   it("reports malformed persisted fragments rather than treating them as absent", async () => {
     const backend = create()
+    await backend.store(tree, [record(1)])
+    const key = (await storage.list("subduction/v1/")).find(k =>
+      k.includes("/commits/signed/")
+    )!
     await storage.save(
-      `subduction/trees/${tree}/fragments/signed/${cid(1)}`,
+      key.replace("/commits/", "/fragments/"),
       new Uint8Array([1])
     )
     const iterator = backend.open(tree).events[Symbol.asyncIterator]()
@@ -870,7 +878,7 @@ describe("real local Subduction", () => {
     expect((await iterator.next()).done).toBe(true)
     // Deletion goes through native and does not need a readable tree.
     await backend.deleteLocal(tree)
-    expect(await storage.list("subduction/")).toEqual([])
+    expect(await storage.list("subduction/v1/")).toEqual([])
   })
 
   // The bridge pairs stored values and decodes signed frames; Subduction
@@ -961,7 +969,7 @@ describe("real local Subduction", () => {
       if (key.includes("/commits/")) throw new Error("disk failed")
     }
     await expect(backend.store(tree, [record(1)])).rejects.toThrow()
-    expect(await storage.list("subduction/ids/")).toEqual([])
+    expect(await storage.list("subduction/v1/")).toEqual([])
   })
 
   it("enumerates a registered tree even if its batch fails", async () => {
@@ -972,8 +980,8 @@ describe("real local Subduction", () => {
     await expect(
       backend.store(tree, [record(1), record(2, [1])])
     ).rejects.toThrow()
-    expect(await storage.list("subduction/ids/")).toEqual([
-      `subduction/ids/${tree}`,
+    expect(await storage.list("subduction/v1/")).toEqual([
+      expect.stringContaining(`/ids/${tree}`),
     ])
   })
 
@@ -1061,7 +1069,7 @@ describe("real local Subduction", () => {
       gate.resolve()
     }
     await deleting
-    expect(await storage.list("subduction/")).toEqual([])
+    expect(await storage.list("subduction/v1/")).toEqual([])
     expect((await initial(backend.open(tree))).records).toEqual([])
     await backend.store(tree, [record(2)])
     expect((await initial(backend.open(tree))).records).toEqual([record(2)])
@@ -1083,7 +1091,7 @@ describe("real local Subduction", () => {
     gate.resolve()
     await writing
     await deleting
-    expect(await storage.list("subduction/")).toEqual([])
+    expect(await storage.list("subduction/v1/")).toEqual([])
   })
 
   it("flush waits for an accepted deletion, but not another document's", async () => {
@@ -1106,7 +1114,7 @@ describe("real local Subduction", () => {
     expect(flushed).toBe(false)
     gate.resolve()
     await flushing
-    expect(await storage.list("subduction/")).toEqual([])
+    expect(await storage.list("subduction/v1/")).toEqual([])
     await deleting
   })
 

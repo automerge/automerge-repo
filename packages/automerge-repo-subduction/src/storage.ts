@@ -1,33 +1,37 @@
 import type * as N from "@automerge/subduction/slim"
 import type { StorageAdapter } from "./storage/StorageAdapter.js"
-
-const ROOT = "subduction/"
-const IDS = `${ROOT}ids/`
+import { nonce, openLayout, treePath } from "./storage/layout.js"
 
 type Kind = "commits" | "fragments"
 type Part = "signed" | "blob"
-const kindPrefix = (tree: string, kind: Kind) => `${ROOT}trees/${tree}/${kind}/`
-const partPrefix = (tree: string, kind: Kind, part: Part) =>
-  `${kindPrefix(tree, kind)}${part}/`
-const recordKeys = (tree: string, kind: Kind, head: string) => [
-  `${partPrefix(tree, kind, "signed")}${head}`,
-  `${partPrefix(tree, kind, "blob")}${head}`,
+const kindPrefix = (path: string, kind: Kind) => `${path}/${kind}/`
+const partPrefix = (path: string, kind: Kind, part: Part) =>
+  `${kindPrefix(path, kind)}${part}/`
+const recordKeys = (path: string, kind: Kind, head: string) => [
+  `${partPrefix(path, kind, "signed")}${head}`,
+  `${partPrefix(path, kind, "blob")}${head}`,
 ]
 type Entry = [key: string, data: Uint8Array]
 const recordEntries = (
-  tree: string,
+  path: string,
   kind: Kind,
   head: string,
   signed: Uint8Array,
   blob: Uint8Array
 ): Entry[] => {
-  const [signedKey, blobKey] = recordKeys(tree, kind, head)
+  const [signedKey, blobKey] = recordKeys(path, kind, head)
   return [
     [signedKey, signed],
     [blobKey, blob],
   ]
 }
-const EMPTY = new Uint8Array(0)
+
+interface Tree {
+  key: string
+  incarnation: Uint8Array
+  path: string
+  registered: boolean
+}
 
 /** Subduction's storage callbacks over a storage adapter. Stores exactly what
  * Subduction sends, keyed by tree and head; Subduction verifies on admission
@@ -35,15 +39,75 @@ const EMPTY = new Uint8Array(0)
  * written atomically by `saveBatch`.
  */
 export class StorageBridge implements N.SedimentreeStorage {
+  #layout?: Promise<string>
+  readonly #trees = new Map<string, Promise<Tree | undefined>>()
+
   constructor(private readonly storage: StorageAdapter) {}
+
+  // The backend constructor is synchronous. Gate every native callback on
+  // the same first open, and allow retry after a storage failure.
+  #root() {
+    return (this.#layout ??= openLayout(this.storage).catch(error => {
+      this.#layout = undefined
+      throw error
+    }))
+  }
+
+  async #tree(id: string, create = false): Promise<Tree | undefined> {
+    // Share the lookup as well as the incarnation. A delayed read must not
+    // repopulate the cache with an old incarnation after a local deletion.
+    const pending = this.#trees.get(id)
+    if (pending) {
+      const tree = await pending
+      // An initial read racing the first write may have found no registration.
+      return !tree && create ? this.#tree(id, true) : tree
+    }
+    const lookup = this.#lookup(id, create)
+    this.#trees.set(id, lookup)
+    try {
+      const tree = await lookup
+      if (!tree) this.#trees.delete(id)
+      return tree
+    } catch (error) {
+      this.#trees.delete(id)
+      throw error
+    }
+  }
+
+  async #lookup(id: string, create: boolean) {
+    const root = await this.#root()
+    const key = `${root}ids/${id}`
+    const [stored] = await this.storage.loadMany([key])
+    if (!stored && !create) return
+    const incarnation = stored ?? nonce()
+    return {
+      key,
+      incarnation,
+      path: treePath(root, id, incarnation),
+      registered: !!stored,
+    }
+  }
+
+  async #save(id: string, records: (path: string) => Entry[]) {
+    const tree = (await this.#tree(id, true))!
+    const entries = records(tree.path)
+    // Single-record callbacks precede registration in the WASM binding.
+    // Commit the first record and its incarnation together in that case.
+    if (!tree.registered) entries.push([tree.key, tree.incarnation])
+    if (!entries.length) return
+    await this.storage.saveBatch(entries)
+    tree.registered = true
+  }
 
   async #loadRecord(
     tree: string,
     kind: Kind,
     head: string
   ): Promise<N.StoredCommit | null> {
+    const location = await this.#tree(tree)
+    if (!location) return null
     const [signed, blob] = await this.storage.loadMany(
-      recordKeys(tree, kind, head)
+      recordKeys(location.path, kind, head)
     )
     if (signed === undefined && blob === undefined) return null
     if (signed === undefined || blob === undefined)
@@ -52,18 +116,22 @@ export class StorageBridge implements N.SedimentreeStorage {
   }
 
   async #listHeads(tree: string, kind: Kind): Promise<string[]> {
-    const prefix = partPrefix(tree, kind, "signed")
+    const location = await this.#tree(tree)
+    if (!location) return []
+    const prefix = partPrefix(location.path, kind, "signed")
     return (await this.storage.list(prefix)).map(key =>
       key.slice(prefix.length)
     )
   }
 
   async #loadAll(tree: string, kind: Kind): Promise<N.StoredCommit[]> {
-    const signedPrefix = partPrefix(tree, kind, "signed")
-    const blobPrefix = partPrefix(tree, kind, "blob")
+    const location = await this.#tree(tree)
+    if (!location) return []
+    const signedPrefix = partPrefix(location.path, kind, "signed")
+    const blobPrefix = partPrefix(location.path, kind, "blob")
     const records = new Map<string, Partial<N.StoredCommit>>()
     for (const [key, value] of await this.storage.loadPrefix(
-      kindPrefix(tree, kind)
+      kindPrefix(location.path, kind)
     )) {
       const part = key.startsWith(signedPrefix)
         ? "signed"
@@ -86,27 +154,46 @@ export class StorageBridge implements N.SedimentreeStorage {
   }
 
   async #loadAllMetas(tree: string, kind: Kind): Promise<Uint8Array[]> {
+    const location = await this.#tree(tree)
+    if (!location) return []
     const entries = await this.storage.loadPrefix(
-      partPrefix(tree, kind, "signed")
+      partPrefix(location.path, kind, "signed")
     )
     return entries.map(([, signed]) => signed)
   }
 
-  #removeRecord(tree: string, kind: Kind, head: string) {
-    return this.storage.removeBatch(recordKeys(tree, kind, head))
+  async #removeRecord(tree: string, kind: Kind, head: string) {
+    const location = await this.#tree(tree)
+    if (location)
+      await this.storage.removeBatch(recordKeys(location.path, kind, head))
+  }
+
+  async #removeAll(tree: string, kind: Kind) {
+    const location = await this.#tree(tree)
+    if (location)
+      await this.storage.removeRange(kindPrefix(location.path, kind))
   }
 
   async saveSedimentreeId(tree: N.SedimentreeId): Promise<void> {
-    await this.storage.saveBatch([[`${IDS}${tree}`, EMPTY]])
+    await this.#save(tree, () => [])
   }
   async deleteSedimentreeId(tree: N.SedimentreeId): Promise<void> {
-    await this.storage.removeBatch([`${IDS}${tree}`])
+    const location = await this.#tree(tree)
+    if (!location) return
+    try {
+      await this.storage.removeBatch([location.key])
+    } finally {
+      this.#trees.delete(tree)
+    }
   }
   async loadAllSedimentreeIds(): Promise<N.SedimentreeId[]> {
-    return (await this.storage.list(IDS)).map(key => key.slice(IDS.length))
+    const ids = (await this.#root()) + "ids/"
+    return (await this.storage.list(ids)).map(key => key.slice(ids.length))
   }
   async containsSedimentreeId(tree: N.SedimentreeId): Promise<boolean> {
-    const [marker] = await this.storage.loadMany([`${IDS}${tree}`])
+    const [marker] = await this.storage.loadMany([
+      `${await this.#root()}ids/${tree}`,
+    ])
     return marker !== undefined
   }
 
@@ -116,8 +203,8 @@ export class StorageBridge implements N.SedimentreeStorage {
     signed: Uint8Array,
     blob: Uint8Array
   ): Promise<void> {
-    await this.storage.saveBatch(
-      recordEntries(tree, "commits", head, signed, blob)
+    await this.#save(tree, path =>
+      recordEntries(path, "commits", head, signed, blob)
     )
   }
   loadCommit(tree: N.SedimentreeId, head: N.CommitId) {
@@ -136,7 +223,7 @@ export class StorageBridge implements N.SedimentreeStorage {
     return this.#removeRecord(tree, "commits", head)
   }
   deleteAllCommits(tree: N.SedimentreeId) {
-    return this.storage.removeRange(kindPrefix(tree, "commits"))
+    return this.#removeAll(tree, "commits")
   }
 
   async saveFragment(
@@ -145,8 +232,8 @@ export class StorageBridge implements N.SedimentreeStorage {
     signed: Uint8Array,
     blob: Uint8Array
   ): Promise<void> {
-    await this.storage.saveBatch(
-      recordEntries(tree, "fragments", head, signed, blob)
+    await this.#save(tree, path =>
+      recordEntries(path, "fragments", head, signed, blob)
     )
   }
   loadFragment(tree: N.SedimentreeId, head: N.CommitId) {
@@ -165,7 +252,7 @@ export class StorageBridge implements N.SedimentreeStorage {
     return this.#removeRecord(tree, "fragments", head)
   }
   deleteAllFragments(tree: N.SedimentreeId) {
-    return this.storage.removeRange(kindPrefix(tree, "fragments"))
+    return this.#removeAll(tree, "fragments")
   }
 
   async saveBatchAll(
@@ -173,13 +260,13 @@ export class StorageBridge implements N.SedimentreeStorage {
     commits: Parameters<N.SedimentreeStorage["saveBatchAll"]>[1],
     fragments: Parameters<N.SedimentreeStorage["saveBatchAll"]>[2]
   ): Promise<number> {
-    await this.storage.saveBatch([
+    await this.#save(tree, path => [
       ...commits.flatMap(c =>
-        recordEntries(tree, "commits", c.commitId, c.signedCommit, c.blob)
+        recordEntries(path, "commits", c.commitId, c.signedCommit, c.blob)
       ),
       ...fragments.flatMap(f =>
         recordEntries(
-          tree,
+          path,
           "fragments",
           f.fragmentHead,
           f.signedFragment,
