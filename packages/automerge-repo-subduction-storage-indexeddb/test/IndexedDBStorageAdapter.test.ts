@@ -20,6 +20,27 @@ runSubductionStorageAdapterTests(async () => {
 }, "IndexedDBStorageAdapter")
 
 describe("IndexedDBStorageAdapter", () => {
+  it("serializes competing swaps across independent connections", async () => {
+    const stores = [
+      new IndexedDBStorageAdapter(),
+      new IndexedDBStorageAdapter(),
+    ]
+    try {
+      const results = await Promise.all(
+        stores.map((store, i) =>
+          store.compareAndSwap("key", null, new Uint8Array([i]))
+        )
+      )
+      expect(results.filter(Boolean)).toHaveLength(1)
+      for (const store of stores)
+        expect(await store.loadMany(["key"])).toEqual([
+          new Uint8Array([results.indexOf(true)]),
+        ])
+    } finally {
+      await Promise.all(stores.map(store => store.close()))
+    }
+  })
+
   it("persists in the default database across close and reopen", async () => {
     const store = new IndexedDBStorageAdapter()
     try {

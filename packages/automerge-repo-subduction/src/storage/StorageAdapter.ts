@@ -16,6 +16,16 @@ export interface StorageAdapter {
   /** Sorted full keys beginning with `prefix`. */
   list(prefix: string): Promise<string[]>
 
+  /** Atomically compare a key's bytes and replace them, across all connections.
+   * `null` means absence (delete for replacement), distinct from empty bytes.
+   * Return false without writing on mismatch; reject on storage failure.
+   * Snapshot both inputs before returning control to the caller. */
+  compareAndSwap(
+    key: string,
+    expected: Uint8Array | null,
+    replacement: Uint8Array | null
+  ): Promise<boolean>
+
   /** All entries become visible together, or none do; each replaces its key. */
   saveBatch(entries: readonly [key: string, data: Uint8Array][]): Promise<void>
 

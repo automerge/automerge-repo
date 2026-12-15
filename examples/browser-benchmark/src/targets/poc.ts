@@ -27,6 +27,16 @@ function profile(
         stats.load.elapsedMs += performance.now() - start
       }
     },
+    async compareAndSwap(key, expected, replacement) {
+      const start = performance.now()
+      const operation = replacement === null ? stats.remove : stats.save
+      try {
+        return await store.compareAndSwap(key, expected, replacement)
+      } finally {
+        operation.calls++
+        operation.elapsedMs += performance.now() - start
+      }
+    },
     // Each batch is one IndexedDB transaction, counted as one save.
     async saveBatch(entries) {
       const start = performance.now()

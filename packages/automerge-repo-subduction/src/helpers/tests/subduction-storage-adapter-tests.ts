@@ -23,6 +23,32 @@ export function runSubductionStorageAdapterTests(
       await teardown?.()
     })
 
+    it("compares exact bytes, distinguishing missing and empty values", async () => {
+      const empty = new Uint8Array()
+      const first = new Uint8Array([1, 2])
+      expect(await store.compareAndSwap("a", empty, first)).toBe(false)
+      expect(await store.compareAndSwap("a", null, empty)).toBe(true)
+      expect(await store.compareAndSwap("a", null, first)).toBe(false)
+      expect(await store.compareAndSwap("a", empty, first)).toBe(true)
+      expect(await store.compareAndSwap("a", new Uint8Array([1]), null)).toBe(
+        false
+      )
+      expect(
+        await store.compareAndSwap("a", new Uint8Array([1, 3]), null)
+      ).toBe(false)
+      const next = new Uint8Array([4])
+      const swapping = store.compareAndSwap("a", first, next)
+      first.fill(9)
+      next.fill(9)
+      expect(await swapping).toBe(true)
+      expect(await store.loadMany(["a"])).toEqual([new Uint8Array([4])])
+      expect(await store.compareAndSwap("a", new Uint8Array([4]), null)).toBe(
+        true
+      )
+      expect(await store.list("a")).toEqual([])
+      expect(await store.compareAndSwap("a", null, null)).toBe(true)
+    })
+
     it("saves, replaces, loads, and removes single values", async () => {
       expect(await store.loadMany(["missing"])).toEqual([undefined])
       await store.saveBatch([["key", new Uint8Array([1, 2])]])
