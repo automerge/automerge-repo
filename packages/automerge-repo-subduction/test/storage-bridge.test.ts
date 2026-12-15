@@ -8,7 +8,12 @@ const tree = sedimentreeId("ab".repeat(16) + "00".repeat(16))
 const other = sedimentreeId("cd".repeat(16) + "00".repeat(16))
 const head = (n: number) => n.toString(16).padStart(64, "0")
 const bytes = (...values: number[]) => new Uint8Array(values)
-const root = `subduction/trees/${tree}`
+async function treeRoot(store: DummySubductionStorageAdapter) {
+  const key = (await store.list("subduction/v1/")).find(k =>
+    k.includes(`/trees/${tree}/`)
+  )!
+  return key.split(/\/(commits|fragments)\//)[0]
+}
 
 class CountingStore extends DummySubductionStorageAdapter {
   readonly calls: string[] = []
@@ -31,12 +36,15 @@ class CountingStore extends DummySubductionStorageAdapter {
 }
 
 describe("StorageBridge", () => {
-  it("registers sedimentree IDs under an empty value", async () => {
+  it("registers sedimentree IDs under distinct incarnations", async () => {
     const store = new DummySubductionStorageAdapter()
     const bridge = new StorageBridge(store)
     await bridge.saveSedimentreeId(tree)
     await bridge.saveSedimentreeId(other)
-    expect(await store.loadMany([`subduction/ids/${tree}`])).toEqual([bytes()])
+    const ids = await store.loadPrefix("subduction/v1/")
+    expect(ids).toHaveLength(2)
+    expect(ids[0][1]).toHaveLength(16)
+    expect(ids[1][1]).not.toEqual(ids[0][1])
     expect((await bridge.loadAllSedimentreeIds()).sort()).toEqual(
       [tree, other].sort()
     )
@@ -46,6 +54,27 @@ describe("StorageBridge", () => {
     expect(await bridge.loadAllSedimentreeIds()).toEqual([other])
   })
 
+  it("keeps concurrent first writes together and never reuses a retired incarnation", async () => {
+    const store = new DummySubductionStorageAdapter()
+    const bridge = new StorageBridge(store)
+    await Promise.all([
+      bridge.loadAllCommits(tree),
+      bridge.saveCommit(tree, head(1), bytes(1), bytes(2)),
+      bridge.saveCommit(tree, head(2), bytes(3), bytes(4)),
+    ])
+    expect(await new StorageBridge(store).listCommitIds(tree)).toEqual([
+      head(1),
+      head(2),
+    ])
+    const previous = await treeRoot(store)
+    await bridge.deleteSedimentreeId(tree)
+    await bridge.saveCommit(tree, head(3), bytes(5), bytes(6))
+    expect(await new StorageBridge(store).listCommitIds(tree)).toEqual([
+      head(3),
+    ])
+    expect(await store.list(previous + "/")).toHaveLength(4)
+  })
+
   describe.each([
     ["commits", "Commit", "Commits"],
     ["fragments", "Fragment", "Fragments"],
@@ -53,11 +82,15 @@ describe("StorageBridge", () => {
     const save = (b: StorageBridge, h: string, s: Uint8Array, v: Uint8Array) =>
       b[`save${singular}`](tree, h, s, v)
 
-    it("stores exactly the bytes it is sent, without reading first", async () => {
+    it("stores exactly the bytes it is sent in a single write after registration", async () => {
       const store = new CountingStore()
       const bridge = new StorageBridge(store)
+      await bridge.saveSedimentreeId(tree)
+      store.calls.length = 0
       await save(bridge, head(1), bytes(1, 2), bytes(3))
-      expect(store.calls).toEqual([
+      const calls = [...store.calls]
+      const root = await treeRoot(store)
+      expect(calls).toEqual([
         `saveBatch:${root}/${kind}/signed/${head(1)},${root}/${kind}/blob/${head(1)}`,
       ])
       expect(await bridge[`load${singular}`](tree, head(1))).toEqual({
@@ -73,6 +106,7 @@ describe("StorageBridge", () => {
       await save(bridge, head(1), bytes(1), bytes(11))
       await save(bridge, head(2), bytes(2), bytes(12))
       await bridge[`save${singular}`](other, head(3), bytes(3), bytes(13))
+      const root = await treeRoot(store)
       store.calls.length = 0
 
       expect(await bridge[`loadAll${singular}Metas`](tree)).toEqual([
@@ -117,6 +151,7 @@ describe("StorageBridge", () => {
         const store = new DummySubductionStorageAdapter()
         const bridge = new StorageBridge(store)
         await save(bridge, head(1), bytes(1), bytes(2))
+        const root = await treeRoot(store)
         await store.removeBatch([`${root}/${kind}/${part}/${head(1)}`])
         await expect(bridge[`load${singular}`](tree, head(1))).rejects.toThrow(
           "Incomplete stored record"
@@ -140,8 +175,9 @@ describe("StorageBridge", () => {
       [{ fragmentHead: head(3), signedFragment: bytes(3), blob: bytes(13) }]
     )
     expect(count).toBe(3)
-    expect(store.calls).toHaveLength(1)
-    expect(store.calls[0]).toMatch(/^saveBatch:/)
+    expect(
+      store.calls.filter(call => call.startsWith("saveBatch:"))
+    ).toHaveLength(1)
     expect(await bridge.listCommitIds(tree)).toEqual([head(1), head(2)])
     expect(await bridge.loadFragment(tree, head(3))).toEqual({
       signed: bytes(3),

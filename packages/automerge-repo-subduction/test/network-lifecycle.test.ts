@@ -466,7 +466,9 @@ describe("authenticated network failure and lifecycle barriers", () => {
 
     const fresh = await observe(b)
     expect(initialRecords(fresh.events)).toEqual(persistedRecords)
-    expect(await b.storage.list("subduction/ids/")).toHaveLength(1)
+    expect(
+      (await b.storage.list("subduction/v1/")).filter(k => k.includes("/ids/"))
+    ).toHaveLength(1)
     // A retry can repair the optional inventory marker omitted by the failed
     // transaction. Re-storing held records rewrites them under the same keys
     // (native re-signs them locally); blobs stay identical.

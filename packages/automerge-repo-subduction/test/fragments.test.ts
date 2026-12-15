@@ -257,7 +257,9 @@ describe("local Subduction fragments", () => {
       const stream = reloaded.open(tree).events[Symbol.asyncIterator]()
       expect(await next(stream)).toMatchObject({ type: "failure" })
       expect((await stream.next()).done).toBe(true)
-      expect(await storage.list("subduction/ids/")).toHaveLength(1)
+      expect(
+        (await storage.list("subduction/v1/")).filter(k => k.includes("/ids/"))
+      ).toHaveLength(1)
     }
   )
 
@@ -273,8 +275,8 @@ describe("local Subduction fragments", () => {
     expect((await initial(backend)).records).toEqual([])
     // Native may register the tree first; no record is stored.
     expect(
-      (await storage.list("subduction/")).filter(
-        key => !key.startsWith("subduction/ids/")
+      (await storage.list("subduction/v1/")).filter(key =>
+        key.includes("/trees/")
       )
     ).toEqual([])
     storage.beforeSave = undefined
@@ -418,7 +420,7 @@ describe("local Subduction fragments", () => {
     }
     const loaded = await initial(create({ storage: counted }))
     expect(loaded.records).toHaveLength(3)
-    expect(calls).toEqual(["loadPrefix", "loadPrefix"])
+    expect(calls).toEqual(["loadMany", "loadMany", "loadPrefix", "loadPrefix"])
   })
 
   it.each(["commits", "fragments"])(
@@ -457,7 +459,7 @@ describe("local Subduction fragments", () => {
         code: "invalid-record",
         retryable: false,
       })
-      expect(await storage.list("subduction/")).toEqual([])
+      expect(await storage.list("subduction/v1/")).toEqual([])
       expect(rounds).not.toHaveBeenCalled()
       await backend.flush().catch(() => {})
     }
@@ -470,14 +472,14 @@ describe("local Subduction fragments", () => {
     let fail = true
     vi.spyOn(storage, "removeBatch").mockImplementation(async keys => {
       await remove(keys)
-      if (keys.some(key => key.startsWith("subduction/ids/")) && fail) {
+      if (keys.some(key => key.includes("/ids/")) && fail) {
         fail = false
         throw new Error("ambiguous removal")
       }
     })
     await expect(backend.deleteLocal(tree)).rejects.toThrow()
     await backend.deleteLocal(tree)
-    expect(await storage.list("subduction/")).toEqual([])
+    expect(await storage.list("subduction/v1/")).toEqual([])
   })
 
   it("close fences watches and drains a delayed fragment write", async () => {
@@ -525,6 +527,6 @@ describe("local Subduction fragments", () => {
     release.resolve()
     await writing
     await ending
-    expect(await storage.list("subduction/")).toEqual([])
+    expect(await storage.list("subduction/v1/")).toEqual([])
   })
 })
