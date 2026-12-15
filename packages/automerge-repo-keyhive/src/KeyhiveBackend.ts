@@ -4,6 +4,7 @@ import {
   commitId,
   idBytes,
   headsOf,
+  isZeroSuffixed,
   provides,
   type ExtensionsOf,
   recordHead,
@@ -133,6 +134,8 @@ export class KeyhiveBackend implements SedimentreeBackend {
   readonly #waiting = new Map<SedimentreeId, WaitingStore[]>()
 
   readonly #local: LocalKeyhive
+  /** This replica's keyhive key. */
+  readonly #signer: NonNullable<SubductionBackendOptions["signer"]>
   /** The keyhive inside {@link keyhive}. Call it only inside its queue. */
   readonly #keyhive: Keyhive
   readonly #relayGrants: RelayGrants
@@ -197,6 +200,7 @@ export class KeyhiveBackend implements SedimentreeBackend {
       keyhive: local.access(),
     })
     this.#local = local
+    this.#signer = signer
     this.#keyhive = local.keyhive()
     this.#queue = local.queue
     this.#relayGrants = new RelayGrants(local, relays)
@@ -359,9 +363,13 @@ export class KeyhiveBackend implements SedimentreeBackend {
     return count
   }
 
-  /** This replica's signer, which is its keyhive key, for every document. */
-  signer(id?: SedimentreeId): Signer {
-    return this.#inner.signer(id)
+  /**
+   * The signer for document `id`: this replica's keyhive key, unless `id` is
+   * zero-suffixed, which is unsigned. With `id` omitted, the keyhive key:
+   * keyhive generates every new document's ID, never zero-suffixed.
+   */
+  signer(id?: SedimentreeId): Signer | undefined {
+    return id !== undefined && isZeroSuffixed(id) ? undefined : this.#signer
   }
 
   /** Start a full keyhive sync round with each connected peer now. */

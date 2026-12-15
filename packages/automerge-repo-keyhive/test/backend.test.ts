@@ -1,4 +1,9 @@
 import { Repo } from "@automerge/automerge-repo"
+import {
+  mintDocumentId,
+  sedimentreeId,
+} from "@automerge/automerge-repo/sedimentree"
+import { createMemorySigner } from "@automerge/subduction/slim"
 import { expect, it, vi } from "vitest"
 import { innerBackend } from "../src/KeyhiveBackend.js"
 import { createPeer } from "./helpers.js"
@@ -10,6 +15,16 @@ it("rejects a signing key that is not the stored keyhive's", async () => {
   await expect(createPeer(storage, { signingKey })).rejects.toThrow(
     /cannot be loaded with the signer/
   )
+})
+
+it("signs with its keyhive key, except zero-suffixed documents", async () => {
+  const signingKey = crypto.getRandomValues(new Uint8Array(32))
+  const { backend } = await createPeer(undefined, { signingKey })
+  const key = createMemorySigner(signingKey).verifyingKey()
+  expect(backend.signer()?.verifyingKey()).toEqual(key)
+  const full = sedimentreeId("ab".repeat(32))
+  expect(backend.signer(full)?.verifyingKey()).toEqual(key)
+  expect(backend.signer(mintDocumentId())).toBeUndefined()
 })
 
 it("judges current only the archive format its keyhive writes", async () => {

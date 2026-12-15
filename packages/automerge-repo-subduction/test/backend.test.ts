@@ -5,6 +5,7 @@ import {
   commitId,
   sedimentreeId,
   type LooseCommitRecord,
+  type SedimentreeBackend,
 } from "@automerge/automerge-repo/sedimentree"
 import {
   SubductionBackend,
@@ -101,14 +102,9 @@ describe("real local Subduction", () => {
     vi.restoreAllMocks()
   })
 
-  it("returns its signer for any document, also once closed", async () => {
-    const backend = create()
-    const id = await backend.create([record(1)])
-    expect(backend.signer()).toBe(signer)
-    expect(backend.signer(id)).toBe(signer)
-    expect(backend.signer(tree)).toBe(signer)
-    await backend.close()
-    expect(backend.signer()).toBe(signer)
+  it("signs no documents: its signer is only its peer identity", () => {
+    const backend: SedimentreeBackend = create()
+    expect(backend.signer).toBeUndefined()
   })
 
   it("exposes the Subduction instance it built", () => {

@@ -5,6 +5,7 @@ import {
   checkpointId,
   commitId,
   idBytes,
+  isZeroSuffixed,
   mintDocumentId,
   sedimentreeId,
 } from "../../src/sedimentree/index.js"
@@ -31,6 +32,16 @@ describe("plain logical identifiers", () => {
       expect(id.slice(32)).toBe("00".repeat(16))
       expect(id.slice(0, 32)).not.toBe("00".repeat(16))
     }
+  })
+
+  it("tells zero-suffixed IDs, as hex or bytes", () => {
+    const minted = mintDocumentId()
+    const full = sedimentreeId("ab".repeat(31) + "01")
+    expect(isZeroSuffixed(minted)).toBe(true)
+    expect(isZeroSuffixed(idBytes(minted))).toBe(true)
+    expect(isZeroSuffixed(full)).toBe(false)
+    expect(isZeroSuffixed(idBytes(full))).toBe(false)
+    expect(isZeroSuffixed(new Uint8Array(16))).toBe(false)
   })
 
   it.each(["00".repeat(32), "AB".repeat(16) + "00".repeat(16)])(

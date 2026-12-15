@@ -18,6 +18,15 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 - Changed `SedimentreeBackend.create()` (`MemoryBackend` and
   `SubductionBackend`) so creating a document with an existing ID merges
   histories instead of rejecting with a `conflict` `BackendError`.
+- Removed `SubductionBackend.signer()`: a backend's `signer(id)` is the signer
+  for document `id` (`undefined` = unsigned), not its peer identity, and
+  Subduction signs no documents. The `signer` option is still its identity;
+  use `peerId` for its verifying key.
+
+### Added
+
+- `isZeroSuffixed(id)` in `@automerge/automerge-repo/sedimentree`: whether a
+  document ID's second half is zero, as the default minter makes them.
 
 ### Changed
 
