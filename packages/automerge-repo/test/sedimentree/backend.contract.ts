@@ -48,20 +48,17 @@ export function backendContract(
       })
     })
 
-    it("accepts a backend-only ID and rejects concurrent creation into stored history", async () => {
+    it("combines both histories when two creates use the same ID", async () => {
       const id = treeId()
       const empty = backend.open(id)
       await empty.close()
       const first = backend.create([commit(1)], { documentId: id })
       const second = backend.create([commit(2)], { documentId: id })
       await expect(first).resolves.toBe(id)
-      await expect(second).rejects.toMatchObject({
-        operation: "create",
-        code: "conflict",
-      })
+      await expect(second).resolves.toBe(id)
       expect(
         (await initial(backend.open(id).events[Symbol.asyncIterator]())).records
-      ).toEqual([commit(1)])
+      ).toEqual(expect.arrayContaining([commit(1), commit(2)]))
       await expect(
         backend.create([commit(2)], { documentId: "invalid" as typeof id })
       ).rejects.toMatchObject({ operation: "create", code: "invalid-id" })

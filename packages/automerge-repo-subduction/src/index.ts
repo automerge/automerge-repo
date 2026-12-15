@@ -20,7 +20,7 @@ import {
   type SedimentreeId,
 } from "@automerge/automerge-repo/sedimentree"
 import type { PeerId } from "@automerge/automerge-repo/slim"
-import { StorageBridge } from "./storage.js"
+import { ManagedStorage } from "./storage.js"
 import type { StorageAdapter } from "./storage/StorageAdapter.js"
 import { AdapterRegistration } from "./network/AdapterRegistration.js"
 import type { NetworkAdapter } from "./network/NetworkAdapter.js"
@@ -195,7 +195,7 @@ export class SubductionBackend implements SedimentreeBackend {
     this.#syncPolicy = syncPolicy
     this.#engine = new N.Subduction({
       signer: this.#signer,
-      storage: new StorageBridge(options.storage),
+      storage: new ManagedStorage(options.storage),
       syncPolicy: syncPolicy
         ? (id, peer) => syncPolicy(id as SedimentreeId, peer)
         : undefined,
@@ -494,10 +494,7 @@ export class SubductionBackend implements SedimentreeBackend {
       documentId !== undefined
         ? backendId("create", documentId)
         : await mintBackendId(records, this.#mintDocumentId)
-    // Only a supplied or custom-minted ID can already exist; the default
-    // minter's random IDs cannot, so they skip the existence read.
-    const checkExisting = documentId !== undefined || !!this.#mintDocumentId
-    await this.#storeRecords(id, records, true, checkExisting)
+    await this.#storeRecords(id, records, true)
     return id
   }
   store(input: SedimentreeId, batch: RecordBatch): Promise<void> {
@@ -506,8 +503,7 @@ export class SubductionBackend implements SedimentreeBackend {
   async #storeRecords(
     input: SedimentreeId,
     records: RecordBatch,
-    creating = false,
-    checkExisting = false
+    creating = false
   ): Promise<void> {
     try {
       const id = backendId(creating ? "create" : "store", input)
@@ -523,18 +519,8 @@ export class SubductionBackend implements SedimentreeBackend {
           if (record.kind === "commit") commits.push(commitInput(record))
           else fragments.push(fragmentInput(record))
         // Forwarding is scheduled only after persistence succeeds.
-        await engine.add(
-          id,
-          { commits, fragments },
-          checkExisting
-            ? { sync: "forward", ifAbsent: true }
-            : { sync: "forward" }
-        )
+        await engine.add(id, { commits, fragments }, { sync: "forward" })
       } catch (cause) {
-        if (cause instanceof Error && cause.name === "AlreadyExistsError")
-          throw new BackendError(operation, "conflict", cause.message, false, {
-            cause,
-          })
         // Native rejects invalid input (including wire count limits)
         // with a TypeError before signing or writing anything.
         if (!(cause instanceof TypeError)) throw cause

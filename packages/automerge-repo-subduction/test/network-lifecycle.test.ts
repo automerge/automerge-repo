@@ -9,7 +9,7 @@ import {
 } from "@automerge/automerge-repo/sedimentree"
 import { extractRecords } from "@automerge/automerge-repo/sedimentree/automerge"
 import { SubductionBackend, type SubductionEvent } from "../src/index.js"
-import { TestStore, deferred } from "./storage.js"
+import { TestStore, deferred, storedRecords } from "./storage.js"
 import {
   PairedTransport,
   connectBackends,
@@ -407,11 +407,7 @@ describe("authenticated network failure and lifecycle barriers", () => {
     }, wait)
     await bounded(track(b.backend.deleteLocal(tree)), "delete")
     expect(right.events.at(-1)).toMatchObject({ type: "deleted" })
-    expect(
-      (await b.storage.list("subduction/")).filter(key =>
-        key.includes("/commits/")
-      )
-    ).toEqual([])
+    expect(await storedRecords(b.storage, tree)).toEqual([])
     expect(wireA.disconnected).toBe(false)
     expect(wireB.disconnected).toBe(false)
   }, 20000)
@@ -426,11 +422,7 @@ describe("authenticated network failure and lifecycle barriers", () => {
     const deleting = track(b.backend.deleteLocal(tree))
     gate.release()
     await bounded(deleting, "delete")
-    expect(
-      (await b.storage.list("subduction/")).filter(key =>
-        key.includes("/commits/")
-      )
-    ).toEqual([])
+    expect(await storedRecords(b.storage, tree)).toEqual([])
   }, 20000)
 
   it("recovers ambiguous incoming saves and reconnects without losing or duplicating the record", async () => {

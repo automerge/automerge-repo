@@ -8,6 +8,33 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ## [Unreleased]
 
+### Breaking
+
+- Added a required `compareAndSwap(key, expected, replacement)` method to
+  `StorageAdapter` in `@automerge/automerge-repo-subduction` (implemented in
+  `IndexedDBStorageAdapter` and `DummySubductionStorageAdapter`, and covered by
+  `runSubductionStorageAdapterTests`). Custom storage adapters must now
+  implement atomic single-key compare-and-swap.
+- Changed `SedimentreeBackend.create()` (`MemoryBackend` and
+  `SubductionBackend`) so creating a document with an existing ID merges
+  histories instead of rejecting with a `conflict` `BackendError`.
+
+### Changed
+
+- Migrated `@automerge/automerge-repo-subduction` storage to a versioned layout
+  with per-document incarnations. Existing unversioned stores migrate
+  automatically on first use; stop older writers before opening a shared store
+  with this version, as older versions cannot read the migrated layout.
+
+### Fixed
+
+- Fenced document reads, writes, and deletions in
+  `@automerge/automerge-repo-subduction` by tree incarnation using
+  compare-and-swap, preventing torn writes, stale reads, partial-delete
+  damage, and accidental deletion of recreated documents when operations race
+  across shared storage, and merging histories when concurrent creations target
+  the same document ID.
+
 ## [3.0.0-rc.1] - 2026-12-12
 
 ### Breaking

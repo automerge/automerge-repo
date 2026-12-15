@@ -115,8 +115,6 @@ export class MemoryBackend implements SedimentreeBackend {
         : await mintBackendId(records, this.#mintDocumentId)
     this.#assertOpen("create")
     this.#assertNotDeleting("create", id)
-    if (this.#trees.get(id)?.records.size)
-      throw new BackendError("create", "conflict", "Document already exists")
     await this.store(id, records)
     return id
   }

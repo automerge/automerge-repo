@@ -73,14 +73,26 @@ describe("backend-driven Repo", () => {
 
   it("creates documents under the backend's minted 32-byte ID", async () => {
     const backend = new MemoryBackend()
-    const handle = await repo(backend).create({ count: 0 })
+    const r = repo(backend)
+    const handle = await r.create({ count: 0 })
     const bytes = documentIdToBinary(handle.documentId)!
     expect(bytes).toHaveLength(32)
-    await expect(
-      backend.create(extractRecords(A.from({ count: 1 })), {
-        documentId: sedimentreeId(bytes),
-      })
-    ).rejects.toMatchObject({ code: "conflict" })
+    await r.removeFromCache(handle.documentId)
+    expect((await r.find(handle.url)).doc()).toEqual({ count: 0 })
+  })
+
+  it("merges stored history after the backend mints the same ID again", async () => {
+    const backend = new MemoryBackend({
+      mintDocumentId: () => new Uint8Array(32).fill(5),
+    })
+    const r = repo(backend)
+    const first = await r.create({ left: 1 })
+    await r.removeFromCache(first.documentId)
+    const second = await r.create({ right: 2 })
+    expect(second.documentId).toBe(first.documentId)
+    await vi.waitFor(() => expect(second.doc()).toEqual({ left: 1, right: 2 }))
+    expect(await r.create({ third: 3 })).toBe(second)
+    expect(second.doc()).toEqual({ left: 1, right: 2, third: 3 })
   })
 
   it("uses the backend's mintDocumentId", async () => {

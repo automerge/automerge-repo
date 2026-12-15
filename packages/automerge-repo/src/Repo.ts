@@ -46,7 +46,6 @@ import {
 } from "./automerge/helpers.js"
 import { MemoryBackend } from "./sedimentree/memory/MemoryBackend.js"
 import {
-  BackendError,
   idBytes,
   sedimentreeId,
   type HandleExtensionSpec,
@@ -308,22 +307,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
       this.#checkOpen()
       return this.#handle(existing)
     }
-    try {
-      return await this.#createDocument(ensureAutomergeCommit(doc), id)
-    } catch (error) {
-      // A creation conflict means stored history exists, not that import should replace it.
-      if (!(error instanceof BackendError && error.code === "conflict"))
-        throw error
-      const handle = await this.find<T>(id)
-      await this.#documents
-        .get(id)!
-        .state.applyMutation(
-          current => mergeStates(automerge, current, cloneAutomerge(doc)),
-          { compact: true }
-        )
-      this.#checkOpen()
-      return handle
-    }
+    return this.#createDocument(ensureAutomergeCommit(doc), id)
   }
 
   async #createDocument<T>(
@@ -348,10 +332,14 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
         throw new Error(
           `Document ${id} is already open as ${existing.docType.scheme}, not ${docType.scheme}`
         )
-      existing.adopt(state)
-      return this.#handle(existing)
+      existing.adopt(state, requested !== undefined)
     }
-    return this.#handle(this.#register(id, state, docType))
+    // An explicit import includes stored history before returning. Minted
+    // IDs are ready immediately; the scan merges any history on ID reuse.
+    const document =
+      existing ?? this.#register(id, requested ? undefined : state, docType)
+    if (!document.state.ready) await waitUntilReady(document.query)
+    return this.#handle(document)
   }
 
   /** The root handle, typed with the backend's extensions. */

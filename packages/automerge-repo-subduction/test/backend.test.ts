@@ -13,7 +13,7 @@ import {
   type SubductionSession,
 } from "../src/index.js"
 import { Watch } from "../src/watch.js"
-import { TestStore, deferred, savedKeys } from "./storage.js"
+import { TestStore, deferred, savedKeys, storedRecords } from "./storage.js"
 import { corruptFrame } from "./frame.js"
 import {
   PairedTransport,
@@ -147,26 +147,188 @@ describe("real local Subduction", () => {
     expect(mintDocumentId).toHaveBeenCalledTimes(1)
   })
 
-  it("checks for an existing document only when the ID could collide", async () => {
-    const backend = create()
-    const engine = nodeOf(backend)
-    const add = vi.spyOn(engine, "add")
-    await backend.create([record(1)])
-    expect(add.mock.calls[0][2]).toEqual({ sync: "forward" })
-    await backend.create([record(1)], { documentId: tree })
-    expect(add.mock.calls[1][2]).toEqual({ sync: "forward", ifAbsent: true })
-  })
-
-  it("rejects a custom-minted ID that already holds records", async () => {
+  it("adds to existing history when a custom mint returns the same ID", async () => {
     const backend = create({
       mintDocumentId: () => Buffer.from(tree, "hex"),
     })
     await expect(backend.create([record(1)])).resolves.toBe(tree)
-    await expect(backend.create([record(2)])).rejects.toMatchObject({
-      operation: "create",
-      code: "conflict",
+    await expect(backend.create([record(2)])).resolves.toBe(tree)
+    expect((await initial(backend.open(tree))).records).toEqual([
+      record(1),
+      record(2),
+    ])
+  })
+
+  describe("concurrent storage", () => {
+    it("keeps both histories when two backends create the same document", async () => {
+      const slow = create({ mintDocumentId: () => Buffer.from(tree, "hex") })
+      const fast = create()
+      const staged = deferred(),
+        resume = deferred()
+      storage.afterSave = async keys => {
+        if (keys.some(key => key.endsWith(`/signed/${cid(1)}`))) {
+          staged.resolve()
+          await resume.promise
+        }
+      }
+      const pending = slow.create([record(1)])
+      await staged.promise
+      try {
+        await fast.create([record(2)], { documentId: tree })
+        expect(await storedRecords(storage, tree)).toEqual([record(2)])
+      } finally {
+        resume.resolve()
+      }
+      await expect(pending).resolves.toBe(tree)
+      await slow.store(tree, [record(3, [1])])
+      await fast.store(tree, [record(4, [2])])
+      expect(await storedRecords(storage, tree)).toEqual([
+        record(1),
+        record(2),
+        record(3, [1]),
+        record(4, [2]),
+      ])
+      // 1 registration key + 4 commits (signed + blob each); losing creator's
+      // staged prefix was cleaned up.
+      expect(await storage.list("subduction/v1/")).toHaveLength(9)
     })
-    expect((await initial(backend.open(tree))).records).toEqual([record(1)])
+
+    it("rejects a concurrent creator if the document it joins is replaced during the retry", async () => {
+      const slow = create(),
+        fast = create()
+      let saves = 0
+      storage.afterSave = async keys => {
+        if (!keys.some(key => key.endsWith(`/signed/${cid(1)}`))) return
+        if (++saves === 1) {
+          // Publish while the slow creator still has a private copy.
+          await fast.create([record(2)], { documentId: tree })
+        } else {
+          // The slow creator has now written into the published document.
+          await fast.deleteLocal(tree)
+          await fast.create([record(3)], { documentId: tree })
+        }
+      }
+      await expect(
+        slow.create([record(1)], { documentId: tree })
+      ).rejects.toMatchObject({
+        operation: "create",
+        code: "io",
+      })
+      expect(saves).toBe(2)
+      await expect(slow.store(tree, [record(4)])).rejects.toMatchObject({
+        code: "io",
+      })
+      expect(await storedRecords(storage, tree)).toEqual([record(3)])
+    })
+
+    it("does not expose staging or publish failed history on retry", async () => {
+      const a = create()
+      storage.afterSave = async keys => {
+        if (!keys.some(key => key.includes("/commits/"))) return
+        expect(await storedRecords(storage, tree)).toEqual([])
+        expect(await create().subduction.sedimentreeIds()).toEqual([])
+        throw new Error("staging failed")
+      }
+      await expect(a.create([record(1)], { documentId: tree })).rejects.toThrow(
+        "staging failed"
+      )
+      storage.afterSave = undefined
+      expect(await storedRecords(storage, tree)).toEqual([])
+      await a.create([record(2)], { documentId: tree })
+      expect(await storedRecords(storage, tree)).toEqual([record(2)])
+    })
+
+    it("persists independent edits in the same incarnation without swapping the marker", async () => {
+      const a = create(),
+        b = create()
+      await a.store(tree, [record(1)])
+      await initial(b.open(tree))
+      const cas = vi.spyOn(storage, "compareAndSwap")
+      await Promise.all([
+        a.store(tree, [record(2, [1])]),
+        b.store(tree, [record(3, [1])]),
+      ])
+      expect(cas).not.toHaveBeenCalled()
+      expect(await storedRecords(storage, tree)).toEqual([
+        record(1),
+        record(2, [1]),
+        record(3, [1]),
+      ])
+    })
+
+    it("does not acknowledge a write racing deletion or follow a replacement", async () => {
+      const stale = create(),
+        other = create()
+      await stale.store(tree, [record(1)])
+      const entered = deferred(),
+        resume = deferred()
+      storage.beforeSave = async key => {
+        if (key.endsWith(`/signed/${cid(2)}`)) {
+          entered.resolve()
+          await resume.promise
+        }
+      }
+      const writing = stale.store(tree, [record(2, [1])])
+      await entered.promise
+      try {
+        await other.deleteLocal(tree)
+        expect(await storedRecords(storage, tree)).toEqual([])
+        await other.create([record(3)], { documentId: tree })
+      } finally {
+        resume.resolve()
+      }
+      await expect(writing).rejects.toMatchObject({
+        operation: "store",
+        code: "io",
+      })
+      await expect(
+        stale.store(tree, [record(4), record(5)])
+      ).rejects.toMatchObject({ code: "io" })
+      await expect(stale.deleteLocal(tree)).rejects.toMatchObject({
+        code: "io",
+      })
+      expect(await storedRecords(storage, tree)).toEqual([record(3)])
+    })
+
+    it("does not resurrect a deleted ID on a stale append or reopen retired bytes", async () => {
+      const reader = create(),
+        owner = create()
+      await owner.store(tree, [record(1)])
+      const session = reader.open(tree)
+      expect((await initial(session)).records).toEqual([record(1)])
+      await session.close()
+      await owner.deleteLocal(tree)
+      expect(await storage.list("subduction/v1/")).toEqual([])
+      await expect(reader.store(tree, [record(2, [1])])).rejects.toMatchObject({
+        code: "io",
+      })
+      expect(await owner.subduction.sedimentreeIds()).toEqual([])
+      expect(await storedRecords(storage, tree)).toEqual([])
+      const reopened = reader.open(tree).events[Symbol.asyncIterator]()
+      expect(await next(reopened)).toMatchObject({
+        type: "failure",
+        error: { operation: "open", code: "io", retryable: false },
+      })
+      expect((await reopened.next()).done).toBe(true)
+    })
+
+    it("keeps an old delete pinned even if the previous reply was lost", async () => {
+      const stale = create()
+      await stale.store(tree, [record(1)])
+      const swap = storage.compareAndSwap.bind(storage)
+      vi.spyOn(storage, "compareAndSwap").mockImplementationOnce(
+        async (...args) => {
+          await swap(...args)
+          throw new Error("lost delete reply")
+        }
+      )
+      await expect(stale.deleteLocal(tree)).rejects.toThrow("lost delete reply")
+      await create().create([record(2)], { documentId: tree })
+      await expect(stale.deleteLocal(tree)).rejects.toMatchObject({
+        code: "io",
+      })
+      expect(await storedRecords(storage, tree)).toEqual([record(2)])
+    })
   })
 
   it("snapshots create input before an async mint", async () => {
@@ -238,6 +400,7 @@ describe("real local Subduction", () => {
     const backend = create()
     const store = vi.spyOn(nodeOf(backend), "add")
     const save = vi.spyOn(storage, "saveBatch")
+    const swap = vi.spyOn(storage, "compareAndSwap")
     const commit = record(1)
     await backend.store(tree, [commit])
     expect(store).toHaveBeenCalledExactlyOnceWith(
@@ -254,8 +417,12 @@ describe("real local Subduction", () => {
     expect(save.mock.calls[0][0].map(([key]) => key)).toEqual([
       expect.stringContaining("/commits/signed/"),
       expect.stringContaining("/commits/blob/"),
-      expect.stringContaining(`/ids/${tree}`),
     ])
+    expect(swap).toHaveBeenCalledWith(
+      expect.stringContaining(`/ids/${tree}`),
+      null,
+      expect.any(Uint8Array)
+    )
   })
 
   it("opens via a native stored stream", async () => {
@@ -417,28 +584,22 @@ describe("real local Subduction", () => {
     expect((await iterator.next()).done).toBe(true)
   })
 
-  it("accepts backend-only IDs and rejects creating an existing ID without merging or poisoning flush", async () => {
+  it("merges concurrent creates with supplied IDs and allows reuse after deletion", async () => {
     const backend = create()
     const full = sedimentreeId("cd".repeat(32))
     for (const id of [tree, full]) {
       const empty = backend.open(id)
       await initial(empty)
       await empty.close()
-      const outcomes = await Promise.allSettled([
+      const ids = await Promise.all([
         backend.create([record(1)], { documentId: id }),
         backend.create([record(2)], { documentId: id }),
       ])
-      expect(outcomes).toEqual([
-        { status: "fulfilled", value: id },
-        {
-          status: "rejected",
-          reason: expect.objectContaining({
-            operation: "create",
-            code: "conflict",
-          }),
-        },
+      expect(ids).toEqual([id, id])
+      expect((await initial(backend.open(id))).records).toEqual([
+        record(1),
+        record(2),
       ])
-      expect((await initial(backend.open(id))).records).toEqual([record(1)])
       await backend.flush()
       await backend.deleteLocal(id)
       await expect(
@@ -745,7 +906,7 @@ describe("real local Subduction", () => {
     storage.beforeSave = undefined
     const save = vi.spyOn(storage, "saveBatch")
     await backend.store(tree, records)
-    // Native registers the tree ID separately; records go in one batch.
+    // Stage the records in one batch before publishing the registration.
     expect(
       save.mock.calls.filter(([entries]) =>
         entries.some(([key]) => key.includes("/commits/"))
@@ -765,7 +926,11 @@ describe("real local Subduction", () => {
     await backend.store(tree, [record(1)])
     const session = backend.open(tree)
     const { iterator } = await initial(session)
+    // Native hydrates metadata lazily on the first edit to a cold tree.
+    await nativeCommits(backend)
     const list = vi.spyOn(storage, "list")
+    const scan = vi.spyOn(storage, "loadPrefix")
+    const swap = vi.spyOn(storage, "compareAndSwap")
     const load = vi.spyOn(storage, "loadMany")
     await backend.store(tree, [record(2, [1])])
     expect(await next(iterator)).toMatchObject({
@@ -773,9 +938,13 @@ describe("real local Subduction", () => {
       records: [record(2, [1])],
     })
     expect(list).not.toHaveBeenCalled()
+    expect(scan).not.toHaveBeenCalled()
+    expect(swap).not.toHaveBeenCalled()
     expect(getHeads).not.toHaveBeenCalled()
-    // The bridge does no preflight reads.
-    expect(load).not.toHaveBeenCalled()
+    // Only validate the incarnation, not the history.
+    expect(load).toHaveBeenCalledExactlyOnceWith([
+      expect.stringContaining(`/ids/${tree}`),
+    ])
     // Readers still validate the authoritative stored history.
     expect((await initial(backend.open(tree))).records).toEqual([
       record(1),
@@ -934,16 +1103,16 @@ describe("real local Subduction", () => {
     ])
   })
 
-  it("recovers record observations when save commits bytes but then rejects", async () => {
+  it("recovers record observations when publication commits but then rejects", async () => {
     const backend = create()
     const { iterator } = await initial(backend.open(tree))
-    let fail = true
-    storage.afterSave = keys => {
-      if (keys.some(key => key.includes("/commits/")) && fail) {
-        fail = false
-        throw new Error("ambiguous write outcome")
+    const swap = storage.compareAndSwap.bind(storage)
+    vi.spyOn(storage, "compareAndSwap").mockImplementationOnce(
+      async (...args) => {
+        await swap(...args)
+        throw new Error("ambiguous publication")
       }
-    }
+    )
     await expect(backend.store(tree, [record(1)])).rejects.toThrow()
     // The committed bytes return through native's recovery scan.
     expect(await next(iterator)).toMatchObject({
@@ -972,7 +1141,7 @@ describe("real local Subduction", () => {
     expect(await storage.list("subduction/v1/")).toEqual([])
   })
 
-  it("enumerates a registered tree even if its batch fails", async () => {
+  it("does not publish a tree when its initial batch fails", async () => {
     const backend = create()
     storage.beforeSave = async key => {
       if (key.includes("/commits/")) throw new Error("disk failed")
@@ -980,9 +1149,7 @@ describe("real local Subduction", () => {
     await expect(
       backend.store(tree, [record(1), record(2, [1])])
     ).rejects.toThrow()
-    expect(await storage.list("subduction/v1/")).toEqual([
-      expect.stringContaining(`/ids/${tree}`),
-    ])
+    expect(await backend.subduction.sedimentreeIds()).toEqual([])
   })
 
   it("flush drains in-flight stores and reports their failures without retaining them", async () => {
@@ -1053,11 +1220,13 @@ describe("real local Subduction", () => {
     await backend.store(tree, [record(1)])
     const { iterator } = await initial(backend.open(tree))
     const gate = deferred()
-    const remove = storage.removeBatch.bind(storage)
-    vi.spyOn(storage, "removeBatch").mockImplementationOnce(async keys => {
-      await gate.promise
-      return remove(keys)
-    })
+    const swap = storage.compareAndSwap.bind(storage)
+    vi.spyOn(storage, "compareAndSwap").mockImplementationOnce(
+      async (...args) => {
+        await gate.promise
+        return swap(...args)
+      }
+    )
     const deleting = backend.deleteLocal(tree)
     try {
       expect(await next(iterator)).toMatchObject({ type: "deleted" })
@@ -1099,11 +1268,13 @@ describe("real local Subduction", () => {
     const otherTree = sedimentreeId("cd".repeat(16) + "00".repeat(16))
     await backend.store(tree, [record(1)])
     const gate = deferred()
-    const remove = storage.removeBatch.bind(storage)
-    vi.spyOn(storage, "removeBatch").mockImplementationOnce(async keys => {
-      await gate.promise
-      return remove(keys)
-    })
+    const swap = storage.compareAndSwap.bind(storage)
+    vi.spyOn(storage, "compareAndSwap").mockImplementationOnce(
+      async (...args) => {
+        await gate.promise
+        return swap(...args)
+      }
+    )
     const deleting = backend.deleteLocal(tree)
     await backend.flush([otherTree])
     let flushed = false
@@ -1121,7 +1292,7 @@ describe("real local Subduction", () => {
   it("flush reports a failed deletion once; later stores start fresh", async () => {
     const backend = create()
     await backend.store(tree, [record(1)])
-    vi.spyOn(storage, "removeBatch").mockRejectedValueOnce(
+    vi.spyOn(storage, "compareAndSwap").mockRejectedValueOnce(
       new Error("removal failed")
     )
     const deleting = backend.deleteLocal(tree)
@@ -1131,6 +1302,7 @@ describe("real local Subduction", () => {
       errors: [expect.objectContaining({ operation: "flush" })],
     })
     await backend.flush([tree])
+    expect(await storedRecords(storage, tree)).toEqual([record(1)])
     await expect(backend.store(tree, [record(2)])).resolves.toBeUndefined()
   })
 
