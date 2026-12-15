@@ -38,6 +38,17 @@ export function mintDocumentId(): SedimentreeId {
   return sedimentreeId(bytes)
 }
 
+/**
+ * Whether a document ID's second half is zero, as {@link mintDocumentId}
+ * makes them. Such an ID also has a short 16-byte form, so it can stand for a
+ * pre-v3 document ID.
+ */
+export function isZeroSuffixed(id: SedimentreeId | Uint8Array): boolean {
+  return typeof id === "string"
+    ? id.length === 64 && id.endsWith("0".repeat(32))
+    : id.length === 32 && id.subarray(16).every(byte => byte === 0)
+}
+
 export function commitId(value: string | Uint8Array): CommitId {
   const hex = canonicalHex(value)
   if (hex.length !== 64) throw new TypeError("A commit ID must be 32 bytes")

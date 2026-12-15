@@ -3,6 +3,7 @@ import {
   uint8ArrayFromHexString,
   uint8ArrayToHexString,
 } from "./sedimentree/hex.js"
+import { isZeroSuffixed } from "./sedimentree/ids.js"
 import type { BinaryDocumentId, DocumentId, UrlHeads } from "./types.js"
 
 const SCHEME = /^[a-z][a-z0-9+.-]*$/
@@ -52,10 +53,6 @@ export const toBinaryDocumentId = (
     : typeof documentId === "string"
       ? documentIdToBinary(documentId as DocumentId)
       : undefined
-
-/** Whether an ID's second half is zero. */
-const isZeroSuffixed = (id: Uint8Array): boolean =>
-  id.length === 32 && id.subarray(16).every(byte => byte === 0)
 
 export const isValidDocumentId = (str: unknown): str is DocumentId =>
   typeof str === "string" && documentIdToBinary(str as DocumentId) !== undefined

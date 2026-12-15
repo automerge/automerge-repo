@@ -41,7 +41,7 @@ export async function createPeer(
   })
   const inner = innerBackend(backend)
   return {
-    signer: inner.signer(),
+    signer: backend.signer()!,
     keyhive: backend.keyhive().keyhive(),
     inner,
     backend,
