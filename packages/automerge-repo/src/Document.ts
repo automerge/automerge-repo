@@ -87,8 +87,6 @@ export class Document {
   #due = new Set<CommitId>()
   #timer?: ReturnType<typeof setTimeout>
   #cancelIdle?: () => void
-  #compacting: Promise<void> = Promise.resolve()
-  #running = false
   /** Locally created history need not wait for peers. */
   #created: boolean
   readonly state: DocumentState
@@ -247,30 +245,23 @@ export class Document {
 
   // -- Compaction --
 
-  /** Bundle and store fragments for every due boundary now, after any run in
-   * progress. When none is running, the store is submitted synchronously, so
-   * a backend barrier taken right after includes it. Runs after close too, so
-   * flush and shutdown can compact. */
-  compactNow(): Promise<void> {
+  /** Bundle and store fragments for every due boundary now. The store is
+   * submitted synchronously, so a backend barrier taken right after includes
+   * it. Its outcome is not awaited: a failure is the document's write
+   * failure, which flush reports, and a backend may hold a store unsettled
+   * (e.g. until it can encrypt it). Runs after close too, so flush and
+   * shutdown can compact. */
+  compactNow(): void {
     this.#cancelScheduled()
-    const run = this.#running
-      ? this.#compacting.then(() => this.#compact())
-      : this.#compact()
-    this.#running = true
-    const settled = run.catch(() => {})
-    this.#compacting = settled
-    void settled.then(() => {
-      if (this.#compacting === settled) this.#running = false
-    })
-    return run
+    this.#compact()?.catch(() => {})
   }
 
-  async #compact(): Promise<void> {
+  /** Submit fragments for the due boundaries. Returns the store, if any. */
+  #compact(): Promise<void> | undefined {
     if (!this.#due.size || this.#stopped) return
     const doc = this.state.peek()
     if (doc === undefined) return
-    let fragments: FragmentRecord[] = []
-    await this.#store(() => {
+    return this.#store(() => {
       const found = this.#fragments(doc, this.#due)
       if (!found) {
         this.#due.clear()
@@ -280,10 +271,10 @@ export class Document {
       // Absorbed into a higher fragment, unless the head is still pending.
       for (const head of absent)
         if (this.docType.hasHeads(doc, [head])) this.#due.delete(head)
-      fragments = records
+      // No longer due once submitted: a failed store stops the document.
+      for (const record of records) this.#due.delete(record.head)
       return records
     })
-    for (const record of fragments) this.#due.delete(record.head)
   }
 
   #fragments(state: unknown, heads: Iterable<CommitId>) {
@@ -310,7 +301,7 @@ export class Document {
       this.#cancelIdle = whenIdle(() => {
         this.#cancelIdle = undefined
         // Heads left due are pending dependencies; later records re-arm.
-        this.compactNow().catch(error =>
+        this.#compact()?.catch(error =>
           this.state.log.error("compaction failed: %o", error)
         )
       })

@@ -515,12 +515,12 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
           )
           if (signing.length) await Promise.allSettled(signing)
           // Compactions submit their stores synchronously, so the barrier
-          // captured next covers them; a queued rerun is awaited directly.
-          const compactions = targets.map(document => document.compactNow())
+          // captured next covers them.
+          for (const document of targets) document.compactNow()
           const barrier = backend.flush(
             documents?.map(id => this.#backendId(id))
           )
-          const results = await Promise.allSettled([...compactions, barrier])
+          const results = await Promise.allSettled([barrier])
           const errors = new Set(
             collectErrors(results).flatMap(error =>
               error instanceof AggregateError ? error.errors : [error]
@@ -575,11 +575,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
         document => document.state.signing ?? []
       )
       const results = await Promise.allSettled([...operations, ...signing])
-      results.push(
-        ...(await Promise.allSettled(
-          documents.map(document => document.compactNow())
-        ))
-      )
+      for (const document of documents) document.compactNow()
       results.push(...(await Promise.allSettled([backend.flush()])))
       results.push(...(await Promise.allSettled([backend.close()])))
       await Promise.allSettled(documents.map(document => document.settled()))

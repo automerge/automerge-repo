@@ -4,7 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { Repo } from "../src/Repo.js"
 import type { DocHandle } from "../src/types/DocHandle.js"
 import { MemoryBackend } from "../src/sedimentree/memory/MemoryBackend.js"
-import { sedimentreeId, type RecordBatch } from "../src/sedimentree/index.js"
+import {
+  BackendError,
+  sedimentreeId,
+  type RecordBatch,
+} from "../src/sedimentree/index.js"
 import { extractNewCommits } from "../src/sedimentree/automerge/index.js"
 import { documentIdToBinary } from "../src/DocumentId.js"
 
@@ -280,6 +284,95 @@ describe("Repo compaction", () => {
     const store = vi.spyOn(backend, "store")
     await r.flush()
     expect(store).not.toHaveBeenCalled()
+  })
+
+  describe("with a compaction store the backend holds", () => {
+    /**
+     * A backend that holds fragment stores, as KeyhiveBackend holds a write
+     * it cannot encrypt yet: flush rejects as retryable without waiting for
+     * them, and close rejects them. Creation is not held: MemoryBackend
+     * stores the initial records, a fragment when the first commit is a
+     * boundary, through `store`.
+     */
+    function holdingFragments() {
+      const backend = new MemoryBackend()
+      const create = backend.create.bind(backend)
+      const store = backend.store.bind(backend)
+      const flush = backend.flush.bind(backend)
+      const close = backend.close.bind(backend)
+      const held: Promise<void>[] = []
+      /** The heads of the fragments held, in order. */
+      const heads: string[] = []
+      const rejects: ((error: unknown) => void)[] = []
+      let creating = 0
+      vi.spyOn(backend, "create").mockImplementation(async (...args) => {
+        creating++
+        try {
+          return await create(...args)
+        } finally {
+          creating--
+        }
+      })
+      vi.spyOn(backend, "store").mockImplementation((id, batch) => {
+        if (creating || !batch.some(record => record.kind === "fragment"))
+          return store(id, batch)
+        const { promise, reject } = Promise.withResolvers<void>()
+        for (const record of batch)
+          if (record.kind === "fragment") heads.push(record.head)
+        held.push(promise)
+        rejects.push(reject)
+        return promise
+      })
+      vi.spyOn(backend, "flush").mockImplementation(async ids => {
+        await flush(ids)
+        if (rejects.length)
+          throw new BackendError("flush", "io", "A store is held", true)
+      })
+      vi.spyOn(backend, "close").mockImplementation(async () => {
+        for (const reject of rejects.splice(0))
+          reject(new BackendError("store", "closed", "Backend is closed"))
+        await close()
+      })
+      return { backend, held, heads }
+    }
+
+    const retryable = {
+      errors: [expect.objectContaining({ retryable: true })],
+    }
+
+    it("flush rejects as retryable without waiting for it", async () => {
+      vi.useFakeTimers()
+      const { backend, heads } = holdingFragments()
+      const r = repo(backend)
+      const handle = await create(r)
+      const head = await editToBoundary(handle)
+      await expect(r.flush()).rejects.toMatchObject(retryable)
+      expect(heads).toEqual([head])
+    })
+
+    it("shutdown closes the backend, which rejects it", async () => {
+      vi.useFakeTimers()
+      const { backend, held, heads } = holdingFragments()
+      const r = new Repo({ backend })
+      const handle = await create(r)
+      const head = await editToBoundary(handle)
+      await r.shutdown()
+      expect(heads).toEqual([head])
+      await expect(held[0]).rejects.toMatchObject({ code: "closed" })
+    })
+
+    it("a later boundary still compacts", async () => {
+      vi.useFakeTimers()
+      const { backend, heads } = holdingFragments()
+      const r = repo(backend)
+      const handle = await create(r)
+      const first = await editToBoundary(handle)
+      await expect(r.flush()).rejects.toMatchObject(retryable)
+      const second = await editToBoundary(handle)
+      await expect(r.flush()).rejects.toMatchObject(retryable)
+      // Each boundary is bundled once; the held store is not repeated.
+      expect(heads).toEqual([first, second])
+    })
   })
 
   it("a failed compaction fails like any write", async () => {

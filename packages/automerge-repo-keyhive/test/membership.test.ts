@@ -236,6 +236,51 @@ describe("document membership through DocKeyhive", () => {
     )
   }, 40000)
 
+  it("rejects a flush while a revoked member's boundary write waits", async () => {
+    const [alice, bob] = [await createPeer(), await createPeer()]
+    await link(alice, bob)
+    const [aliceRepo, bobRepo] = [await repoOf(alice), await repoOf(bob)]
+    const handle = await aliceRepo.create<Note>({ text: "first" })
+    const card = await bob.backend.keyhive().getExistingContactCard()
+    await handle.keyhive().addMemberFromContactCard(card, Power.edit())
+    const atBob = await bobRepo.find<Note>(handle.url)
+    await handle
+      .keyhive()
+      .revokeMember(new Identifier(bob.keyhive.id.toBytes()))
+    await vi.waitFor(
+      async () => expect(await atBob.keyhive().myAccess()).toBeUndefined(),
+      { timeout: 8000 }
+    )
+    // Each write waits until bob can encrypt it again; flush then has to
+    // compact the boundary into a fragment that waits too. The boundary
+    // must be one of bob's writes, not alice's first commit.
+    const head = () => commitId(decodeHeads(atBob.heads())[0])
+    const writes: Promise<void>[] = []
+    do {
+      if (writes.length === 5000) throw new Error("No boundary in 5000 writes")
+      const text = `waiting ${writes.length}`
+      writes.push(
+        atBob.change(note => {
+          note.text = text
+        })
+      )
+    } while (!isBoundary(head()))
+    const boundary = head()
+    const stores = vi.spyOn(bob.backend, "store")
+
+    await expect(bobRepo.flush()).rejects.toMatchObject({
+      errors: [expect.objectContaining({ retryable: true })],
+    })
+    expect(
+      stores.mock.calls.flatMap(([, batch]) =>
+        batch.flatMap(r => (r.kind === "fragment" ? [r.head] : []))
+      )
+    ).toEqual([boundary])
+    await handle.keyhive().addMemberFromContactCard(card, Power.edit())
+    await Promise.all(writes)
+    await vi.waitFor(() => expect(handle.doc()).toEqual(atBob.doc()), options)
+  }, 40000)
+
   it("reads a commit whose ref a forged commit claimed first", async () => {
     const [alice, bob] = [await createPeer(), await createPeer()]
     await link(alice, bob)
