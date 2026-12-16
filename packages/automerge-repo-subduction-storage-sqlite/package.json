@@ -1,6 +1,6 @@
 {
   "name": "@automerge/automerge-repo-subduction-storage-sqlite",
-  "version": "3.0.0-rc.1",
+  "version": "3.0.0-rc.2",
   "description": "SQLite storage adapter for the Automerge Repo Subduction backend on Node.js",
   "repository": {
     "type": "git",
