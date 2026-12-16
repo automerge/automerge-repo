@@ -8,13 +8,15 @@ built on [Subduction](https://github.com/inkandswitch/subduction)
 ## Quick start
 
 ```ts
-import { SubductionBackend } from "@automerge/automerge-repo-subduction"
+import {
+  MemoryStorageAdapter,
+  SubductionBackend,
+} from "@automerge/automerge-repo-subduction"
 import { WebSocketNetworkAdapter } from "@automerge/automerge-repo-subduction-network-websocket"
-import { DummySubductionStorageAdapter } from "@automerge/automerge-repo-subduction/helpers/DummySubductionStorageAdapter.js"
 
 const backend = new SubductionBackend({
-  storage: new DummySubductionStorageAdapter(),
   // Optional:
+  storage: new MemoryStorageAdapter(), // default: new MemoryStorageAdapter()
   network: [new WebSocketNetworkAdapter("ws://127.0.0.1:8080")],
   // signer, // default: new in-memory identity
   syncTimeoutMilliseconds: 30_000, // default: Subduction's own
@@ -36,14 +38,14 @@ version of Subduction that the backend uses.
 
 ## Options
 
-| Option                    | Default                     | Notes                                                                                                                 |
-| ------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `storage`                 | required                    | A [storage adapter](#storage-adapters).                                                                               |
-| `network`                 | `[]`                        | [Network adapters](#network-adapters). Owned by the backend.                                                          |
-| `signer`                  | new in-memory identity      | Signs records and handshakes; this peer's identity, not a document signer. `backend.peerId` is its hex verifying key. |
-| `syncTimeoutMilliseconds` | Subduction's default (30 s) | Deadline for sync requests.                                                                                           |
-| `mintDocumentId`          | 16 random + 16 zero bytes   | Mints the ID for `create()`. See [Document IDs](#document-ids).                                                       |
-| `syncPolicy`              | everything syncs            | Which documents sync with which peers. See [Sync policy](#sync-policy).                                               |
+| Option                    | Default                      | Notes                                                                                                                 |
+| ------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `storage`                 | `new MemoryStorageAdapter()` | A [storage adapter](#storage-adapters).                                                                               |
+| `network`                 | `[]`                         | [Network adapters](#network-adapters). Owned by the backend.                                                          |
+| `signer`                  | new in-memory identity       | Signs records and handshakes; this peer's identity, not a document signer. `backend.peerId` is its hex verifying key. |
+| `syncTimeoutMilliseconds` | Subduction's default (30 s)  | Deadline for sync requests.                                                                                           |
+| `mintDocumentId`          | 16 random + 16 zero bytes    | Mints the ID for `create()`. See [Document IDs](#document-ids).                                                       |
+| `syncPolicy`              | everything syncs             | Which documents sync with which peers. See [Sync policy](#sync-policy).                                               |
 
 ## Lifecycle
 
@@ -51,7 +53,7 @@ version of Subduction that the backend uses.
   `@automerge/automerge-repo-subduction/slim`, initialize WASM first with
   `initializeWasm` (or `initializeBase64Wasm`).
 - The backend starts the adapters in `network` at construction. `close()` removes all remaining adapters, including ones added later.
-- The in-memory signer and `DummySubductionStorageAdapter` do not survive restart. Inject a
+- The in-memory signer and `MemoryStorageAdapter` do not survive restart. Inject a
   persistent signer if peer identity must.
 - `repo.shutdown()` closes the backend, and `backend.close()` closes its storage adapter (if the adapter has `close()`) once accepted writes have settled. Storage close failures make `backend.close()` reject.
 
@@ -79,7 +81,9 @@ For persistent storage, we recommend:
 - [IndexedDB](../automerge-repo-subduction-storage-indexeddb/README.md) in browsers
 - [SQLite](../automerge-repo-subduction-storage-sqlite/README.md) on Node.js
 
-For tests and throwaway peers, use `DummySubductionStorageAdapter` (`helpers/` subpath) for in-memory storage.
+For ephemeral or in-memory peers (and tests), omit `storage` or pass `new MemoryStorageAdapter()`.
+
+Multiple backends (each with its own adapter instance, since `backend.close()` closes its adapter) may safely share an underlying database: concurrent creates merge and deletions are fenced by tree incarnation via atomic compare-and-swap, though separate backends still need a network adapter to observe each other's live edits without reloading.
 
 An adapter implements `StorageAdapter`.
 

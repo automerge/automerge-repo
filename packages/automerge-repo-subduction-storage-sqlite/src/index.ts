@@ -3,7 +3,8 @@ import { resolve } from "node:path"
 import { Worker } from "node:worker_threads"
 import type { Request, Reply } from "./worker.js"
 
-/** SQLite storage for Node.js. Use one live Subduction backend per database. */
+/** SQLite storage adapter for Node.js. Safe to share across concurrent
+ * Subduction backends. */
 export class SQLiteStorageAdapter implements StorageAdapter {
   readonly #filename: string
   #worker?: Worker

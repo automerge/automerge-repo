@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest"
 import { runSubductionStorageAdapterTests } from "../src/helpers/tests/subduction-storage-adapter-tests.js"
 import { DummySubductionStorageAdapter } from "../src/helpers/DummySubductionStorageAdapter.js"
+import { MemoryStorageAdapter } from "../src/index.js"
 
 runSubductionStorageAdapterTests(
-  async () => ({ adapter: new DummySubductionStorageAdapter() }),
-  "DummySubductionStorageAdapter"
+  async () => ({ adapter: new MemoryStorageAdapter() }),
+  "MemoryStorageAdapter"
 )
 
-describe("DummySubductionStorageAdapter", () => {
+describe("MemoryStorageAdapter", () => {
   it("stores none of a batch that fails partway", async () => {
-    const store = new DummySubductionStorageAdapter()
+    const store = new MemoryStorageAdapter()
     await store.saveBatch([["a", new Uint8Array([1])]])
     const unreadable = {
       slice() {
@@ -27,7 +28,7 @@ describe("DummySubductionStorageAdapter", () => {
   })
 
   it("applies a batch before any concurrent read observes it", async () => {
-    const store = new DummySubductionStorageAdapter()
+    const store = new MemoryStorageAdapter()
     await store.saveBatch([["b/1", new Uint8Array([0])]])
     const saving = store.saveBatch([
       ["b/1", new Uint8Array([1])],
@@ -39,5 +40,11 @@ describe("DummySubductionStorageAdapter", () => {
       ["b/1", new Uint8Array([1])],
       ["b/2", new Uint8Array([2])],
     ])
+  })
+
+  it("keeps DummySubductionStorageAdapter as a backwards-compatible subclass", () => {
+    expect(new DummySubductionStorageAdapter()).toBeInstanceOf(
+      MemoryStorageAdapter
+    )
   })
 })

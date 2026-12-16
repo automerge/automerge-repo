@@ -7,6 +7,7 @@ import {
   type EventFor,
 } from "@automerge/automerge-repo/sedimentree"
 import {
+  MemoryStorageAdapter,
   SubductionBackend,
   ephemeral,
   type EphemeralInbound,
@@ -15,6 +16,7 @@ import {
   type SubductionSession,
 } from "@automerge/automerge-repo-subduction"
 import {
+  MemoryStorageAdapter as SlimMemoryStorageAdapter,
   SubductionBackend as SlimSubductionBackend,
   Subduction,
   initializeWasm,
@@ -58,7 +60,12 @@ async function slimUse(bytes: Uint8Array, base64: string) {
   await initializeWasm(bytes)
   await initializeBase64Wasm(base64)
   const signer = Subduction.createMemorySigner()
-  void [SlimSubductionBackend, signer]
+  const storage = new SlimMemoryStorageAdapter()
+  const defaultBackend = new SubductionBackend()
+  const explicitBackend = new SubductionBackend({
+    storage: new MemoryStorageAdapter(),
+  })
+  void [SlimSubductionBackend, signer, storage, defaultBackend, explicitBackend]
 }
 
 void [use, more, moreEvent, slimUse]

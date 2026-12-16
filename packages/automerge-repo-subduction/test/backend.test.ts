@@ -102,6 +102,13 @@ describe("real local Subduction", () => {
     vi.restoreAllMocks()
   })
 
+  it("defaults to in-memory storage when storage is omitted", async () => {
+    const backend = new SubductionBackend()
+    backends.push(backend)
+    const id = await backend.create([record(1)])
+    expect((await initial(backend.open(id))).records).toEqual([record(1)])
+  })
+
   it("signs no documents: its signer is only its peer identity", () => {
     const backend: SedimentreeBackend = create()
     expect(backend.signer).toBeUndefined()

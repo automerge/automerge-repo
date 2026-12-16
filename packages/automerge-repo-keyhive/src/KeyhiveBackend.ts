@@ -18,6 +18,7 @@ import {
 } from "@automerge/automerge-repo/sedimentree"
 import {
   ephemeral,
+  MemoryStorageAdapter,
   type NetworkAdapter,
   SubductionBackend,
   type SubductionBackendOptions,
@@ -162,22 +163,28 @@ export class KeyhiveBackend implements SedimentreeBackend {
    * if `options.signingKey` is not the key of the keyhive in storage and
    * with a `RangeError` if a sync interval is not positive.
    */
-  static async load(options: KeyhiveBackendOptions): Promise<KeyhiveBackend> {
+  static async load(
+    options: KeyhiveBackendOptions = {}
+  ): Promise<KeyhiveBackend> {
     for (const ms of [options.syncIntervalMs, options.backupSyncIntervalMs]) {
       if (ms != null && !(ms > 0)) {
         throw new RangeError(`sync intervals must be positive, not ${ms}`)
       }
     }
+    const storage = options.storage ?? new MemoryStorageAdapter()
     const key =
       options.signingKey ??
-      (await new KeyhiveStorage(options.storage).loadOrCreateSigningKey())
+      (await new KeyhiveStorage(storage).loadOrCreateSigningKey())
     let backend: KeyhiveBackend | undefined
     const local = await LocalKeyhive.open(
       KeyhiveSigner.memorySignerFromBytes(key),
-      options.storage,
+      storage,
       id => backend!.#storedHeads(id)
     )
-    backend = new KeyhiveBackend(local, createMemorySigner(key), options)
+    backend = new KeyhiveBackend(local, createMemorySigner(key), {
+      ...options,
+      storage,
+    })
     return backend
   }
 

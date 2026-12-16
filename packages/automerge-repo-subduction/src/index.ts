@@ -21,6 +21,7 @@ import {
 } from "@automerge/automerge-repo/sedimentree"
 import type { PeerId } from "@automerge/automerge-repo/slim"
 import { ManagedStorage } from "./storage.js"
+import { MemoryStorageAdapter } from "./storage/MemoryStorageAdapter.js"
 import type { StorageAdapter } from "./storage/StorageAdapter.js"
 import { AdapterRegistration } from "./network/AdapterRegistration.js"
 import type { NetworkAdapter } from "./network/NetworkAdapter.js"
@@ -46,6 +47,7 @@ export {
   type EphemeralSession,
   type EphemeralSpec,
 } from "./ephemeral.js"
+export { MemoryStorageAdapter } from "./storage/MemoryStorageAdapter.js"
 export type { StorageAdapter } from "./storage/StorageAdapter.js"
 export type {
   NetworkAdapter,
@@ -63,7 +65,8 @@ export type TransportAudience = N.TransportAudience
 export interface SubductionBackendOptions {
   /** Defaults to a new in-memory identity, which does not survive restart. */
   signer?: NativeSigner
-  storage: StorageAdapter
+  /** Storage adapter; defaults to a new {@link MemoryStorageAdapter}. */
+  storage?: StorageAdapter
   /** Initial adapters, registered as if by addNetworkAdapter. */
   network?: readonly NetworkAdapter[]
   /** Native default request deadline (Subduction's own default when unset;
@@ -172,8 +175,12 @@ export type SubductionSession = SessionFor<SubductionBackend>
 export type SubductionEvent = EventFor<SubductionBackend>
 
 /** EXPERIMENTAL: real WASM persistence and authenticated peer sync.
- * Initialize Subduction WASM before construction. Storage is exclusively owned:
- * `close()` closes it.
+ * Initialize Subduction WASM before construction. The backend owns the storage
+ * adapter instance passed to it (`close()` closes it). Multiple backends with
+ * separate adapter instances may safely share an underlying database
+ * (concurrent creates merge and deletions are fenced by tree incarnation via
+ * compare-and-swap), though separate backends still need a network connection
+ * to observe each other's live edits.
  */
 export class SubductionBackend implements SedimentreeBackend {
   /** Every handle of a Repo on this backend has ephemeral messaging. */
@@ -189,16 +196,16 @@ export class SubductionBackend implements SedimentreeBackend {
   readonly #syncPolicy?: SyncPolicy
   #keyhiveOutcome?: KeyhiveOutcomeListener
 
-  constructor(options: SubductionBackendOptions) {
-    if (!options.storage) throw new TypeError("A storage adapter is required")
+  constructor(options: SubductionBackendOptions = {}) {
+    const storage = options.storage ?? new MemoryStorageAdapter()
     this.#signer = options.signer ?? N.createMemorySigner()
-    this.#storage = options.storage
+    this.#storage = storage
     this.#mintDocumentId = options.mintDocumentId
     const { syncPolicy } = options
     this.#syncPolicy = syncPolicy
     this.#engine = new N.Subduction({
       signer: this.#signer,
-      storage: new ManagedStorage(options.storage),
+      storage: new ManagedStorage(storage),
       syncPolicy: syncPolicy
         ? (id, peer) => syncPolicy(id as SedimentreeId, peer)
         : undefined,
