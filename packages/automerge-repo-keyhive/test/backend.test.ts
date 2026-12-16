@@ -17,7 +17,7 @@ it("judges current only the archive format its keyhive writes", async () => {
   const access = backend.keyhive().access()
   const archive = await access.toArchive()
   expect(access.isCurrentArchive(archive)).toBe(true)
-  archive[4] ^= 1
+  archive[3] ^= 1
   expect(access.isCurrentArchive(archive)).toBe(false)
 })
 
