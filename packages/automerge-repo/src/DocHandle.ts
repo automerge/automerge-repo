@@ -9,16 +9,16 @@ export const instanceMembers: readonly string[] = ["isReady", "isDeleted"]
 
 /**
  * @internal One subclass of a doc type's handle class per Repo, with the
- * backend's extension methods on its prototype. Instances keep the base
- * classes' private fields and constructors. With no extensions, the type's
- * class itself.
+ * backend's extension methods, if any, on its prototype. Instances keep the
+ * base classes' private fields and constructors.
  */
 export function extendHandle<C extends typeof Handle<any, any, any>>(
   extensions: readonly AnyHandleExtension[],
   Base: C
 ): C {
-  if (!extensions.length) return Base
-  class Extended<V, C, E extends object = any> extends (Base as typeof Handle)<
+  // Named for the public class, so debuggers show every handle as
+  // `DocHandle`, whatever its doc type or extensions.
+  class DocHandle<V, C, E extends object = any> extends (Base as typeof Handle)<
     V,
     C,
     E
@@ -35,12 +35,12 @@ export function extendHandle<C extends typeof Handle<any, any, any>>(
       // Extensions only add: a replaced member would change the handle for
       // everyone else, and cannot be typed. The doc type's members count.
       if (
-        name in Extended.prototype ||
+        name in DocHandle.prototype ||
         (typeof name === "string" && instanceMembers.includes(name))
       )
         throw new Error(`A handle extension redefines ${String(name)}`)
       const member = members[name]
-      Object.defineProperty(Extended.prototype, name, {
+      Object.defineProperty(DocHandle.prototype, name, {
         value: function (this: AnyHandle, ...args: unknown[]) {
           return member(handleState(this).extensionContext, this, ...args)
         },
@@ -49,5 +49,5 @@ export function extendHandle<C extends typeof Handle<any, any, any>>(
       })
     }
   }
-  return Extended as unknown as C
+  return DocHandle as unknown as C
 }

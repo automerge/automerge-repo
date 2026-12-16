@@ -49,6 +49,8 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
   with per-document incarnations. Existing unversioned stores migrate
   automatically on first use; stop older writers before opening a shared store
   with this version, as older versions cannot read the migrated layout.
+- Each Repo now always subclasses the doc type's handle class, as a class named
+  `DocHandle`.
 
 ### Fixed
 

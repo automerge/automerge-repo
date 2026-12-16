@@ -73,6 +73,8 @@ describe("backend handle extensions", () => {
     const view = handle.view(handle.heads())
     for (const h of [handle, sub, view, await repo.find(handle.url)]) {
       expect(h).toBeInstanceOf(DocHandle)
+      // Debuggers label the Repo's subclass by its public name.
+      expect(h.constructor.name).toBe("DocHandle")
       expect(await h.ping()).toBe(`pong:${repo.id}/${handle.documentId}`)
       // Each call gets the handle it was made on.
       expect(h.caller()).toBe(h.url)
@@ -81,7 +83,9 @@ describe("backend handle extensions", () => {
     // A backend need not provide any: its handles are plain.
     const plain = new Repo()
     repos.push(plain)
-    expect("ping" in (await plain.create())).toBe(false)
+    const plainHandle = await plain.create()
+    expect("ping" in plainHandle).toBe(false)
+    expect(plainHandle.constructor.name).toBe("DocHandle")
   })
 
   it("gives the extension the document's session while it is open", async () => {
