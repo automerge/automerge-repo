@@ -1,7 +1,7 @@
 import type {
   NetworkAdapter,
   NetworkAdapterHost,
-} from "@automerge/automerge-repo-subduction"
+} from "@automerge/automerge-repo-subduction/slim"
 import {
   listenWebSocket,
   type WebSocketListenerOptions,

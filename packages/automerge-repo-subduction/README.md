@@ -8,7 +8,6 @@ built on [Subduction](https://github.com/inkandswitch/subduction)
 ## Quick start
 
 ```ts
-import { createMemorySigner } from "@automerge/subduction"
 import { SubductionBackend } from "@automerge/automerge-repo-subduction"
 import { WebSocketNetworkAdapter } from "@automerge/automerge-repo-subduction-network-websocket"
 import { DummySubductionStorageAdapter } from "@automerge/automerge-repo-subduction/helpers/DummySubductionStorageAdapter.js"
@@ -17,7 +16,7 @@ const backend = new SubductionBackend({
   storage: new DummySubductionStorageAdapter(),
   // Optional:
   network: [new WebSocketNetworkAdapter("ws://127.0.0.1:8080")],
-  signer: createMemorySigner(), // default: new in-memory identity
+  // signer, // default: new in-memory identity
   syncTimeoutMilliseconds: 30_000, // default: Subduction's own
   // mintDocumentId: async initialRecords => id, // see Document IDs
   // syncPolicy: (documentId, peerId) => syncRule(syncAll), // see Sync policy
@@ -26,6 +25,14 @@ const backend = new SubductionBackend({
 
 Pass `backend` to `new Repo({ backend })`; see the
 [automerge-repo quick start](../automerge-repo/README.md#quick-start).
+
+### Slim entrypoint
+
+The default entrypoint initializes Subduction's WASM. If you prefer not to,
+use `@automerge/automerge-repo-subduction/slim` and call its `initializeWasm`
+(or `initializeBase64Wasm`) before constructing a `SubductionBackend`. It also
+exports `Subduction` (`@automerge/subduction/slim`) so you can use the same
+version of Subduction that the backend uses.
 
 ## Options
 
@@ -40,8 +47,9 @@ Pass `backend` to `new Repo({ backend })`; see the
 
 ## Lifecycle
 
-- Initialize Subduction's WASM first. The package imports `@automerge/subduction/slim` and
-  never initializes it
+- The default entrypoint initializes Subduction's WASM automatically. If using
+  `@automerge/automerge-repo-subduction/slim`, initialize WASM first with
+  `initializeWasm` (or `initializeBase64Wasm`).
 - The backend starts the adapters in `network` at construction. `close()` removes all remaining adapters, including ones added later.
 - The in-memory signer and `DummySubductionStorageAdapter` do not survive restart. Inject a
   persistent signer if peer identity must.

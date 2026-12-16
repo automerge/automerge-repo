@@ -1,9 +1,9 @@
 // Fullfat entrypoints initialize WASM before the slim-backed Repo and backend.
 // eslint-disable-next-line no-restricted-imports
 import { ImmutableString, splice } from "@automerge/automerge"
-import "@automerge/subduction"
 // eslint-disable-next-line no-restricted-imports
 import { Repo } from "@automerge/automerge-repo"
+// eslint-disable-next-line no-restricted-imports
 import {
   type StorageAdapter,
   SubductionBackend,

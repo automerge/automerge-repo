@@ -14,6 +14,12 @@ import {
   type SubductionExtensions,
   type SubductionSession,
 } from "@automerge/automerge-repo-subduction"
+import {
+  SubductionBackend as SlimSubductionBackend,
+  Subduction,
+  initializeWasm,
+  initializeBase64Wasm,
+} from "@automerge/automerge-repo-subduction/slim"
 
 declare const backend: SubductionBackend
 async function use() {
@@ -48,4 +54,11 @@ async function more(b: More) {
 }
 const moreEvent: EventFor<More> = sent
 
-void [use, more, moreEvent]
+async function slimUse(bytes: Uint8Array, base64: string) {
+  await initializeWasm(bytes)
+  await initializeBase64Wasm(base64)
+  const signer = Subduction.createMemorySigner()
+  void [SlimSubductionBackend, signer]
+}
+
+void [use, more, moreEvent, slimUse]

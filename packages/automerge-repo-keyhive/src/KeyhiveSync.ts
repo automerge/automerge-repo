@@ -1,4 +1,4 @@
-import type { SubductionBackend } from "@automerge/automerge-repo-subduction"
+import type { SubductionBackend } from "@automerge/automerge-repo-subduction/slim"
 import type { PeerId } from "@automerge/subduction/slim"
 import { log } from "./logging.js"
 import type { LocalKeyhive } from "./LocalKeyhive.js"

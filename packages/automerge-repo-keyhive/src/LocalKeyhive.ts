@@ -4,7 +4,7 @@ import {
   type CommitId,
   type SedimentreeId,
 } from "@automerge/automerge-repo/sedimentree"
-import type { StorageAdapter } from "@automerge/automerge-repo-subduction"
+import type { StorageAdapter } from "@automerge/automerge-repo-subduction/slim"
 import type { KeyhiveAccess } from "@automerge/subduction/slim"
 import {
   ChangeId,

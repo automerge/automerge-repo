@@ -13,11 +13,10 @@ We have included a [Subduction Backend](../automerge-repo-subduction/) in this b
 While v3 is in beta, install from the `next` dist-tag:
 
 ```sh
-npm install @automerge/automerge-repo@next @automerge/automerge-repo-subduction@next @automerge/automerge-repo-subduction-storage-indexeddb@next @automerge/automerge-repo-subduction-network-websocket@next @automerge/subduction
+npm install @automerge/automerge-repo@next @automerge/automerge-repo-subduction@next @automerge/automerge-repo-subduction-storage-indexeddb@next @automerge/automerge-repo-subduction-network-websocket@next
 ```
 
 ```ts
-import "@automerge/subduction" // initializes Subduction's WASM
 import { Repo } from "@automerge/automerge-repo"
 import { SubductionBackend } from "@automerge/automerge-repo-subduction"
 import { IndexedDBStorageAdapter } from "@automerge/automerge-repo-subduction-storage-indexeddb"

@@ -1,10 +1,10 @@
-import "@automerge/subduction" // initializes Subduction's WASM
 import {
   Repo,
   RepoContext,
   isValidAutomergeUrl,
   type DocHandle,
 } from "@automerge/react"
+// eslint-disable-next-line no-restricted-imports
 import { SubductionBackend } from "@automerge/automerge-repo-subduction"
 import { WebSocketNetworkAdapter } from "@automerge/automerge-repo-subduction-network-websocket"
 import { IndexedDBStorageAdapter } from "@automerge/automerge-repo-subduction-storage-indexeddb"

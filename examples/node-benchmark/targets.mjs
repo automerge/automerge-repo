@@ -32,7 +32,6 @@ export async function loadTarget(target, directory) {
       ),
     ]
     const { Repo } = await import("@automerge/automerge-repo")
-    await import("@automerge/subduction")
     const { SubductionBackend } =
       await import("@automerge/automerge-repo-subduction")
     const open = store => {

@@ -38,6 +38,25 @@
               "!@automerge/automerge-repo/sedimentree/*"
             ],
             "message": "Import from @automerge/automerge-repo/slim instead of @automerge/automerge-repo"
+          },
+          {
+            "group": [
+              "@automerge/subduction",
+              "@automerge/subduction/*",
+              "!@automerge/subduction/slim",
+              "!@automerge/subduction/slim/*"
+            ],
+            "message": "Import from @automerge/subduction/slim instead of @automerge/subduction"
+          },
+          {
+            "group": [
+              "@automerge/automerge-repo-subduction",
+              "@automerge/automerge-repo-subduction/*",
+              "!@automerge/automerge-repo-subduction/slim",
+              "!@automerge/automerge-repo-subduction/slim/*",
+              "!@automerge/automerge-repo-subduction/helpers/*"
+            ],
+            "message": "Import from @automerge/automerge-repo-subduction/slim instead of @automerge/automerge-repo-subduction"
           }
         ]
       }

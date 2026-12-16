@@ -8,7 +8,7 @@ import {
 import type {
   SubductionEvent,
   SubductionSession,
-} from "@automerge/automerge-repo-subduction"
+} from "@automerge/automerge-repo-subduction/slim"
 import { Encrypted } from "@keyhive/keyhive/slim"
 import {
   ciphertextRef,

@@ -20,7 +20,7 @@ import {
   type NetworkAdapter,
   SubductionBackend,
   type SubductionBackendOptions,
-} from "@automerge/automerge-repo-subduction"
+} from "@automerge/automerge-repo-subduction/slim"
 import { createMemorySigner } from "@automerge/subduction/slim"
 import {
   ChangeId,

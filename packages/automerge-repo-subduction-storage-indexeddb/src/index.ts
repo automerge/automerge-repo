@@ -1,4 +1,4 @@
-import type { StorageAdapter } from "@automerge/automerge-repo-subduction"
+import type { StorageAdapter } from "@automerge/automerge-repo-subduction/slim"
 
 /** Browser storage adapter. Use one live Subduction backend per database. */
 export class IndexedDBStorageAdapter implements StorageAdapter {
