@@ -8,10 +8,10 @@ import {
 import { freeAfter } from "./utilities.js"
 
 /**
- * The first bytes of every archive this version of keyhive writes (`KHIV` and
+ * The first bytes of every archive this version of keyhive writes (`KHA` and
  * the format version).
  */
-const ARCHIVE_HEADER = new Uint8Array([0x4b, 0x48, 0x49, 0x56, 4])
+const ARCHIVE_HEADER = new Uint8Array([0x4b, 0x48, 0x41, 4])
 
 /**
  * Wrap `keyhive` as the byte-level `KeyhiveAccess` that Subduction's `keyhive`
