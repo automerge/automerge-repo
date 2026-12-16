@@ -88,14 +88,22 @@ describe("lightweight package entrypoints", () => {
       assert.equal(typeof slim.initializeWasm, 'function')
       assert.equal(typeof slim.initializeBase64Wasm, 'function')
       assert.equal(typeof slim.Subduction.createMemorySigner, 'function')
+      assert.equal(typeof api.MemoryStorageAdapter, 'function')
+      assert.equal(api.MemoryStorageAdapter, slim.MemoryStorageAdapter)
 
-      const backend = new api.SubductionBackend({
-        storage: new DummySubductionStorageAdapter(),
-      })
+      const backend = new api.SubductionBackend()
       try {
         assert.match(backend.peerId, /^[0-9a-f]{64}$/)
       } finally {
         await backend.close()
+      }
+      const explicit = new api.SubductionBackend({
+        storage: new DummySubductionStorageAdapter(),
+      })
+      try {
+        assert.match(explicit.peerId, /^[0-9a-f]{64}$/)
+      } finally {
+        await explicit.close()
       }
     `
     await run(process.execPath, ["--input-type=module", "--eval", script], {

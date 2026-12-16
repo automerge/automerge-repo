@@ -19,6 +19,9 @@ store is created only when the database is new. Each `saveBatch` and
 fsync or protection from browser eviction. `close()` releases the database
 connection; later calls reopen it.
 
-Use one live backend per database, including across browser tabs and custom
-object stores; concurrent local deletes and writes are not coordinated across
-tabs.
+Multiple live backends (including across browser tabs) may safely share a
+database: concurrent creates merge and local deletes are fenced by tree
+incarnation via atomic compare-and-swap, preventing torn reads or writes.
+Separate backends sharing storage do not notify each other of live edits; use a
+network adapter (such as `MessageChannelNetworkAdapter` with a `SharedWorker`)
+for live multi-tab synchronization.

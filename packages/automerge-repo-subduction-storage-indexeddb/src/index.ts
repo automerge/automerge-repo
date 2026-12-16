@@ -1,6 +1,7 @@
 import type { StorageAdapter } from "@automerge/automerge-repo-subduction/slim"
 
-/** Browser storage adapter. Use one live Subduction backend per database. */
+/** Browser IndexedDB storage adapter. Safe to share across concurrent
+ * Subduction backends (e.g. multiple browser tabs). */
 export class IndexedDBStorageAdapter implements StorageAdapter {
   #db?: Promise<IDBDatabase>
 
