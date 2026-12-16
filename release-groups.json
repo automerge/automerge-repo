@@ -17,7 +17,7 @@
     ]
   },
   "keyhive": {
-    "version": "0.9.1-keyhive.0",
+    "version": "0.9.1-keyhive.1",
     "tagPrefix": "keyhive-v",
     "changelog": "packages/automerge-repo-keyhive/CHANGELOG.md",
     "packages": ["packages/automerge-repo-keyhive"]

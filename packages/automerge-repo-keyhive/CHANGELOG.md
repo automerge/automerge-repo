@@ -5,6 +5,8 @@ see the [Repo changelog](../../CHANGELOG.md).
 
 ## [Unreleased]
 
+## [0.9.1-keyhive.1] - 2026-12-15
+
 ### Fixed
 
 - Decrypt documents readable through an imported published key. A replica
@@ -63,7 +65,8 @@ First independent release of `@automerge/automerge-repo-keyhive` for Repo v3.
 It provides a `KeyhiveBackend` for access control and end-to-end encryption
 and depends on Automerge Repo and its Subduction backend at `3.0.0-beta.1`.
 
-[Unreleased]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.1-keyhive.0...HEAD
+[Unreleased]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.1-keyhive.1...HEAD
+[0.9.1-keyhive.1]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.1-keyhive.0...keyhive-v0.9.1-keyhive.1
 [0.9.1-keyhive.0]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.2...keyhive-v0.9.1-keyhive.0
 [0.9.0-alpha.2]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.1...keyhive-v0.9.0-alpha.2
 [0.9.0-alpha.1]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.0...keyhive-v0.9.0-alpha.1
