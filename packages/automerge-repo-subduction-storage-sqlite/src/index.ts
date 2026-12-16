@@ -1,4 +1,4 @@
-import type { StorageAdapter } from "@automerge/automerge-repo-subduction"
+import type { StorageAdapter } from "@automerge/automerge-repo-subduction/slim"
 import { resolve } from "node:path"
 import { Worker } from "node:worker_threads"
 import type { Request, Reply } from "./worker.js"

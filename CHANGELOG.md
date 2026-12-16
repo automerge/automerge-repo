@@ -8,11 +8,14 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ## [Unreleased]
 
+## [3.0.0-rc.2] - 2026-12-16
+
 ### Breaking
 
 - Added a required `compareAndSwap(key, expected, replacement)` method to
   `StorageAdapter` in `@automerge/automerge-repo-subduction` (implemented in
-  `IndexedDBStorageAdapter` and `DummySubductionStorageAdapter`, and covered by
+  `IndexedDBStorageAdapter`, `SQLiteStorageAdapter`, and
+  `DummySubductionStorageAdapter`, and covered by
   `runSubductionStorageAdapterTests`). Custom storage adapters must now
   implement atomic single-key compare-and-swap.
 - Changed `SedimentreeBackend.create()` (`MemoryBackend` and
@@ -25,11 +28,23 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ### Added
 
+- Added `@automerge/automerge-repo-subduction-storage-sqlite`
+  (`SQLiteStorageAdapter`), a SQLite storage adapter for Subduction on Node.js
+  backed by `node:sqlite` in a worker thread.
+- Added `@automerge/automerge-repo-subduction-network-messagechannel`
+  (`MessageChannelNetworkAdapter`) for connecting browser Repos over a
+  `MessageChannel` (for example, between a page and a web worker).
+- Added `@automerge/automerge-repo-subduction/slim` entrypoint (exporting
+  `initializeWasm`, `initializeBase64Wasm`, and `Subduction`) for callers that
+  initialize Subduction's WASM manually.
 - `isZeroSuffixed(id)` in `@automerge/automerge-repo/sedimentree`: whether a
   document ID's second half is zero, as the default minter makes them.
 
 ### Changed
 
+- Changed the default `@automerge/automerge-repo-subduction` entrypoint to
+  initialize Subduction's WASM automatically; use
+  `@automerge/automerge-repo-subduction/slim` to opt out.
 - Migrated `@automerge/automerge-repo-subduction` storage to a versioned layout
   with per-document incarnations. Existing unversioned stores migrate
   automatically on first use; stop older writers before opening a shared store
@@ -170,7 +185,8 @@ for the v2-to-v3 reference table.
 - Legacy wrappers and starter templates: `@automerge/automerge-vanillajs`,
   `create-repo-node-app`, and `create-vite-app`.
 
-[Unreleased]: https://github.com/automerge/automerge-repo/compare/v3.0.0-rc.1...HEAD
+[Unreleased]: https://github.com/automerge/automerge-repo/compare/v3.0.0-rc.2...HEAD
+[3.0.0-rc.2]: https://github.com/automerge/automerge-repo/compare/v3.0.0-rc.1...v3.0.0-rc.2
 [3.0.0-rc.1]: https://github.com/automerge/automerge-repo/compare/v3.0.0-beta.1...v3.0.0-rc.1
 [3.0.0-beta.1]: https://github.com/automerge/automerge-repo/compare/v3.0.0-beta.0...v3.0.0-beta.1
 [3.0.0-beta.0]: https://github.com/automerge/automerge-repo/releases/tag/v3.0.0-beta.0
