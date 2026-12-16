@@ -33,12 +33,13 @@ export function keyhiveAccess(keyhive: Keyhive): KeyhiveAccess {
 
     isKnownAgent: id => freeAfter(new Identifier(id), i => keyhive.hasAgent(i)),
 
-    // Keyhive 0.10.1 exposes eventsForAgent, but not its cached variant yet.
+    // Read from keyhive's cache of every agent's events, which is rebuilt only
+    // after keyhive changes.
     eventsForAgent: async id => {
       const principal = await freeAfter(new Identifier(id), i =>
         keyhive.getPrincipal(i)
       )
-      return freeAfter(principal, p => keyhive.eventsForAgent(p))
+      return freeAfter(principal, p => keyhive.cachedEventsForAgent(p))
     },
 
     signBytes: async payload =>
