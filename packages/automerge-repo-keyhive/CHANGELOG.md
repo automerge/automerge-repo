@@ -5,6 +5,14 @@ see the [Repo changelog](../../CHANGELOG.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Decrypt documents readable through an imported published key. A replica
+  decided it was relay-only from its own identity's access, which is only
+  `Relay` for a holder of a key from `publish()`, so it never tried to
+  decrypt. It now asks keyhive's `canRead`, which counts readers of imported
+  keys.
+
 ## [0.9.1-keyhive.0] - 2026-12-15
 
 ### Breaking

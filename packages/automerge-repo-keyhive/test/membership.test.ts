@@ -12,6 +12,7 @@ import {
   type Keyhive,
   MemberedId,
   Power,
+  PublishedKey,
 } from "@keyhive/keyhive/slim"
 import {
   commitId,
@@ -21,7 +22,7 @@ import {
 } from "@automerge/automerge-repo/sedimentree"
 import type { DocKeyhive } from "../src/index.js"
 import { log } from "../src/logging.js"
-import { uint8ArrayToHex } from "../src/utilities.js"
+import { freeAfter, uint8ArrayToHex } from "../src/utilities.js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   connect,
@@ -486,7 +487,7 @@ describe("document membership through DocKeyhive", () => {
     const aliceRepo = await repoOf(alice)
     const handle = await aliceRepo.create<Note>({ text: "kept" })
     const doc = new DocumentId(parseAutomergeUrl(handle.url).binaryDocumentId)
-    const access = vi.spyOn(relay.keyhive, "accessForDoc")
+    const access = vi.spyOn(relay.keyhive, "canRead")
     await vi.waitFor(
       async () =>
         expect(
@@ -541,6 +542,39 @@ describe("document membership through DocKeyhive", () => {
     const read = await relayRepo.find<Note>(handle.url)
     expect(read.doc()).toEqual({ text: "kept" })
   }, 20000)
+
+  it("reads a document through an imported published key", async () => {
+    const [alice, bob] = [await createPeer(), await createPeer()]
+    await link(alice, bob)
+    const handle = await (await repoOf(alice)).create<Note>({ text: "before" })
+    const doc = new DocumentId(parseAutomergeUrl(handle.url).binaryDocumentId)
+    const bytes = await alice.backend.keyhive().queue.run(async () => {
+      const key = await alice.keyhive.publish(MemberedId.document(doc))
+      return freeAfter(key, k => k.toBytes())
+    })
+    alice.backend.syncKeyhive()
+
+    await bob.backend.keyhive().queue.run(async () => {
+      const key = PublishedKey.fromBytes(bytes)
+      bytes.fill(0)
+      await freeAfter(key, k => bob.keyhive.importPublishedKey(k))
+    })
+    bob.backend.syncKeyhive()
+
+    const bobId = new Identifier(bob.signer.verifyingKey())
+    const own = await bob.backend.keyhive().accessForDoc(bobId, doc)
+    expect(own === undefined || own.compareTo(Power.read()) < 0).toBe(true)
+
+    const atBob = await whenReady<Note>(await repoOf(bob), handle.url)
+    expect(atBob.doc()).toEqual({ text: "before" })
+    handle.change(note => {
+      note.text = "after"
+    })
+    await vi.waitFor(
+      () => expect(atBob.doc()).toEqual({ text: "after" }),
+      options
+    )
+  }, 30000)
 
   it("grants Relay again after a grant fails", async () => {
     const [alice, relay] = [await createPeer(), await createPeer()]

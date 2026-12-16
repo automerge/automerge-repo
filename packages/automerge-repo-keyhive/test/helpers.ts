@@ -113,10 +113,10 @@ export function unseenCommit(
 }
 
 /**
- * Make `keyhive` report Read on every document, so a replica that holds none
- * of a document's keys still retries its pending records, as a member whose
- * keys have not arrived does.
+ * Make `keyhive` report that it can read every document, so a replica that
+ * holds none of a document's keys still retries its pending records, as a
+ * member whose keys have not arrived does.
  */
 export function readerWithoutKeys(keyhive: Keyhive) {
-  vi.spyOn(keyhive, "accessForDoc").mockImplementation(async () => Power.read())
+  vi.spyOn(keyhive, "canRead").mockImplementation(async () => true)
 }

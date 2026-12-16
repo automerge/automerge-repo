@@ -26,9 +26,7 @@ import {
   ChangeId,
   DocumentId,
   Encrypted,
-  Identifier,
   type Keyhive,
-  Power,
   Signer as KeyhiveSigner,
 } from "@keyhive/keyhive/slim"
 import { keyhive } from "./extension.js"
@@ -680,19 +678,13 @@ export class KeyhiveBackend implements SedimentreeBackend {
   }
 
   #atMostRelay(sedimentreeId: SedimentreeId): Promise<boolean> {
-    return this.#queue.run(async () => {
-      const keyhiveId = new Identifier(this.#keyhive.id.toBytes())
-      const doc = new DocumentId(idBytes(sedimentreeId))
-      const read = Power.read()
-      const owned: { free(): void }[] = [keyhiveId, doc, read]
-      try {
-        const power = await this.#keyhive.accessForDoc(keyhiveId, doc)
-        if (power) owned.push(power)
-        return power === undefined || power.compareTo(read) < 0
-      } finally {
-        freeAll(owned)
-      }
-    })
+    // `canRead`, not `accessForDoc` of this replica's own identity: the
+    // holder of an imported published key has only `Relay` as itself.
+    return this.#queue.run(() =>
+      freeAfter(new DocumentId(idBytes(sedimentreeId)), async doc =>
+        !(await this.#keyhive.canRead(doc))
+      )
+    )
   }
 
   #causalDecrypt(
