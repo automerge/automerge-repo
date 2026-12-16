@@ -5,6 +5,17 @@ see the [Repo changelog](../../CHANGELOG.md).
 
 ## [Unreleased]
 
+## [0.9.1-keyhive.0] - 2026-12-15
+
+### Breaking
+
+- Keyhive archives now use the `@keyhive/keyhive` 0.11 format (`KHA` header).
+  Archives written by earlier versions are no longer judged current.
+
+### Changed
+
+- Updated the dependency on `@keyhive/keyhive` to `0.11.0`.
+
 ## [0.9.0-alpha.2] - 2026-12-14
 
 ### Added
@@ -44,7 +55,8 @@ First independent release of `@automerge/automerge-repo-keyhive` for Repo v3.
 It provides a `KeyhiveBackend` for access control and end-to-end encryption
 and depends on Automerge Repo and its Subduction backend at `3.0.0-beta.1`.
 
-[Unreleased]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.2...HEAD
+[Unreleased]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.1-keyhive.0...HEAD
+[0.9.1-keyhive.0]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.2...keyhive-v0.9.1-keyhive.0
 [0.9.0-alpha.2]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.1...keyhive-v0.9.0-alpha.2
 [0.9.0-alpha.1]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.0...keyhive-v0.9.0-alpha.1
 [0.9.0-alpha.0]: https://github.com/automerge/automerge-repo/releases/tag/keyhive-v0.9.0-alpha.0
