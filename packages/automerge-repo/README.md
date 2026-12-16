@@ -42,7 +42,7 @@ await handle.change(doc => {
 const found = await repo.find<{ count: number }>(handle.url)
 ```
 
-`new Repo()` uses an in-memory `MemoryBackend`: documents survive `removeFromCache`, but nothing outlives the process or reaches other peers.
+`new Repo()` uses an in-memory `MemoryBackend`: documents survive being unloaded (see [Document lifetime](#document-lifetime)), but nothing outlives the process or reaches other peers.
 
 When you are finished, close down the repo. This also closes the backend and flushes any pending writes.
 
@@ -98,6 +98,8 @@ Probably the most important things here are:
 | 16-byte document IDs                                  | 32-byte; 16-byte IDs and URLs still work in any form and keep their URLs                                                            |
 | Failed saves logged; included in the next save        | `change()` and `flush()` reject; no retry; the document rejects further local edits (peer changes still apply)                      |
 | `change` event's `patchInfo.source` always `"change"` | Reports the Automerge operation: `"change"`, `"changeAt"`, `"merge"`, or `"loadIncremental"` (backend records)                      |
+| Documents stay loaded until `removeFromCache()`       | Unloaded once nothing holds a handle to them; `removeFromCache()` removed. See [Document lifetime](#document-lifetime)              |
+| `repo.handles`, `metrics()`: every document opened    | Only documents in use                                                                                                               |
 
 ### `Repo.id` and peer IDs
 
@@ -134,7 +136,6 @@ In v2, `peerId` identified both the Repo and its network peer. v3 splits them:
 `import`, `export`, `clone` and `metrics` are currently for Automerge handles only.
 
 - `delete(id)`: deletes the local copy. _Not deleted on other peers._
-- `removeFromCache(id)`: stores, then unloads a document without deleting it.
 - `flush(ids?)`: waits until pending writes are stored. Rejects on write failures.
 - `shutdown()`: stores pending writes and closes. Logs errors rather than rejecting;
   call `flush()` first if you need them.
@@ -147,10 +148,25 @@ In v2, `peerId` identified both the Repo and its network peer. v3 splits them:
 repo.on("document", ({ handle }) => {})
 ```
 
-- `document` `{ handle }`: a document was created, imported or loaded. Once per load.
+- `document` `{ handle }`: a document was created, imported or loaded. Once per load: a
+  document that is unloaded and found again is announced again.
 - `delete-document` `{ documentId }`: a document was deleted locally.
 - `unavailable-document` `{ documentId }`: a document was not found locally or on
   connected peers. It may still arrive later.
+
+### Document lifetime
+
+A document stays loaded while your code holds one of its handles or queries, has a
+listener on a handle, or is subscribed to a query. Once none of these remain, the Repo
+unloads it some time after its handles are garbage collected, closing the backend session
+and freeing the document's memory. The JavaScript engine decides when that happens; in
+Node it can be well after the handles were dropped.
+
+- To keep a document loaded, keep a handle to it.
+- A document with a store in flight will stay loaded until the store settles.
+- A document whose save failed stays loaded for the life of the Repo, as it holds the
+  only copy of the unsaved edits; `flush()` keeps reporting the failure.
+- Until a document is unloaded it keeps syncing, even if nothing uses it.
 
 ## DocHandle
 

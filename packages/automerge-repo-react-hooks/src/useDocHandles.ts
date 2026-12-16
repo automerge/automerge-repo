@@ -11,7 +11,13 @@ import type {
 import { useState, useEffect } from "react"
 import { useRepo } from "./useRepo.js"
 import { PromiseWrapper, wrapPromise } from "./wrapPromise.js"
-import { cacheKey, handleCache } from "./handleCache.js"
+import {
+  cacheKey,
+  cacheLookup,
+  cachedLookup,
+  handleCache,
+  settledHandle,
+} from "./handleCache.js"
 import { useSet } from "./helpers/useSet.js"
 import type { AnyHandle, AnyHookParams, DocTypeOption } from "./useDocHandle.js"
 
@@ -52,18 +58,24 @@ function readyHandles(
 ): Map<DocumentUrl, AnyHandle | undefined> {
   const map = new Map<DocumentUrl, AnyHandle | undefined>()
   for (const id of ids.values()) {
-    let state
-    try {
-      state = repo.query(id, { docType } as { docType: AnyDocType }).state()
-    } catch (e) {
-      continue
-    }
-
-    if (state.status === "ready") {
-      map.set(id, state.handle as AnyHandle)
-    }
+    const handle = readyHandle(repo, id, docType)
+    if (handle) map.set(id, handle)
   }
   return map
+}
+
+/** The handle of `id` if `repo` already has it ready. */
+function readyHandle(
+  repo: Repo,
+  id: DocumentUrl,
+  docType: AnyDocType | undefined
+): AnyHandle | undefined {
+  try {
+    const state = repo.query(id, { docType } as { docType: AnyDocType }).state()
+    return state.status === "ready" ? (state.handle as AnyHandle) : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** @internal {@link useDocHandles} on a given Repo. */
@@ -96,14 +108,25 @@ export function useDocHandlesIn(
   const cache = handleCache(repo)
   // Check if we need any new wrappers
   for (const id of idSet.values()) {
-    let handle = handleMap.get(id)
     const key = cacheKey(id, docType)
-    let wrapper = cache.get(key)
+    let wrapper = cachedLookup(cache, key)
+    // A cached lookup answers without asking the Repo again: nothing holds a
+    // missing document, so each query would start a new load.
+    const handle =
+      handleMap.get(id) ??
+      (wrapper
+        ? (settledHandle(wrapper) as AnyHandle | undefined)
+        : readyHandle(repo, id, docType))
+    if (handle) {
+      // Ready: no lookup needed; the map in state holds the handle.
+      nextHandleMap.set(id, handle)
+      continue
+    }
     if (!wrapper) {
       try {
         const promise = repo.find(id, { docType } as { docType: AnyDocType })
         wrapper = wrapPromise(promise) as PromiseWrapper<DocHandle<unknown>>
-        cache.set(key, wrapper)
+        cacheLookup(cache, key, wrapper)
       } catch (e) {
         continue
       }
@@ -113,8 +136,7 @@ export function useDocHandlesIn(
     // Update handleMap with any available handles,
     // and collect any pending promises
     try {
-      handle ??= wrapper.read() as AnyHandle
-      nextHandleMap.set(id, handle)
+      nextHandleMap.set(id, wrapper.read() as AnyHandle)
     } catch (e) {
       if (e instanceof Promise) {
         pendingPromises.push(wrapper as unknown as PromiseWrapper<AnyHandle>)

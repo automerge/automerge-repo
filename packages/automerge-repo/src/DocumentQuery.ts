@@ -4,6 +4,7 @@ import type { HandleKind } from "./DocType.js"
 import type { AutomergeKind } from "./automerge/docType.js"
 import type { DocumentId, UrlHeads } from "./types.js"
 import { makeLogger } from "./Logger.js"
+import { runOnce } from "./helpers/runOnce.js"
 
 const log = makeLogger("automerge-repo:query")
 
@@ -48,31 +49,37 @@ export interface DocumentQuery<
   subscribe(callback: (state: QueryState<T, X, K>) => void): () => void
 }
 
+/** @internal A document's readiness, without its handle. */
+export type DocumentStatus =
+  | { status: "loading" }
+  | { status: "ready" }
+  | { status: "unavailable" }
+  | { status: "deleted" }
+  | { status: "unloaded" }
+  | { status: "failed"; error: Error }
+
 /**
- * The single per-document query, driven by the Repo and its Document.
- * Terminal states (`deleted`, `unloaded`, `failed`) ignore later reports.
+ * The per-document readiness state machine, driven by the Repo and its
+ * Document. Terminal states (`deleted`, `unloaded`, `failed`) ignore later
+ * reports. It holds no handle, so the backend reaching it does not keep the
+ * document loaded; {@link queryWithRoot} adds the handle for callers.
  *
  * @internal
  */
-export class RootQuery<T> implements DocumentQuery<T> {
-  readonly documentId: DocumentId
-  readonly #handle: DocHandle<T>
-  #state: QueryState<T> = { status: "loading" }
-  #subscribers = new Set<(state: QueryState<T>) => void>()
+export class RootQuery {
+  #state: DocumentStatus = { status: "loading" }
+  #subscribers = new Set<(state: DocumentStatus) => void>()
 
-  constructor(handle: DocHandle<T>) {
-    this.documentId = handle.documentId
-    this.#handle = handle
-  }
+  constructor(readonly documentId: DocumentId) {}
 
-  state(): QueryState<T> {
+  state(): DocumentStatus {
     return this.#state
   }
 
-  subscribe(callback: (state: QueryState<T>) => void): () => void {
+  subscribe(callback: (state: DocumentStatus) => void): () => void {
     this.#subscribers.add(callback)
     deliver(callback, this.#state)
-    return () => this.#subscribers.delete(callback)
+    return runOnce(() => this.#subscribers.delete(callback))
   }
 
   /** Still waiting for a first verified snapshot. */
@@ -87,8 +94,7 @@ export class RootQuery<T> implements DocumentQuery<T> {
   }
 
   ready(): void {
-    if (this.pending)
-      this.#transition({ status: "ready", handle: this.#handle })
+    if (this.pending) this.#transition({ status: "ready" })
   }
 
   unavailable(): void {
@@ -108,10 +114,35 @@ export class RootQuery<T> implements DocumentQuery<T> {
     if (!this.terminal) this.#transition({ status: "failed", error })
   }
 
-  #transition(next: QueryState<T>): void {
+  #transition(next: DocumentStatus): void {
     if (statesEqual(this.#state, next)) return
     this.#state = next
     notify(this.#subscribers, next)
+  }
+}
+
+/**
+ * The query callers get for a document: `status` with `root` as the ready
+ * handle. Its `ready` state is one object per root, so `state()` stays stable.
+ * A subscription closes over `root` and `status` holds it, so an active
+ * subscription (and a pending `find()`) keeps the document loaded.
+ *
+ * @internal
+ */
+export function queryWithRoot<
+  T,
+  X extends HandleExtensionSpec = {},
+  K extends HandleKind = AutomergeKind,
+>(status: RootQuery, root: DocHandle<T, X, K>): DocumentQuery<T, X, K> {
+  let ready: QueryState<T, X, K> | undefined
+  const map = (state: DocumentStatus): QueryState<T, X, K> =>
+    state.status === "ready"
+      ? (ready ??= { status: "ready", handle: root })
+      : state
+  return {
+    documentId: status.documentId,
+    state: () => map(status.state()),
+    subscribe: callback => status.subscribe(state => callback(map(state))),
   }
 }
 
@@ -150,10 +181,10 @@ export function queryAtHeads<
       const detach = onHeadsChanged(emit)
       // The upstream's initial call delivers our first state.
       const unsubscribe = query.subscribe(emit)
-      return () => {
+      return runOnce(() => {
         unsubscribe()
         detach()
-      }
+      })
     },
   }
 }
@@ -274,11 +305,14 @@ function deliver<S>(callback: (state: S) => void, state: S): void {
 }
 
 function statesEqual(
-  a: QueryState<any, any, any>,
-  b: QueryState<any, any, any>
+  a: QueryState<any, any, any> | DocumentStatus,
+  b: QueryState<any, any, any> | DocumentStatus
 ): boolean {
   if (a.status !== b.status) return false
-  if (a.status === "ready" && b.status === "ready") return a.handle === b.handle
+  if (a.status === "ready" && b.status === "ready")
+    return (
+      (a as { handle?: unknown }).handle === (b as { handle?: unknown }).handle
+    )
   if (a.status === "failed" && b.status === "failed") return a.error === b.error
   return true
 }
