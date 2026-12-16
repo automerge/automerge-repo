@@ -1,4 +1,4 @@
-import type { StorageAdapter } from "@automerge/automerge-repo-subduction"
+import type { StorageAdapter } from "@automerge/automerge-repo-subduction/slim"
 import { Archive, type Keyhive } from "@keyhive/keyhive/slim"
 import { freeAfter, uint8ArrayToHex } from "./utilities.js"
 

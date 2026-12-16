@@ -1,9 +1,9 @@
 // The Node diagnostic initializes both native runtimes before constructing a Repo.
 // eslint-disable-next-line no-restricted-imports
 import * as A from "@automerge/automerge"
-import "@automerge/subduction"
 // eslint-disable-next-line no-restricted-imports
 import { Repo } from "@automerge/automerge-repo"
+// eslint-disable-next-line no-restricted-imports
 import { SubductionBackend } from "@automerge/automerge-repo-subduction"
 import { DummySubductionStorageAdapter } from "@automerge/automerge-repo-subduction/helpers/DummySubductionStorageAdapter.js"
 import { mkdir, writeFile } from "node:fs/promises"

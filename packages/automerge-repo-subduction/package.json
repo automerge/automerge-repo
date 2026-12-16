@@ -9,12 +9,16 @@
   },
   "license": "MIT",
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "main": "dist/entrypoints/fullfat.js",
+  "types": "dist/entrypoints/fullfat.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "types": "./dist/entrypoints/fullfat.d.ts",
+      "default": "./dist/entrypoints/fullfat.js"
+    },
+    "./slim": {
+      "types": "./dist/entrypoints/slim.d.ts",
+      "default": "./dist/entrypoints/slim.js"
     },
     "./helpers/*.js": {
       "types": "./dist/helpers/*.d.ts",

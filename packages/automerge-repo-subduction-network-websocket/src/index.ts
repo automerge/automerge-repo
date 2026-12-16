@@ -2,7 +2,7 @@ import type {
   NetworkAdapter,
   NetworkAdapterHost,
   SubductionDial,
-} from "@automerge/automerge-repo-subduction"
+} from "@automerge/automerge-repo-subduction/slim"
 import { openTransport } from "./websocket.js"
 
 export { WebSocketListenerAdapter } from "./listener.js"

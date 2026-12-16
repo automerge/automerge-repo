@@ -29,7 +29,7 @@ describe("lightweight package entrypoints", () => {
       ["@automerge/automerge/slim"],
     ],
     [
-      "@automerge/automerge-repo-subduction",
+      "@automerge/automerge-repo-subduction/slim",
       "SubductionBackend",
       ["@automerge/subduction/slim"],
     ],
@@ -76,4 +76,84 @@ describe("lightweight package entrypoints", () => {
       })
     }
   )
+
+  it("initializes Subduction WASM from the default fullfat entrypoint", async () => {
+    const script = `
+      import { strict as assert } from 'node:assert'
+      import * as api from '@automerge/automerge-repo-subduction'
+      import * as slim from '@automerge/automerge-repo-subduction/slim'
+      import { DummySubductionStorageAdapter } from '@automerge/automerge-repo-subduction/helpers/DummySubductionStorageAdapter.js'
+
+      for (const name of Object.keys(api)) assert.ok(name in slim, name)
+      assert.equal(typeof slim.initializeWasm, 'function')
+      assert.equal(typeof slim.initializeBase64Wasm, 'function')
+      assert.equal(typeof slim.Subduction.createMemorySigner, 'function')
+
+      const backend = new api.SubductionBackend({
+        storage: new DummySubductionStorageAdapter(),
+      })
+      try {
+        assert.match(backend.peerId, /^[0-9a-f]{64}$/)
+      } finally {
+        await backend.close()
+      }
+    `
+    await run(process.execPath, ["--input-type=module", "--eval", script], {
+      cwd,
+    })
+  })
+
+  it("initializes Subduction WASM via slim initializeWasm and initializeBase64Wasm", async () => {
+    const wasmBytesScript = `
+      import { strict as assert } from 'node:assert'
+      import { readFileSync } from 'node:fs'
+      import { fileURLToPath } from 'node:url'
+      import {
+        SubductionBackend,
+        initializeWasm,
+      } from '@automerge/automerge-repo-subduction/slim'
+      import { DummySubductionStorageAdapter } from '@automerge/automerge-repo-subduction/helpers/DummySubductionStorageAdapter.js'
+
+      const wasmPath = fileURLToPath(import.meta.resolve('@automerge/subduction/wasm'))
+      await initializeWasm(readFileSync(wasmPath))
+      const backend = new SubductionBackend({
+        storage: new DummySubductionStorageAdapter(),
+      })
+      try {
+        assert.match(backend.peerId, /^[0-9a-f]{64}$/)
+      } finally {
+        await backend.close()
+      }
+    `
+    await run(
+      process.execPath,
+      ["--input-type=module", "--eval", wasmBytesScript],
+      { cwd }
+    )
+
+    const base64Script = `
+      import { strict as assert } from 'node:assert'
+      import {
+        SubductionBackend,
+        initializeBase64Wasm,
+      } from '@automerge/automerge-repo-subduction/slim'
+      import { DummySubductionStorageAdapter } from '@automerge/automerge-repo-subduction/helpers/DummySubductionStorageAdapter.js'
+      import { wasmBase64 } from '@automerge/subduction/wasm-base64'
+
+      await initializeBase64Wasm(wasmBase64)
+      const backend = new SubductionBackend({
+        storage: new DummySubductionStorageAdapter(),
+      })
+      try {
+        assert.match(backend.peerId, /^[0-9a-f]{64}$/)
+      } finally {
+        await backend.close()
+      }
+    `
+    await run(
+      process.execPath,
+      ["--input-type=module", "--eval", base64Script],
+      { cwd }
+    )
+  })
 })
