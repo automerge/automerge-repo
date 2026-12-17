@@ -8,6 +8,13 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `Repo.flush()` and `Repo.shutdown()` hanging when a backend holds a
+  compaction store unsettled, as `KeyhiveBackend` does with a write it cannot
+  encrypt yet. They now wait for the backend's flush instead of the store,
+  and a failed compaction is still reported as the document's write failure.
+
 ## [3.0.0-rc.2] - 2026-12-16
 
 ### Breaking
