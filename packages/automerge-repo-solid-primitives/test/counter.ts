@@ -65,14 +65,17 @@ export const counter = defineDocType({
   heads: headsOf,
   hasHeads: (state: State, heads: readonly string[]) =>
     heads.every(h => state.has(h)),
-  recordsSince: (state: State, heads: readonly string[]): RecordBatch =>
-    [...state.values()]
-      .filter(c => !ancestors(state, heads).has(c.id))
-      .map(c => ({
-        kind: "commit" as const,
-        id: c.id as CommitId,
-        parents: [...c.parents].sort() as CommitId[],
-        blob: encode(c),
-      })),
+  prepareRecordsSince(before) {
+    const heads = before === undefined ? [] : headsOf(before)
+    return (state: State): RecordBatch =>
+      [...state.values()]
+        .filter(c => !ancestors(state, heads).has(c.id))
+        .map(c => ({
+          kind: "commit" as const,
+          id: c.id as CommitId,
+          parents: [...c.parents].sort() as CommitId[],
+          blob: encode(c),
+        }))
+  },
   handle: CounterHandle,
 }).as<Counter>()

@@ -318,7 +318,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     if (!docType.heads(state).length)
       throw new Error(`A new ${docType.scheme} document needs a commit`)
     const allocated = await this.#backend.create(
-      docType.recordsSince(state, []),
+      docType.prepareRecordsSince()(state),
       requested ? { documentId: this.#backendId(requested) } : undefined
     )
     const id = binaryToDocumentId(idBytes(allocated) as BinaryDocumentId)

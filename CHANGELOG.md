@@ -8,6 +8,13 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ## [Unreleased]
 
+### Breaking
+
+- Custom document types now implement `prepareRecordsSince(before?)` instead of
+  `recordsSince(state, heads)`. It captures what the type needs before a local
+  mutation and returns a function that extracts new records afterwards.
+  Without `before`, the function extracts the whole applied history.
+
 ## [3.0.0-rc.2] - 2026-12-16
 
 ### Breaking

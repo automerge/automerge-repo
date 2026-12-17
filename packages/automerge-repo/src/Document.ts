@@ -195,7 +195,7 @@ export class Document {
    * reentrant listeners run. Boundaries among them are compacted later, or
    * with `compact` (merges and imports) bundled into this batch. */
   commit(
-    beforeHeads: readonly string[],
+    changes: (after: unknown) => RecordBatch,
     after: unknown,
     options: { compact?: boolean } = {}
   ): Promise<void> {
@@ -205,7 +205,7 @@ export class Document {
     // The document has already adopted `after`: a failure to prepare its
     // records is a failed write, so it fail-stops like one.
     return this.#store(() => {
-      const records = this.docType.recordsSince(after, beforeHeads)
+      const records = changes(after)
       if (!records.length) return []
       // Without fragments, a type's boundaries are never compacted.
       const boundaries = this.docType.fragments

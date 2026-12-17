@@ -47,8 +47,11 @@ export const automerge = defineDocType({
   heads: doc => A.getHeads(doc),
   hasHeads: (doc, heads) => A.hasHeads(doc, [...heads]),
   // The whole history as Automerge's covering fragments; a delta as loose commits.
-  recordsSince: (doc, heads) =>
-    heads.length ? extractCommitsSince(doc, heads) : extractRecords(doc),
+  prepareRecordsSince(before) {
+    if (before === undefined) return extractRecords
+    const heads = A.getHeads(before)
+    return after => extractCommitsSince(after, heads)
+  },
   fragments: extractFragments,
   view: (doc, heads) => A.view(doc, [...heads]),
   merge: (doc, other) => {

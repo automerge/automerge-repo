@@ -156,7 +156,7 @@ const counterType = defineDocType({
   apply: () => ({ n: 0 }),
   heads: () => [],
   hasHeads: () => false,
-  recordsSince: () => [],
+  prepareRecordsSince: () => () => [],
   handle: CounterHandle,
 })
 

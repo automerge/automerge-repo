@@ -49,7 +49,13 @@ export function runDocTypeTests<S>(
 
     /** An independent state with the same history. */
     const copy = (state: S): S =>
-      docType.apply(undefined, docType.recordsSince(state, []))
+      docType.apply(undefined, docType.prepareRecordsSince()(state))
+
+    const edit = (state: S) => {
+      const changes = docType.prepareRecordsSince(state)
+      const after = f.change(state)
+      return { after, records: changes(after) }
+    }
     const heads = (state: S) => [...docType.heads(state)].sort()
 
     describe("state", () => {
@@ -67,7 +73,7 @@ export function runDocTypeTests<S>(
 
       it("emits well-formed records", () => {
         const state = f.change(f.create())
-        const records = docType.recordsSince(state, [])
+        const records = docType.prepareRecordsSince()(state)
         expect(records.length).toBeGreaterThan(0)
         checkRecords(records)
       })
@@ -79,12 +85,10 @@ export function runDocTypeTests<S>(
         expect(docType.hasHeads(loaded, docType.heads(state))).toBe(true)
       })
 
-      it("reports only new commits since heads, even when changed in place", () => {
+      it("reports only new commits, even when changed in place", () => {
         const base = f.create()
         const before = copy(base)
-        const baseHeads = docType.heads(base)
-        const after = f.change(base)
-        const delta = docType.recordsSince(after, baseHeads)
+        const { after, records: delta } = edit(base)
         expect(delta.length).toBeGreaterThan(0)
         checkRecords(delta)
         for (const record of delta) {
@@ -93,25 +97,25 @@ export function runDocTypeTests<S>(
             expect(docType.hasHeads(before, [record.id])).toBe(false)
         }
         expect(heads(docType.apply(before, delta))).toEqual(heads(after))
-        expect(docType.recordsSince(after, docType.heads(after))).toEqual([])
+        expect(docType.prepareRecordsSince(after)(after)).toEqual([])
       })
 
       it("ignores records it already has", () => {
         const state = f.change(f.create())
         const target = copy(state)
         const expected = heads(target)
-        const again = docType.apply(target, docType.recordsSince(state, []))
+        const again = docType.apply(
+          target,
+          docType.prepareRecordsSince()(state)
+        )
         expect(heads(again)).toEqual(expected)
       })
 
       it("keeps a commit pending until its parents arrive", () => {
         const base = f.create()
         const target = copy(base)
-        const one = f.change(copy(base))
-        const first = docType.recordsSince(one, docType.heads(base))
-        const oneHeads = docType.heads(one)
-        const two = f.change(one)
-        const second = docType.recordsSince(two, oneHeads)
+        const { after: one, records: first } = edit(copy(base))
+        const { after: two, records: second } = edit(one)
         const pending = docType.apply(target, second)
         expect(heads(pending)).toEqual(heads(base))
         expect(docType.hasHeads(pending, docType.heads(two))).toBe(false)
@@ -121,11 +125,8 @@ export function runDocTypeTests<S>(
 
       it("converges after exchanging concurrent edits", () => {
         const base = f.create()
-        const baseHeads = docType.heads(base)
-        const a = f.change(copy(base))
-        const b = f.change(copy(base))
-        const fromA = docType.recordsSince(a, baseHeads)
-        const fromB = docType.recordsSince(b, baseHeads)
+        const { after: a, records: fromA } = edit(copy(base))
+        const { after: b, records: fromB } = edit(copy(base))
         const aHeads = docType.heads(a)
         const bHeads = docType.heads(b)
         const mergedA = docType.apply(a, fromB)
@@ -148,13 +149,11 @@ export function runDocTypeTests<S>(
         let state = f.create()
         let boundary: string | undefined
         for (let i = 0; i < 3000 && !boundary; i++) {
-          const before = docType.heads(state)
-          state = f.change(state)
-          boundary = docType
-            .recordsSince(state, before)
-            .flatMap(r =>
-              r.kind === "commit" && isBoundary(r.id) ? [r.id] : []
-            )[0]
+          const { after, records } = edit(state)
+          state = after
+          boundary = records.flatMap(r =>
+            r.kind === "commit" && isBoundary(r.id) ? [r.id] : []
+          )[0]
         }
         expect(boundary).toBeDefined()
         const { records, absent } = docType.fragments(state, [
@@ -169,7 +168,7 @@ export function runDocTypeTests<S>(
         }
         const loaded = docType.apply(undefined, [
           ...records,
-          ...docType.recordsSince(state, []),
+          ...docType.prepareRecordsSince()(state),
         ])
         expect(heads(loaded)).toEqual(heads(state))
       })

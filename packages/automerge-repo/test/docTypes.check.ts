@@ -72,7 +72,7 @@ const plainCounter = defineDocType({
   apply: () => ({ n: 0 }),
   heads: () => [],
   hasHeads: () => false,
-  recordsSince: () => [],
+  prepareRecordsSince: () => () => [],
 })
 
 // Backend extension with members and events (same shape as Subduction's ephemeral).
@@ -185,7 +185,7 @@ const tree = defineDocType({
   apply: () => ({ init: undefined as unknown }),
   heads: () => [],
   hasHeads: () => false,
-  recordsSince: () => [],
+  prepareRecordsSince: () => () => [],
   handle: TreeHandle,
 }).as<Tree>()
 type Nested = { a: { b: { c: number } } }
@@ -249,7 +249,7 @@ const storage = {
   apply: () => ({ v: 0 as unknown }),
   heads: () => [],
   hasHeads: () => false,
-  recordsSince: () => [],
+  prepareRecordsSince: () => () => [],
 }
 class OtherHandle<T> extends Handle<T, T> {
   other(): T {
