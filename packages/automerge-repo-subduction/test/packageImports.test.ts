@@ -111,6 +111,27 @@ describe("lightweight package entrypoints", () => {
     })
   })
 
+  it("initializes Subduction WASM synchronously from the base64 entrypoint", async () => {
+    const script = `
+      import { strict as assert } from 'node:assert'
+      import * as base64 from '@automerge/automerge-repo-subduction/base64'
+      import * as slim from '@automerge/automerge-repo-subduction/slim'
+
+      for (const name of Object.keys(base64)) assert.ok(name in slim, name)
+      assert.equal(slim.Subduction.isInitialized(), true)
+
+      const backend = new base64.SubductionBackend()
+      try {
+        assert.match(backend.peerId, /^[0-9a-f]{64}$/)
+      } finally {
+        await backend.close()
+      }
+    `
+    await run(process.execPath, ["--input-type=module", "--eval", script], {
+      cwd,
+    })
+  })
+
   it("initializes Subduction WASM via slim initializeWasm and initializeBase64Wasm", async () => {
     const wasmBytesScript = `
       import { strict as assert } from 'node:assert'

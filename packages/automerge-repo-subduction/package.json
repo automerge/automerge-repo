@@ -16,6 +16,10 @@
       "types": "./dist/entrypoints/fullfat.d.ts",
       "default": "./dist/entrypoints/fullfat.js"
     },
+    "./base64": {
+      "types": "./dist/entrypoints/base64.d.ts",
+      "default": "./dist/entrypoints/base64.js"
+    },
     "./slim": {
       "types": "./dist/entrypoints/slim.d.ts",
       "default": "./dist/entrypoints/slim.js"
