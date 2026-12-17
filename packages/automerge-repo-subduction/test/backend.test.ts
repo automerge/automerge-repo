@@ -976,6 +976,9 @@ describe("real local Subduction", () => {
     const { iterator } = await initial(backend.open(tree))
     const engine = nodeOf(backend)
     const native = tree
+    // Hydrate the resident tree first so getHeads below reads in-memory state
+    // rather than blocking on the in-flight mutation.
+    expect(await engine.getHeads(native)).toEqual([cid(1)])
     const entered = deferred(),
       release = deferred()
     const headsDuringSave: string[][] = []
