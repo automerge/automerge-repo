@@ -8,6 +8,9 @@ export interface NetworkAdapterHost {
   /** Takes ownership of a fresh inbound wire immediately. After removal,
    * disconnects the offered wire and rejects. */
   accept: N.Subduction["acceptTransport"]
+  /** Signal that a one-shot adapter has permanently ended so the backend
+   * removes its registration automatically. No-op once already removed. */
+  close?: () => void
 }
 export type SubductionDial = NetworkAdapterHost["dial"]
 

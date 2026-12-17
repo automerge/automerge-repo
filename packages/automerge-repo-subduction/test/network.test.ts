@@ -332,4 +332,31 @@ describe("backend-owned network adapters", () => {
     await b.close()
     await events
   })
+
+  it("removes a one-shot adapter automatically when it calls host.close()", async () => {
+    const local = backend()
+    cleanup.push(() => local.close())
+    const adapter = listener()
+    local.addNetworkAdapter(adapter)
+    const firstHost = adapter.host
+    firstHost.close?.()
+    // Revoked synchronously.
+    expect(() => firstHost.dial({ connect: vi.fn() }, { audience })).toThrow(
+      "removed"
+    )
+    await vi.waitFor(() => expect(adapter.stop).toHaveBeenCalledOnce())
+    // Wait for removal from #network to finish so re-adding succeeds.
+    await local.removeNetworkAdapter(adapter)
+    // Re-adding starts a fresh registration; stale host.close() cannot close it.
+    local.addNetworkAdapter(adapter)
+    expect(adapter.start).toHaveBeenCalledTimes(2)
+    firstHost.close?.()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(adapter.stop).toHaveBeenCalledOnce()
+    // Closing the second registration stops it once and leaves nothing for backend.close().
+    adapter.host.close?.()
+    await vi.waitFor(() => expect(adapter.stop).toHaveBeenCalledTimes(2))
+    await local.close()
+    expect(adapter.stop).toHaveBeenCalledTimes(2)
+  })
 })

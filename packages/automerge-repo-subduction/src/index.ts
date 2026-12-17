@@ -235,16 +235,25 @@ export class SubductionBackend implements SedimentreeBackend {
         throw new Error("Network adapter removal in progress")
       return
     }
-    const registration = new AdapterRegistration({
-      dial: (opener, options) => this.#engine.dial(opener, options),
-      accept: async (wire, audience) => {
-        try {
-          return await this.#engine.acceptTransport(wire, audience)
-        } catch (cause) {
-          throw error("synchronize", cause)
-        }
+    const registration = new AdapterRegistration(
+      {
+        dial: (opener, options) => this.#engine.dial(opener, options),
+        accept: async (wire, audience) => {
+          try {
+            return await this.#engine.acceptTransport(wire, audience)
+          } catch (cause) {
+            throw error("synchronize", cause)
+          }
+        },
       },
-    })
+      () => {
+        if (this.#network.get(adapter) === registration) {
+          void this.removeNetworkAdapter(adapter).catch(cause =>
+            console.error("Network adapter auto-removal failed", cause)
+          )
+        }
+      }
+    )
     this.#network.set(adapter, registration)
     try {
       registration.start(adapter)
