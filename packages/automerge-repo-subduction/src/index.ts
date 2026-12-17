@@ -190,6 +190,9 @@ export type SubductionSession = SessionFor<SubductionBackend>
 /** An event the Subduction backend sends on its sessions. */
 export type SubductionEvent = EventFor<SubductionBackend>
 
+const WASM_NOT_INITIALIZED =
+  "Subduction WASM is not initialized; import from '@automerge/automerge-repo-subduction' or call initializeWasm() before constructing SubductionBackend"
+
 /** EXPERIMENTAL: real WASM persistence and authenticated peer sync.
  * Initialize Subduction WASM before construction. The backend owns the storage
  * adapter instance passed to it (`close()` closes it). Multiple backends with
@@ -213,6 +216,7 @@ export class SubductionBackend implements SedimentreeBackend {
   #keyhiveOutcome?: KeyhiveOutcomeListener
 
   constructor(options: SubductionBackendOptions = {}) {
+    if (!N.isInitialized()) throw new Error(WASM_NOT_INITIALIZED)
     const storage = options.storage ?? new MemoryStorageAdapter()
     this.#signer = options.signer ?? N.createMemorySigner()
     this.#storage = storage
