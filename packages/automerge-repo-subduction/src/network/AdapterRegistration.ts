@@ -4,19 +4,28 @@ import type { NetworkAdapter, NetworkAdapterHost } from "./NetworkAdapter.js"
 /** One revocable host. Only resources introduced through this host are closed;
  * a peer can also have links through other adapters or one-off connections. */
 export class AdapterRegistration implements NetworkAdapterHost {
-  #host?: NetworkAdapterHost
+  #host?: Omit<NetworkAdapterHost, "close">
+  #onClose?: () => void
   #adapter?: NetworkAdapter
   #closing?: Promise<void>
   readonly #dials = new Set<N.DialHandle>()
   readonly #wires = new Set<N.Transport>()
   readonly #admissions = new Set<Promise<string>>()
 
-  constructor(host: NetworkAdapterHost) {
+  constructor(host: Omit<NetworkAdapterHost, "close">, onClose?: () => void) {
     this.#host = host
+    this.#onClose = onClose
   }
 
   start(adapter: NetworkAdapter): void {
-    adapter.start({ dial: this.dial, accept: this.accept })
+    adapter.start({
+      dial: this.dial,
+      accept: this.accept,
+      close: () => {
+        if (!this.active) return
+        this.#onClose?.()
+      },
+    })
     this.#adapter = adapter // only successful starts get a matching stop
   }
 
@@ -68,6 +77,7 @@ export class AdapterRegistration implements NetworkAdapterHost {
 
   close(): Promise<void> {
     this.#host = undefined
+    this.#onClose = undefined
     // Revoke synchronously, but let the current start/admission finish its
     // synchronous registration before taking the snapshot. Reentrant removals
     // share teardown, including when adapter.stop throws.

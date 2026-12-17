@@ -43,13 +43,24 @@ self.postMessage("ready")
 
 You can also pass the adapter in the backend's initial `network` array.
 On both sides, initial document lookups wait up to 10 seconds for the
-handshake. Use `await adapter.connected()` to wait explicitly for authentication.
+handshake. Use `await adapter.connected()` to wait explicitly for authentication,
+`await adapter.disconnected()` to wait for disconnection, or inspect
+`adapter.status`, `adapter.error`, and `adapter.subscribe(cb)` to observe
+connection state (`"idle" | "connecting" | "connected" | "closed"`).
 
 Only transfer ports to trusted contexts. By default the handshake discovers
 the other peer using the service name `automerge-repo-messagechannel`. To
 require known identities, pass `{ expectedPeerId: remotePeerId }` as the second
 argument on each side.
 
-The adapter owns its port. To disconnect, call
-`await backend.removeNetworkAdapter(adapter)` or shut down the Repo.
-To reconnect, create a new channel and new adapters.
+The adapter owns its `MessagePort` exclusively: do not send application messages
+over the same port, as any non-`ArrayBuffer` frame immediately disconnects the
+adapter (if you need a separate control channel, e.g. with a `SharedWorker`,
+keep `worker.port` for control messages and transfer a dedicated
+`MessageChannel` port for Subduction).
+
+To disconnect explicitly, call `await backend.removeNetworkAdapter(adapter)` or
+shut down the Repo. When a port closes or disconnects permanently from either
+side, the adapter automatically removes its registration from the backend so
+long-lived hubs do not leak closed adapters. To reconnect, create a new channel
+and new adapters.
