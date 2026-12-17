@@ -28,7 +28,12 @@ import type { NetworkAdapter } from "./network/NetworkAdapter.js"
 import { Watch } from "./watch.js"
 import type { SessionState } from "./session.js"
 import { ephemeral, maxEphemeralBytes } from "./ephemeral.js"
-import type { SyncPolicy } from "./sync-policy.js"
+import {
+  normalizeSyncPolicy,
+  type SyncPolicy,
+  type SyncRule,
+  type SyncRuleSignal,
+} from "./sync-policy.js"
 
 export {
   syncAll,
@@ -80,9 +85,20 @@ export interface SubductionBackendOptions {
    * keyhive's `generate_doc`, given the initial heads).
    */
   mintDocumentId?: MintDocumentId
-  /** Which documents sync with which peers; defaults to allowing access and
-   * using connection direction for upstream selection. See {@link SyncPolicy}. */
-  syncPolicy?: SyncPolicy
+  /**
+   * Which documents sync with which peers. Accepts a static {@link SyncRule}
+   * (e.g. {@link syncAll}), a shared {@link SyncRuleSignal}, or a per-document
+   * {@link SyncPolicy} function.
+   *
+   * When omitted, all peers have `access: true` and `announce` follows
+   * connection direction: peers we dialed are upstream (we initiate sync rounds
+   * and announce commits to them), while passively accepted peers only receive
+   * data once they ask or subscribe. In a relay hub where every peer is dialed
+   * (such as a `SharedWorker` using `MessageChannelNetworkAdapter` and
+   * `WebSocketNetworkAdapter`), the default policy already relays between them;
+   * pass `syncAll` to announce proactively to passively accepted peers as well.
+   */
+  syncPolicy?: SyncPolicy | SyncRule | SyncRuleSignal
   /** A keyhive for Subduction's keyhive sync protocol. Subduction's calls on
    * it are not serialized against the caller's own. The caller must keep
    * the two from overlapping. The protocol doesn't store anything. Persist
@@ -201,7 +217,9 @@ export class SubductionBackend implements SedimentreeBackend {
     this.#signer = options.signer ?? N.createMemorySigner()
     this.#storage = storage
     this.#mintDocumentId = options.mintDocumentId
-    const { syncPolicy } = options
+    const syncPolicy = options.syncPolicy
+      ? normalizeSyncPolicy(options.syncPolicy)
+      : undefined
     this.#syncPolicy = syncPolicy
     this.#engine = new N.Subduction({
       signer: this.#signer,

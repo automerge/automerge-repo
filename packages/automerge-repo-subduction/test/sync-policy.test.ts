@@ -87,7 +87,7 @@ describe("SubductionBackend sync policy", () => {
   const peers: Peer[] = []
   const wires: RepoTransport[] = []
 
-  function peer(policy?: SyncPolicy): Peer {
+  function peer(policy?: SyncPolicy | SyncRule | SyncRuleSignal): Peer {
     const signer = N.createMemorySigner(
       new Uint8Array(32).fill(peers.length + 1)
     )
@@ -407,5 +407,40 @@ describe("SubductionBackend sync policy", () => {
       d.count = 1
     })
     await ready(receiver, { count: 1 })
+  }, 20000)
+
+  it("accepts a static SyncRule directly as syncPolicy", async () => {
+    const a = peer(syncAll)
+    const b = peer(deny)
+    const c = peer(syncAll)
+    await connect(a, b)
+    await connect(a, c)
+    const doc = await a.repo.create<State>({ count: 7 })
+    await a.repo.flush()
+    const id = treeOf(doc.url)
+    await vi.waitFor(
+      async () => expect(await nodeOf(c.backend).getHeads(id)).toHaveLength(1),
+      wait
+    )
+    await expect(b.repo.find(doc.url)).rejects.toThrow("unavailable")
+    expect(await nodeOf(b.backend).getHeads(id)).toBeFalsy()
+  }, 20000)
+
+  it("accepts a shared SyncRuleSignal directly as syncPolicy", async () => {
+    const gate = syncRule(deny)
+    const a = peer(gate)
+    const b = peer(syncAll)
+    const source = await a.repo.create<State>({ count: 1 })
+    await a.repo.flush()
+    await connect(a, b)
+    await expect(b.repo.find(source.url)).rejects.toThrow("unavailable")
+    gate.set(syncAll)
+    const id = treeOf(source.url)
+    await vi.waitFor(
+      async () => expect(await nodeOf(b.backend).getHeads(id)).toHaveLength(1),
+      wait
+    )
+    const copy = await b.repo.find<State>(source.url)
+    expect(copy.doc()).toEqual({ count: 1 })
   }, 20000)
 })

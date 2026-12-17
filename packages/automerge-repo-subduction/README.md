@@ -21,7 +21,7 @@ const backend = new SubductionBackend({
   // signer, // default: new in-memory identity
   syncTimeoutMilliseconds: 30_000, // default: Subduction's own
   // mintDocumentId: async initialRecords => id, // see Document IDs
-  // syncPolicy: (documentId, peerId) => syncRule(syncAll), // see Sync policy
+  // syncPolicy: syncAll, // see Sync policy
 })
 ```
 
@@ -144,18 +144,35 @@ const backend = new SubductionBackend({
 
 ## Sync policy
 
-- `syncPolicy(documentId, peerId)` returns a signal of `{ access, announce }`, or a promise
-  of one. `documentId` is the hex sedimentree ID; `peerId` is a hex key, like `backend.peerId`
+- `syncPolicy` accepts a static `SyncRule` (such as `syncAll`), a shared
+  `SyncRuleSignal` (from `syncRule()`), or a function
+  `(documentId, peerId) => SyncRuleSignal | Promise<SyncRuleSignal>`.
+  `documentId` is the hex sedimentree ID; `peerId` is a hex key, like
+  `backend.peerId`.
 - `access: false`: nothing about the document moves either way, ephemeral messages included
 - `announce: false`: we don't start rounds with the peer, but still answer it and push to it
   once it has asked
+- **Default (when `syncPolicy` is omitted):** all peers have `access: true`, and
+  `announce` follows connection direction — peers we **dialed** are treated as
+  upstream (we initiate rounds and announce commits to them), while passively
+  **accepted** peers (e.g. inbound clients on `WebSocketListenerAdapter`) only
+  sync documents they ask for or subscribe to.
+  - In a relay hub where every peer is dialed (for example, a `SharedWorker`
+    connecting to tabs with `MessageChannelNetworkAdapter` — which dials from
+    both ends — and to a server with `WebSocketNetworkAdapter`), the default
+    policy already relays commits between all peers.
+  - Pass `syncPolicy: syncAll` if a hub also accepts passive inbound connections
+    and should proactively announce documents to all connected peers.
 
 ### Usage
 
 ```ts
-// syncRule() is a utility that returns a settable signal; any { value, subscribe } works
+// Static rule for every document and peer:
+const open = new SubductionBackend({ syncPolicy: syncAll })
+
+// Shared settable signal (any { value, subscribe } works):
 const rule = syncRule({ access: false, announce: false })
-const backend = new SubductionBackend({ storage, syncPolicy: () => rule })
+const backend = new SubductionBackend({ storage, syncPolicy: rule })
 rule.set(syncAll) // e.g. on login
 ```
 
