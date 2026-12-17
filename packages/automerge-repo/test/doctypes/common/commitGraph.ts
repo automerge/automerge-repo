@@ -92,18 +92,21 @@ export const graphRules = <P>(scheme: string) => ({
   heads: (graph: Graph<P>) => headsOf(graph),
   hasHeads: (graph: Graph<P>, heads: readonly string[]) =>
     heads.every(h => graph.applied.has(h)),
-  recordsSince(graph: Graph<P>, heads: readonly string[]): RecordBatch {
-    const known = ancestors(graph, heads)
-    const out: LooseCommitRecord[] = []
-    for (const [id, c] of graph.applied)
-      if (!known.has(id))
-        out.push({
-          kind: "commit",
-          id: id as CommitId,
-          parents: [...c.parents].sort() as CommitId[],
-          blob: encode(c),
-        })
-    return out
+  prepareRecordsSince(before?: Graph<P>) {
+    const heads = before === undefined ? [] : headsOf(before)
+    return (graph: Graph<P>): RecordBatch => {
+      const known = ancestors(graph, heads)
+      const out: LooseCommitRecord[] = []
+      for (const [id, c] of graph.applied)
+        if (!known.has(id))
+          out.push({
+            kind: "commit",
+            id: id as CommitId,
+            parents: [...c.parents].sort() as CommitId[],
+            blob: encode(c),
+          })
+      return out
+    }
   },
   view(graph: Graph<P>, heads: readonly string[]): Graph<P> {
     const keep = ancestors(graph, heads)

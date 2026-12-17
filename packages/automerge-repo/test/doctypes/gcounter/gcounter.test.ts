@@ -47,6 +47,27 @@ describe("a G-Counter doc type", () => {
     expect(counter.sub).toBeUndefined()
   })
 
+  it("captures a log offset before each in-place edit", async () => {
+    const mutable = defineDocType({
+      ...gcounter,
+      scheme: "log-counter",
+      change: (state, amount: number, ctx) =>
+        Object.assign(state, gcounter.change(state, amount, ctx)),
+      prepareRecordsSince(before) {
+        const offset = before?.applied.size ?? 0
+        return after => gcounter.prepareRecordsSince()(after).slice(offset)
+      },
+    })
+    const backend = new MemoryBackend()
+    const counter = await repo(backend).create(1, { docType: mutable })
+    const store = vi.spyOn(backend, "store")
+    await counter.increment(2)
+    await counter.increment(3)
+    expect(store.mock.calls.map(([, batch]) => batch.length)).toEqual([1, 1])
+    const loaded = await repo(backend).find(counter.url, { docType: mutable })
+    expect(loaded.doc()).toBe(6)
+  })
+
   it("sends its value in change events", async () => {
     const counter = await repo().create(0, { docType: gcounter })
     const seen: unknown[] = []

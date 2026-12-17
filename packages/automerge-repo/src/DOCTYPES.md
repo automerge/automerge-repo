@@ -35,7 +35,10 @@ export const gcounter = defineDocType({
   apply: (state, records) => applyCommits(state, records), // apply records to state(`undefined` on first load; `[]` = empty)
   heads: state => headsOf(state), // current applied heads
   hasHeads: (state, heads) => heads.every(h => isApplied(state, h)), // true if all heads are applied (not pending)
-  recordsSince: (state, heads) => commitsSince(state, heads), // records since `heads`
+  prepareRecordsSince(before) {
+    const heads = before === undefined ? [] : headsOf(before)
+    return after => commitsSince(after, heads)
+  },
 
   // Optional:
   view: (state, heads) => stateAt(state, heads), // read-only state at `heads`
@@ -49,6 +52,18 @@ export const gcounter = defineDocType({
 `state` is the document's underlying CRDT or data structure (an `A.Doc` for
 Automerge, or a `CounterState` commit graph for `gcounter`). Repo holds one
 `state` per open document, which can be immutable or mutated in place.
+
+When creating a document or copying its history into another, Repo calls
+`prepareRecordsSince()(state)` to extract the whole history. For a local edit or
+merge it calls `prepareRecordsSince(state)` just before the mutation, then calls the
+returned function with the resulting state before notifying listeners. If the
+mutation throws, Repo discards the function.
+
+The counter captures its heads before the edit. Another type might remember
+the length of an append-only log and return just the records appended during
+the edit. Neither needs to copy its entire state, even if the edit changes
+that state in place.
+
 See `DocType` in `packages/automerge-repo/src/DocType.ts` for full field signatures and
 contracts.
 
@@ -86,7 +101,7 @@ export interface GCounter extends HandleKind {
 
 export const gcounter = defineDocType({
   scheme,
-  // create, value, change, apply, heads, hasHeads, recordsSince, view …
+  // create, value, change, apply, heads, hasHeads, prepareRecordsSince, view …
   handle: CounterHandle,
 }).as<GCounter>() // rejects a scheme or handle class mismatch
 ```

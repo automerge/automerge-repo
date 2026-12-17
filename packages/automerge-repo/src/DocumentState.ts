@@ -13,6 +13,7 @@ import {
 import { extendHandle } from "./DocHandle.js"
 import { RootQuery } from "./DocumentQuery.js"
 import type { Document } from "./Document.js"
+import type { RecordBatch } from "./sedimentree/index.js"
 import type { ExtensionContext } from "./sedimentree/extension.js"
 import type { AnyDocType, DocTypeContext } from "./DocType.js"
 import type { Handle } from "./Handle.js"
@@ -243,8 +244,14 @@ export class DocumentState {
     const before = this.current
     // Read first: a type may change its state in place.
     const beforeHeads = this.docType.heads(before)
+    const adoption = options.incoming
+      ? { incoming: true as const }
+      : {
+          changes: this.docType.prepareRecordsSince(before),
+          compact: options.compact,
+        }
     const after = mutator(before)
-    return this.#adopt(before, beforeHeads, after, options)
+    return this.#adopt(before, beforeHeads, after, adoption)
   }
 
   /** Adopt the first loaded state without making an empty one first. */
@@ -276,7 +283,13 @@ export class DocumentState {
     before: unknown,
     beforeHeads: string[],
     after: unknown,
-    options: { incoming?: boolean; compact?: boolean }
+    options:
+      | { incoming: true }
+      | {
+          incoming?: false
+          changes: (after: unknown) => RecordBatch
+          compact?: boolean
+        }
   ): Promise<void> {
     // Always adopt the new state even when heads are unchanged: a type with
     // immutable states can hand back a fresh one that `before` no longer
@@ -286,7 +299,9 @@ export class DocumentState {
     const stored =
       options.incoming || before === undefined
         ? Promise.resolve()
-        : this.#owner.commit(beforeHeads, after, { compact: options.compact })
+        : this.#owner.commit(options.changes, after, {
+            compact: options.compact,
+          })
     void stored.catch(() => {})
     if (arraysAreEqual(beforeHeads, afterHeads)) return stored
     const change: StateChange = { before, beforeHeads, after, afterHeads }

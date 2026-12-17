@@ -91,10 +91,14 @@ export interface DocType<
   /** Whether `heads` are all applied, excluding pending changes. */
   hasHeads(state: State, heads: readonly string[]): boolean
 
-  /** Records since `heads` (everything not in `heads` or their ancestors, or
-   * the whole history when `heads` is empty): loose commits, plus fragments
-   * where the type has them at hand. */
-  recordsSince(state: State, heads: readonly string[]): RecordBatch
+  /** Prepare to extract records made available since `before`. Without
+   * `before`, the returned function extracts the whole applied history.
+   *
+   * For a local mutation, capture what you need now: the mutation may change
+   * `before` in place. Repo calls the returned function once, synchronously
+   * after the mutation and before notifying listeners. If the mutation throws,
+   * it isn't called. */
+  prepareRecordsSince(before?: State): (after: State) => RecordBatch
 
   /** Fragments headed by these boundary commits. Heads without a fragment
    * of their own are `absent`. Without this, nothing is compacted. */
@@ -198,7 +202,7 @@ export function mergeStates<State>(
 ): State {
   return type.merge
     ? type.merge(state, other)
-    : type.apply(state, type.recordsSince(other, []))
+    : type.apply(state, type.prepareRecordsSince()(other))
 }
 
 /** Throws unless the type has views. */
