@@ -17,6 +17,7 @@ import {
   type SubductionExtensions,
   type SubductionSession,
 } from "@automerge/automerge-repo-subduction"
+import { SubductionBackend as Base64SubductionBackend } from "@automerge/automerge-repo-subduction/base64"
 import {
   MemoryStorageAdapter as SlimMemoryStorageAdapter,
   SubductionBackend as SlimSubductionBackend,
@@ -72,6 +73,7 @@ async function slimUse(bytes: Uint8Array, base64: string) {
     syncPolicy: syncRule(syncAll),
   })
   void [
+    Base64SubductionBackend,
     SlimSubductionBackend,
     signer,
     storage,
