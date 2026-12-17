@@ -164,4 +164,28 @@ describe("lightweight package entrypoints", () => {
       { cwd }
     )
   })
+
+  it("throws a clear error when constructing SubductionBackend before initializing WASM", async () => {
+    const script = `
+      import { strict as assert } from 'node:assert'
+      import { SubductionBackend } from '@automerge/automerge-repo-subduction/slim'
+
+      assert.throws(
+        () => new SubductionBackend(),
+        /Subduction WASM is not initialized/
+      )
+      assert.throws(
+        () => new SubductionBackend({
+          signer: {
+            verifyingKey: () => new Uint8Array(32),
+            sign: () => new Uint8Array(64),
+          },
+        }),
+        /Subduction WASM is not initialized/
+      )
+    `
+    await run(process.execPath, ["--input-type=module", "--eval", script], {
+      cwd,
+    })
+  })
 })
