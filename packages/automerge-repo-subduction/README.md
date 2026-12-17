@@ -28,13 +28,19 @@ const backend = new SubductionBackend({
 Pass `backend` to `new Repo({ backend })`; see the
 [automerge-repo quick start](../automerge-repo/README.md#quick-start).
 
-### Slim entrypoint
+### Base64 & slim entrypoints
 
-The default entrypoint initializes Subduction's WASM. If you prefer not to,
-use `@automerge/automerge-repo-subduction/slim` and call its `initializeWasm`
-(or `initializeBase64Wasm`) before constructing a `SubductionBackend`. It also
-exports `Subduction` (`@automerge/subduction/slim`) so you can use the same
-version of Subduction that the backend uses.
+- `@automerge/automerge-repo-subduction` (default): initializes Subduction's
+  WASM automatically (uses top-level `await` in browsers to fetch the `.wasm`
+  binary).
+- `@automerge/automerge-repo-subduction/base64`: initializes Subduction's WASM
+  synchronously from an inlined base64 binary with **no top-level `await`** —
+  ideal for module `SharedWorker` / `Worker` environments.
+- `@automerge/automerge-repo-subduction/slim`: does not initialize WASM at
+  import time. Call `initializeWasm()` (or `initializeBase64Wasm()`) before
+  constructing a `SubductionBackend`. It also exports `Subduction`
+  (`@automerge/subduction/slim`) so you can share the same Subduction version
+  and WASM instance.
 
 ## Options
 
@@ -59,20 +65,42 @@ version of Subduction that the backend uses.
 
 ## Browsers
 
-Browser applications need the matching native web initializer. For Vite, use
-`vite-plugin-wasm`, exclude the Automerge/Repo/Subduction packages from dependency
-optimization, and add this alias to the Vite configuration:
+For Vite, use `vite-plugin-wasm` and target `esnext` (including for module workers if you use a `SharedWorker`):
 
 ```ts
-import { fileURLToPath } from "node:url"
+import { defineConfig } from "vite"
+import wasm from "vite-plugin-wasm"
 
-const alias = {
-  find: /^@automerge\/subduction$/,
-  replacement: fileURLToPath(
-    new URL("./web.js", import.meta.resolve("@automerge/subduction"))
-  ),
-}
+export default defineConfig({
+  plugins: [wasm()],
+  build: { target: "esnext" },
+  worker: {
+    format: "es",
+    plugins: () => [wasm()],
+  },
+  optimizeDeps: {
+    // Keep esbuild from pre-bundling the WASM packages (which breaks .wasm
+    // asset URLs). Do NOT exclude `@automerge/automerge-repo`, so Vite still
+    // pre-bundles its CommonJS `eventemitter3` dependency for ESM dev mode.
+    exclude: ["@automerge/automerge", "@automerge/subduction"],
+  },
+})
 ```
+
+### SharedWorker
+
+The default entrypoint of `@automerge/automerge-repo-subduction` (as well as
+`vite-plugin-wasm`'s ESM WASM transform) uses top-level `await` to initialize
+WASM. In Chromium, a module `SharedWorker` whose static import graph suspends on
+top-level `await` loses the first tab's `connect` event if the listener is
+registered afterward.
+
+In a `SharedWorker`, import from `@automerge/automerge-repo-subduction/base64`
+(which initializes WASM synchronously with no top-level `await`), **or** register
+`self.addEventListener("connect", ...)` synchronously and dynamically
+`import("@automerge/automerge-repo-subduction")` (or use `/slim` with
+`initializeWasm()`) if you prefer to keep the `.wasm` file external. See the
+[SharedWorker example](../automerge-repo-subduction-network-messagechannel/README.md#connect-tabs-through-a-sharedworker).
 
 ## Storage adapters
 
