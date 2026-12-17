@@ -10,6 +10,8 @@ import {
   MemoryStorageAdapter,
   SubductionBackend,
   ephemeral,
+  syncAll,
+  syncRule,
   type EphemeralInbound,
   type SubductionEvent,
   type SubductionExtensions,
@@ -64,8 +66,19 @@ async function slimUse(bytes: Uint8Array, base64: string) {
   const defaultBackend = new SubductionBackend()
   const explicitBackend = new SubductionBackend({
     storage: new MemoryStorageAdapter(),
+    syncPolicy: syncAll,
   })
-  void [SlimSubductionBackend, signer, storage, defaultBackend, explicitBackend]
+  const signalBackend = new SubductionBackend({
+    syncPolicy: syncRule(syncAll),
+  })
+  void [
+    SlimSubductionBackend,
+    signer,
+    storage,
+    defaultBackend,
+    explicitBackend,
+    signalBackend,
+  ]
 }
 
 void [use, more, moreEvent, slimUse]

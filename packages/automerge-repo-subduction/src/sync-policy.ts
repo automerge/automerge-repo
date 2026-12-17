@@ -26,6 +26,23 @@ export type SyncPolicy = (
 
 export const syncAll: SyncRule = Object.freeze({ access: true, announce: true })
 
+const noop = () => {}
+
+/** Resolve a static {@link SyncRule}, shared {@link SyncRuleSignal}, or dynamic
+ * {@link SyncPolicy} to a policy function without allocating per call. */
+export function normalizeSyncPolicy(
+  policy: SyncPolicy | SyncRule | SyncRuleSignal
+): SyncPolicy {
+  if (typeof policy === "function") return policy
+  if ("subscribe" in policy) return () => policy
+  const rule: SyncRule = Object.freeze({ ...policy })
+  const signal: SyncRuleSignal = Object.freeze({
+    value: rule,
+    subscribe: () => noop,
+  })
+  return () => signal
+}
+
 /** A settable {@link SyncRuleSignal}. */
 export function syncRule(
   initial: SyncRule
