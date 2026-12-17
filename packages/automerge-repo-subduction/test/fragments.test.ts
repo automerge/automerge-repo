@@ -424,14 +424,14 @@ describe("local Subduction fragments", () => {
       "loadMany",
       "loadMany",
       "loadPrefix",
-      "loadMany",
       "loadPrefix",
+      "loadMany",
       "loadMany",
     ])
   })
 
   it.each(["commits", "fragments"])(
-    "a corrupt stored %s found during on-demand native hydration fails the write, never reads as absent",
+    "a corrupt stored %s found during on-demand native hydration fails the read, never reads as absent",
     async kind => {
       await create().store(tree, [loose(1), fragment(4)])
       const reopened = create()
@@ -444,8 +444,8 @@ describe("local Subduction fragments", () => {
         key,
         corruptFrame((await storage.load(key))!, "signed")
       )
-      // The first local write hydrates native, which reads both kinds.
-      await expect(reopened.store(tree, [loose(5, [4])])).rejects.toThrow()
+      // The first cache-miss read hydrates native, which reads both kinds.
+      await expect(nodeOf(reopened).getHeads(tree)).rejects.toThrow()
       // A fresh open reports the corruption as a failure, not an empty tree.
       const stream = create().open(tree).events[Symbol.asyncIterator]()
       expect(await next(stream)).toMatchObject({ type: "failure" })

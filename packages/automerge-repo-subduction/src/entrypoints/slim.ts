@@ -4,10 +4,6 @@ export * from "../index.js"
 // The Subduction API SubductionBackend uses, so apps share its version and WASM instance.
 export { Subduction }
 
-type InitSync = (input: {
-  module: BufferSource | WebAssembly.Module
-}) => unknown
-
 export type SubductionWasmInput =
   | BufferSource
   | WebAssembly.Module
@@ -25,10 +21,6 @@ export type SubductionWasmInput =
  * `Request`, a `URL`, or a URL string to `fetch()`.
  */
 export async function initializeWasm(wasm: SubductionWasmInput): Promise<void> {
-  const initSync = (Subduction as { initSync?: InitSync }).initSync
-  if (typeof initSync !== "function") {
-    throw new Error("@automerge/subduction/slim does not export initSync")
-  }
   const input = await wasm
   let module: WebAssembly.Module
   if (input instanceof WebAssembly.Module) {
@@ -44,7 +36,7 @@ export async function initializeWasm(wasm: SubductionWasmInput): Promise<void> {
   } else {
     module = await WebAssembly.compile(input)
   }
-  initSync({ module })
+  Subduction.initSync({ module })
 }
 
 function isRequest(value: unknown): value is Request {
