@@ -64,3 +64,60 @@ shut down the Repo. When a port closes or disconnects permanently from either
 side, the adapter automatically removes its registration from the backend so
 long-lived hubs do not leak closed adapters. To reconnect, create a new channel
 and new adapters.
+
+## Connect tabs through a SharedWorker
+
+A `SharedWorker` can run a single `SubductionBackend` (with `IndexedDBStorageAdapter`
+and an optional `WebSocketNetworkAdapter`) without loading `Repo` or
+`@automerge/automerge` WASM inside the worker.
+
+**Important:** `@automerge/automerge-repo-subduction`'s default entrypoint uses
+top-level `await` to fetch Subduction's `.wasm` binary in browsers. In Chromium,
+if a module `SharedWorker`'s static import graph suspends on top-level `await`,
+the initial `connect` event fires before `self.addEventListener("connect", ...)`
+runs and the first tab hangs.
+
+Use `@automerge/automerge-repo-subduction/base64` inside the `SharedWorker` to
+initialize WASM synchronously with no top-level `await`:
+
+```ts
+// shared-worker.ts
+import { SubductionBackend } from "@automerge/automerge-repo-subduction/base64"
+import { IndexedDBStorageAdapter } from "@automerge/automerge-repo-subduction-storage-indexeddb"
+import { MessageChannelNetworkAdapter } from "@automerge/automerge-repo-subduction-network-messagechannel"
+
+const backend = new SubductionBackend({
+  storage: new IndexedDBStorageAdapter(),
+})
+
+self.addEventListener("connect", event => {
+  for (const port of (event as MessageEvent).ports) {
+    backend.addNetworkAdapter(new MessageChannelNetworkAdapter(port))
+  }
+})
+```
+
+(If you prefer to keep the `.wasm` binary external rather than inlining base64
+in the worker bundle, register `self.addEventListener("connect", ...)`
+synchronously at top level with no static top-level-`await` imports, queue
+incoming ports, and dynamically `import("@automerge/automerge-repo-subduction")`
+or use `@automerge/automerge-repo-subduction/slim` with `initializeWasm()`.)
+
+On each tab, connect directly to `worker.port` (or keep `worker.port` for
+application control messages and transfer a dedicated `MessageChannel` port for
+Subduction):
+
+```ts
+import { Repo } from "@automerge/automerge-repo"
+import { SubductionBackend } from "@automerge/automerge-repo-subduction"
+import { MessageChannelNetworkAdapter } from "@automerge/automerge-repo-subduction-network-messagechannel"
+
+const worker = new SharedWorker(
+  new URL("./shared-worker.ts", import.meta.url),
+  { type: "module" }
+)
+const adapter = new MessageChannelNetworkAdapter(worker.port)
+const backend = new SubductionBackend({ network: [adapter] })
+const repo = new Repo({ backend })
+await adapter.connected()
+```
