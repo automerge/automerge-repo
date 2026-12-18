@@ -143,7 +143,6 @@ In v2, `peerId` identified both the Repo and its network peer. v3 splits them:
 `import`, `export`, `clone` and `metrics` are currently for Automerge handles only.
 
 - `delete(id)`: deletes the local copy. _Not deleted on other peers._
-- `removeFromCache(id)`: stores, then unloads a document without deleting it.
 - `flush(ids?)`: waits until pending writes are stored. Rejects on write failures.
 - `shutdown()`: stores pending writes and closes. Logs errors rather than rejecting;
   call `flush()` first if you need them.

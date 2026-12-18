@@ -540,7 +540,8 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   }
 
   /** Persist first, then release a cached document without deleting its history.
-   * Still releases and evicts the document if flushing fails, then rejects. */
+   * Still releases and evicts the document if flushing fails, then rejects.
+   * @hidden To be removed. */
   async removeFromCache(input: DocumentId): Promise<void> {
     this.#checkOpen()
     const id = interpretAsDocumentId(input)
