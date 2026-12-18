@@ -1,6 +1,7 @@
 packages:
   - packages/**
   - examples/react-todo
+  - examples/react-todo-keyhive
   - examples/browser-benchmark
   - examples/node-benchmark
 allowBuilds:
