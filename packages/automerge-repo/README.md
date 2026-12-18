@@ -144,8 +144,8 @@ In v2, `peerId` identified both the Repo and its network peer. v3 splits them:
 
 - `delete(id)`: deletes the local copy. _Not deleted on other peers._
 - `flush(ids?)`: waits until pending writes are stored. Rejects on write failures.
-- `shutdown()`: stores pending writes and closes. Logs errors rather than rejecting;
-  call `flush()` first if you need them.
+- `shutdown()`: stores pending writes and closes. May reject when storing or closing fails,
+  so await it and handle rejection.
 
 `id` may be a document ID or an Automerge URL, including heads or a path.
 
