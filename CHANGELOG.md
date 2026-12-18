@@ -8,6 +8,8 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ## [Unreleased]
 
+## [3.0.0-rc.3] - 2026-12-18
+
 ### Breaking
 
 - Custom document types now implement `prepareRecordsSince(before?)` instead of
@@ -15,8 +17,36 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
   mutation and returns a function that extracts new records afterwards.
   Without `before`, the function extracts the whole published history.
 - Repo now requires a signing-capable document type when the backend supplies
-  a document signer. Automerge uses the experimental attestation APIs in
-  `3.6.0-alpha.2`. Signed and unsigned histories cannot be mixed.
+  a document signer. Automerge uses the attestation APIs in `@automerge/automerge`
+  `^3.6.0`. Signed and unsigned histories cannot be mixed.
+
+### Added
+
+- Exported `MemoryStorageAdapter` from `@automerge/automerge-repo-subduction`
+  (and `/slim`) and made `SubductionBackendOptions.storage` optional (defaulting
+  to `new MemoryStorageAdapter()`).
+- Added `@automerge/automerge-repo-subduction/base64` entrypoint, which
+  initializes Subduction's WASM synchronously without top-level `await` (for
+  module `SharedWorker` and `Worker` environments).
+- Added `.status`, `.error`, `.subscribe()`, and `.disconnected()` to
+  `MessageChannelNetworkAdapter`, plus `NetworkAdapterHost.close` so one-shot
+  adapters are removed from `SubductionBackend` automatically when closed.
+- Allowed passing a static `SyncRule` (such as `syncAll`) or shared
+  `SyncRuleSignal` directly to `SubductionBackendOptions.syncPolicy`.
+
+### Changed
+
+- `SubductionBackend.close()` now closes its storage adapter (if it defines
+  `close()`).
+- Updated `@automerge/automerge` to `^3.6.0` and `@automerge/subduction` to
+  `0.29.0-automerge-repo-niceties.3`.
+- Improved error reporting when constructing `SubductionBackend` before
+  Subduction WASM is initialized.
+
+### Fixed
+
+- Fixed `SQLiteStorageAdapter` worker request types for optional
+  `StorageAdapter.close()`.
 
 ## [3.0.0-rc.2] - 2026-12-16
 
@@ -197,7 +227,8 @@ for the v2-to-v3 reference table.
 - Legacy wrappers and starter templates: `@automerge/automerge-vanillajs`,
   `create-repo-node-app`, and `create-vite-app`.
 
-[Unreleased]: https://github.com/automerge/automerge-repo/compare/v3.0.0-rc.2...HEAD
+[Unreleased]: https://github.com/automerge/automerge-repo/compare/v3.0.0-rc.3...HEAD
+[3.0.0-rc.3]: https://github.com/automerge/automerge-repo/compare/v3.0.0-rc.2...v3.0.0-rc.3
 [3.0.0-rc.2]: https://github.com/automerge/automerge-repo/compare/v3.0.0-rc.1...v3.0.0-rc.2
 [3.0.0-rc.1]: https://github.com/automerge/automerge-repo/compare/v3.0.0-beta.1...v3.0.0-rc.1
 [3.0.0-beta.1]: https://github.com/automerge/automerge-repo/compare/v3.0.0-beta.0...v3.0.0-beta.1
