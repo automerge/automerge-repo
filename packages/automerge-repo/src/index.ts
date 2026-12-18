@@ -51,6 +51,7 @@ export type {
   UrlDocType,
 } from "./DocumentUrl.js"
 export { Repo } from "./Repo.js"
+export { RepoFlushError, RepoShutdownError } from "./RepoErrors.js"
 export { setLoggerFactory, makeLogger } from "./Logger.js"
 export type { Logger, LoggerFactory } from "./Logger.js"
 export { Presence } from "./presence/Presence.js"

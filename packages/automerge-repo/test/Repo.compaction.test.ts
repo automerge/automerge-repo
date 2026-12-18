@@ -11,6 +11,8 @@ import {
 } from "../src/sedimentree/index.js"
 import { extractNewCommits } from "../src/sedimentree/automerge/index.js"
 import { documentIdToBinary } from "../src/DocumentId.js"
+import { RepoFlushError, RepoShutdownError } from "../src/RepoErrors.js"
+import { rejection } from "./helpers/repoErrors.js"
 
 // Native ESM exports are sealed; forward through a configurable namespace so
 // the library's slim import can be spied on.
@@ -64,7 +66,8 @@ describe("Repo compaction", () => {
   afterEach(async () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
-    await Promise.all(repos.splice(0).map(r => r.shutdown()))
+    // Some tests fail writes on purpose; shutdown reports them.
+    await Promise.allSettled(repos.splice(0).map(r => r.shutdown()))
     vi.restoreAllMocks()
   })
 
@@ -337,7 +340,7 @@ describe("Repo compaction", () => {
     }
 
     const retryable = {
-      errors: [expect.objectContaining({ retryable: true })],
+      backend: { error: expect.objectContaining({ retryable: true }) },
     }
 
     it("flush rejects as retryable without waiting for it", async () => {
@@ -356,9 +359,18 @@ describe("Repo compaction", () => {
       const r = new Repo({ backend })
       const handle = await create(r)
       const head = await editToBoundary(handle)
-      await r.shutdown()
+      const error = await rejection(r.shutdown(), RepoShutdownError)
       expect(heads).toEqual([head])
       await expect(held[0]).rejects.toMatchObject({ code: "closed" })
+      // The flush reports the held store; closing rejects it, which fails
+      // the document's write.
+      expect(error.flush).toMatchObject(retryable)
+      expect(error.flush?.documents).toEqual(
+        new Map([
+          [handle.documentId, expect.objectContaining({ code: "closed" })],
+        ])
+      )
+      expect(error.close).toBeUndefined()
     })
 
     it("a later boundary still compacts", async () => {
@@ -390,6 +402,66 @@ describe("Repo compaction", () => {
       })
     ).rejects.toThrow("Disk unavailable")
     await expect(r.flush()).rejects.toThrow()
+  })
+
+  it("flush reports a failure to build fragments as the document's", async () => {
+    vi.useFakeTimers()
+    const backend = new MemoryBackend()
+    const r = repo(backend)
+    const handle = await create(r)
+    await editToBoundary(handle)
+    const store = vi.spyOn(backend, "store")
+    const failure = new Error("bundle failed")
+    vi.spyOn(slim, "bundleFragmentMetadata").mockImplementationOnce(() => {
+      throw failure
+    })
+    const error = await rejection(r.flush(), RepoFlushError)
+    // The store never reached the backend: only the document holds the error.
+    expect(store).not.toHaveBeenCalled()
+    expect(error.backend).toBeUndefined()
+    expect(error.documents.size).toBe(1)
+    expect(error.documents.get(handle.documentId)).toBe(failure)
+    expect(error.errors).toEqual([failure])
+  })
+
+  it("shutdown rejects when building fragments throws", async () => {
+    vi.useFakeTimers()
+    const backend = new MemoryBackend()
+    const r = repo(backend)
+    const handle = await create(r)
+    await editToBoundary(handle)
+    const store = vi.spyOn(backend, "store")
+    const close = vi.spyOn(backend, "close")
+    const failure = new Error("bundle failed")
+    vi.spyOn(slim, "bundleFragmentMetadata").mockImplementationOnce(() => {
+      throw failure
+    })
+    const error = await rejection(r.shutdown(), RepoShutdownError)
+    // The store never reached the backend: only the document holds the error.
+    expect(store).not.toHaveBeenCalled()
+    expect(error.flush?.backend).toBeUndefined()
+    expect(error.flush?.documents.size).toBe(1)
+    expect(error.flush?.documents.get(handle.documentId)).toBe(failure)
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it("shutdown rejects with an earlier scheduled compaction's failure", async () => {
+    vi.useFakeTimers()
+    const backend = new MemoryBackend()
+    const r = repo(backend)
+    const handle = await create(r)
+    await editToBoundary(handle)
+    const failure = new Error("bundle failed")
+    const bundle = vi
+      .spyOn(slim, "bundleFragmentMetadata")
+      .mockImplementationOnce(() => {
+        throw failure
+      })
+    await vi.advanceTimersByTimeAsync(3_001)
+    expect(bundle).toHaveBeenCalledOnce()
+    const error = await rejection(r.shutdown(), RepoShutdownError)
+    expect(error.flush?.documents.size).toBe(1)
+    expect(error.flush?.documents.get(handle.documentId)).toBe(failure)
   })
 
   it("a failure to prepare a merge's records fail-stops the document", async () => {

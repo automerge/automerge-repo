@@ -8,6 +8,29 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ## [Unreleased]
 
+### Added
+
+- Exported `RepoFlushError` and `RepoShutdownError`. `RepoFlushError` is still
+  an `AggregateError` with the same `errors` as before, and adds `documents`
+  (each failed document's first failure to sign or store) and `backend` (the
+  backend's flush rejection, unaltered).
+
+### Changed
+
+- `Repo.shutdown()` now rejects with a `RepoShutdownError` when storing or
+  closing fails, instead of only logging. It still runs every step, including
+  closing the backend, then reports the final flush's failure (`flush`) and
+  the backend's close failure (`close`), including a failed compaction that
+  never reached the backend. Failures of calls still in progress go only to
+  their own callers.
+
+### Fixed
+
+- Fixed `Repo.flush()` and `Repo.shutdown()` hanging when a backend holds a
+  compaction store unsettled, as `KeyhiveBackend` does with a write it cannot
+  encrypt yet. They now wait for the backend's flush instead of the store,
+  and a failed compaction is still reported as the document's write failure.
+
 ## [3.0.0-rc.3] - 2026-12-18
 
 ### Breaking
@@ -47,13 +70,6 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 - Fixed `SQLiteStorageAdapter` worker request types for optional
   `StorageAdapter.close()`.
-
-### Fixed
-
-- Fixed `Repo.flush()` and `Repo.shutdown()` hanging when a backend holds a
-  compaction store unsettled, as `KeyhiveBackend` does with a write it cannot
-  encrypt yet. They now wait for the backend's flush instead of the store,
-  and a failed compaction is still reported as the document's write failure.
 
 ## [3.0.0-rc.2] - 2026-12-16
 

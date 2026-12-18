@@ -5,6 +5,8 @@ import { Repo } from "../src/Repo.js"
 import { defineDocType } from "../src/DocType.js"
 import { MemoryBackend, type SedimentreeId } from "../src/sedimentree/index.js"
 import { gcounter } from "./doctypes/gcounter/gcounter.js"
+import { RepoFlushError, RepoShutdownError } from "../src/RepoErrors.js"
+import { rejection } from "./helpers/repoErrors.js"
 
 function signingBackend() {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519")
@@ -40,7 +42,8 @@ describe("document signing", () => {
     return { ...keys, repo }
   }
   afterEach(async () => {
-    await Promise.all(repos.splice(0).map(repo => repo.shutdown()))
+    // Some tests fail signing on purpose; shutdown reports them.
+    await Promise.allSettled(repos.splice(0).map(repo => repo.shutdown()))
   })
 
   it("signs the initial empty change before allocating an ID", async () => {
@@ -204,8 +207,12 @@ describe("document signing", () => {
       await expect(handle.change(d => void d.n++)).rejects.toThrow()
       expect(handle.doc()).toEqual({ n: 1 })
       expect(store).not.toHaveBeenCalled()
-      await expect(repo.flush()).rejects.toThrow("Repo flush failed")
+      const flushed = await rejection(repo.flush(), RepoFlushError)
+      const signing = flushed.documents.get(handle.documentId)
+      expect(signing).toBeInstanceOf(Error)
       await expect(repo.export(handle.documentId)).rejects.toThrow()
+      const shutdown = await rejection(repo.shutdown(), RepoShutdownError)
+      expect(shutdown.flush?.documents.get(handle.documentId)).toBe(signing)
     }
   )
 

@@ -10,6 +10,8 @@ import { applyRecords } from "../src/sedimentree/automerge/index.js"
 import type { DocumentId } from "../src/types.js"
 import { scriptedBackend } from "./helpers/scriptedBackend.js"
 import { commitStores, hasCommits } from "./helpers/commitStores.js"
+import { RepoFlushError, RepoShutdownError } from "../src/RepoErrors.js"
+import { rejection } from "./helpers/repoErrors.js"
 
 type Doc = { count: number; nested?: { value: number } }
 
@@ -32,7 +34,8 @@ describe("Repo persistence", () => {
     return result
   }
   afterEach(async () => {
-    await Promise.all(repos.splice(0).map(r => r.shutdown()))
+    // Some tests fail writes on purpose; shutdown reports them.
+    await Promise.allSettled(repos.splice(0).map(r => r.shutdown()))
     vi.restoreAllMocks()
   })
 
@@ -303,21 +306,48 @@ describe("Repo persistence", () => {
       const diskFull = expect.objectContaining({ message: "disk full" })
       const flush = r.flush()
       await failed
-      // The first flush can also store a fragment, when a commit's hash makes
-      // it a fragment boundary; that store fails too and is reported with it.
-      await expect(flush).rejects.toMatchObject({
-        message: "Repo flush failed",
-        errors: expect.arrayContaining([diskFull]),
-      })
+      // The backend also reports the store it drained.
+      const first = await rejection(flush, RepoFlushError)
+      expect(first.documents).toEqual(new Map([[handle.documentId, diskFull]]))
+      expect(first.backend).toBeDefined()
       // Later flushes store nothing, and report the document's failure.
       const stores = store.mock.calls.length
-      for (const attempt of [r.flush(), r.flush([handle.documentId])])
-        await expect(attempt).rejects.toMatchObject({
-          message: "Repo flush failed",
-          errors: [diskFull],
-        })
+      for (const attempt of [r.flush(), r.flush([handle.documentId])]) {
+        const error = await rejection(attempt, RepoFlushError)
+        expect(error.message).toBe("Repo flush failed")
+        expect(error.documents).toEqual(
+          new Map([[handle.documentId, diskFull]])
+        )
+        expect(error.backend).toBeUndefined()
+      }
       expect(store).toHaveBeenCalledTimes(stores)
       expect(await backendDoc(backend, handle)).toEqual({ count: 0 })
+    })
+
+    it("still rejects with an AggregateError listing every failure once", async () => {
+      const backend = new MemoryBackend()
+      const r = repo(backend)
+      const a = await r.create<Doc>({ count: 0 })
+      const b = await r.create<Doc>({ count: 0 })
+      const [first, second] = [new Error("disk full"), new Error("disk gone")]
+      vi.spyOn(backend, "store")
+        .mockRejectedValueOnce(first)
+        .mockRejectedValueOnce(second)
+      vi.spyOn(backend, "flush").mockRejectedValueOnce(
+        new AggregateError(
+          [first, second],
+          "Accepted persistence attempts failed"
+        )
+      )
+      await expect(a.change(d => void d.count++)).rejects.toBe(first)
+      await expect(b.change(d => void d.count++)).rejects.toBe(second)
+      const error = await rejection(r.flush(), AggregateError)
+      expect(error).toBeInstanceOf(RepoFlushError)
+      expect(error.message).toBe("Repo flush failed")
+      // The backend's errors unpacked, then the documents', without duplicates.
+      expect(error.errors).toEqual([first, second])
+      expect(error.errors[0]).toBe(first)
+      expect(error.errors[1]).toBe(second)
     })
 
     it("does not hide opaque backend flush failures after store recovery", async () => {
@@ -499,9 +529,12 @@ describe("Repo persistence", () => {
       const flush = vi
         .spyOn(backend, "flush")
         .mockRejectedValueOnce(new Error("barrier failed"))
-      await expect(r.removeFromCache(handle.documentId)).rejects.toMatchObject({
-        errors: [expect.objectContaining({ message: "barrier failed" })],
-      })
+      const error = await rejection(
+        r.removeFromCache(handle.documentId),
+        RepoFlushError
+      )
+      expect(error.backend).toEqual({ error: new Error("barrier failed") })
+      expect(error.documents.size).toBe(0)
       expect(r.handles[handle.documentId]).toBeUndefined()
       await r.flush([handle.documentId])
       expect(flush).toHaveBeenCalledTimes(2)
@@ -736,7 +769,10 @@ describe("Repo persistence", () => {
           d.count = 1
         })
       ).rejects.toThrow("disk full")
-      await r.shutdown()
+      const error = await rejection(r.shutdown(), RepoShutdownError)
+      expect(error.flush?.documents).toEqual(
+        new Map([[handle.documentId, new Error("disk full")]])
+      )
       expect(attempts).toHaveBeenCalledOnce()
       expect(() =>
         handle.change(d => {
@@ -757,9 +793,11 @@ describe("Repo persistence", () => {
           d.count = 1
         })
       ).rejects.toThrow("disk full")
-      const shutdown = r.shutdown()
+      const shutdown = rejection(r.shutdown(), RepoShutdownError)
       await failed
-      await shutdown
+      expect((await shutdown).flush?.documents).toEqual(
+        new Map([[handle.documentId, new Error("disk full")]])
+      )
       expect(store).toHaveBeenCalledOnce()
     })
 
@@ -775,8 +813,58 @@ describe("Repo persistence", () => {
           d.count = 1
         })
       ).rejects.toThrow("store failed")
-      await r.shutdown()
+      const error = await rejection(r.shutdown(), RepoShutdownError)
       expect(close).toHaveBeenCalledOnce()
+      expect(error.flush?.backend).toEqual({ error: new Error("flush failed") })
+      expect(error.flush?.documents).toEqual(
+        new Map([[handle.documentId, new Error("store failed")]])
+      )
+      expect(error.close).toBeUndefined()
+    })
+
+    it("rejects with the backend's close failure", async () => {
+      const backend = new MemoryBackend()
+      const r = repo(backend)
+      await r.create<Doc>({ count: 0 })
+      const close = backend.close.bind(backend)
+      vi.spyOn(backend, "close").mockImplementationOnce(async () => {
+        await close()
+        throw undefined
+      })
+      const error = await rejection(r.shutdown(), RepoShutdownError)
+      // Any thrown value counts, even undefined.
+      expect(error.close).toEqual({ error: undefined })
+      expect(error.flush).toBeUndefined()
+    })
+
+    it("rejects the same way on every call", async () => {
+      const backend = new MemoryBackend()
+      const r = repo(backend)
+      await r.create<Doc>({ count: 0 })
+      vi.spyOn(backend, "flush").mockRejectedValueOnce(
+        new Error("flush failed")
+      )
+      const shutdown = r.shutdown()
+      expect(r.shutdown()).toBe(shutdown)
+      const error = await rejection(shutdown, RepoShutdownError)
+      await expect(r.shutdown()).rejects.toBe(error)
+    })
+
+    it("does not reject for a failed call its callers were told about", async () => {
+      const backend = new MemoryBackend()
+      const blocked = gate()
+      vi.spyOn(backend, "create").mockImplementationOnce(async () => {
+        await blocked.promise
+        throw new Error("create failed")
+      })
+      const r = repo(backend)
+      const creating = expect(r.create<Doc>({ count: 0 })).rejects.toThrow(
+        "create failed"
+      )
+      const shutdown = r.shutdown()
+      blocked.resolve()
+      await creating
+      await expect(shutdown).resolves.toBeUndefined()
     })
 
     it("waits for an accepted flush", async () => {

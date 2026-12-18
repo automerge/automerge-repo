@@ -143,9 +143,13 @@ In v2, `peerId` identified both the Repo and its network peer. v3 splits them:
 `import`, `export`, `clone` and `metrics` are currently for Automerge handles only.
 
 - `delete(id)`: deletes the local copy. _Not deleted on other peers._
-- `flush(ids?)`: waits until pending writes are stored. Rejects on write failures.
-- `shutdown()`: stores pending writes and closes. May reject when storing or closing fails,
-  so await it and handle rejection.
+- `flush(ids?)`: waits until pending writes are stored. Rejects with a
+  `RepoFlushError` (an `AggregateError`) listing each document's failure to
+  sign or store (`documents`) and the backend's flush failure (`backend`).
+- `shutdown()`: stores pending writes and closes the backend. Every step runs,
+  then it rejects with a `RepoShutdownError` holding the flush failure
+  (`flush`) and the backend's close failure (`close`), so await it and handle
+  rejection.
 
 `id` may be a document ID or an Automerge URL, including heads or a path.
 

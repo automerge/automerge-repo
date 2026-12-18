@@ -79,7 +79,12 @@ describe("KeyhiveBackend persistence", () => {
       retryable: true,
     })
     expect(flushed).toHaveBeenCalled()
-    await repo.shutdown()
+    // Shutdown reports the store still waiting.
+    await expect(repo.shutdown()).rejects.toMatchObject({
+      flush: {
+        backend: { error: expect.objectContaining({ retryable: true }) },
+      },
+    })
   })
 
   it("rejects a store waiting to be encrypted when the document is deleted locally", async () => {

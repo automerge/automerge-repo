@@ -47,7 +47,8 @@ describe("backend-driven Repo", () => {
   }
   afterEach(async () => {
     releases.splice(0).forEach(release => release())
-    await Promise.all(repos.splice(0).map(r => r.shutdown()))
+    // Some tests fail writes on purpose; shutdown reports them.
+    await Promise.allSettled(repos.splice(0).map(r => r.shutdown()))
   })
 
   it("keeps zero-config creation local and returns full shared DocHandles", async () => {
@@ -264,7 +265,7 @@ describe("backend-driven Repo", () => {
       })
     ).rejects.toThrow("disk unavailable")
     await expect(r.flush()).rejects.toThrow("Repo flush failed")
-    await expect(r.shutdown()).resolves.toBeUndefined()
+    await expect(r.shutdown()).rejects.toThrow("Repo shutdown failed")
     expect(close).toHaveBeenCalledTimes(1)
     expect(handle.doc()).toEqual({ count: 1 })
     expect(() =>

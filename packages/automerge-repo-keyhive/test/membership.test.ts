@@ -223,7 +223,7 @@ describe("document membership through DocKeyhive", () => {
       )
     ).then(() => (durable = true))
     await expect(bobRepo.flush()).rejects.toMatchObject({
-      errors: [expect.objectContaining({ retryable: true })],
+      backend: { error: expect.objectContaining({ retryable: true }) },
     })
 
     expect(durable).toBe(false)
@@ -269,7 +269,7 @@ describe("document membership through DocKeyhive", () => {
     const stores = vi.spyOn(bob.backend, "store")
 
     await expect(bobRepo.flush()).rejects.toMatchObject({
-      errors: [expect.objectContaining({ retryable: true })],
+      backend: { error: expect.objectContaining({ retryable: true }) },
     })
     expect(
       stores.mock.calls.flatMap(([, batch]) =>

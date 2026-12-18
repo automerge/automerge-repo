@@ -3,6 +3,7 @@ import * as A from "@automerge/automerge"
 import * as N from "@automerge/subduction"
 import {
   Repo,
+  RepoShutdownError,
   generateAutomergeUrl,
   parseAutomergeUrl,
   type DocHandle,
@@ -614,7 +615,7 @@ describe("public Repo with native Subduction", () => {
     )
   })
 
-  it("reports storage failure from change, but shutdown is best effort", async () => {
+  it("reports storage failure from change and from shutdown", async () => {
     const p = peer()
     const handle = await p.repo.create<State>({ count: 0 })
     p.storage.beforeSave = async () => {
@@ -626,7 +627,10 @@ describe("public Repo with native Subduction", () => {
       })
     ).rejects.toThrow()
     expect(handle.doc()).toEqual({ count: 1 })
-    await expect(p.repo.shutdown()).resolves.toBeUndefined()
+    const error = await p.repo.shutdown().catch(error => error)
+    expect(error).toBeInstanceOf(RepoShutdownError)
+    expect(error.flush.documents.has(handle.documentId)).toBe(true)
+    expect(error.close).toBeUndefined()
   })
 
   it("flush reports an earlier storage failure", async () => {

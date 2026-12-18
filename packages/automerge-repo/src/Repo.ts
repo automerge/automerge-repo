@@ -30,6 +30,7 @@ import {
 import { Document } from "./Document.js"
 import { Attestation } from "./Attestation.js"
 import { arraysAreEqual } from "./sedimentree/arraysAreEqual.js"
+import { RepoFlushError, RepoShutdownError } from "./RepoErrors.js"
 import {
   queryAtHeads,
   queryMapped,
@@ -494,49 +495,48 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
    * The backend's persistence barrier: drain accepted local history and reject
    * after it settles if a targeted document has failed to sign or store.
    * Due compactions run first, so their fragments are inside the barrier.
-   * The backend reports failures of the stores it drained; each document keeps
-   * its own first failure. Failed writes are not retried. Does not wait for
-   * network delivery.
+   * Rejects with a {@link RepoFlushError} holding each targeted document's
+   * first failure to sign or store and the backend's flush rejection. Failed
+   * writes are not retried. Does not wait for network delivery.
    */
   flush(ids?: DocumentId[]): Promise<void> {
     try {
       this.#checkOpen()
       const documents = ids?.map(id => interpretAsDocumentId(id))
-      const backend = this.#backend
       const targets = documents
         ? documents.flatMap(id => this.#documents.get(id) ?? [])
         : [...this.#documents.values()]
       return this.#track(
         (async () => {
-          // Signing can submit more stores. Capture only the batches already
-          // accepted; do not wait for the stores themselves before flush.
-          const signing = targets.flatMap(
-            document => document.state.signing ?? []
+          const error = flushError(
+            targets,
+            await this.#drain(targets, documents)
           )
-          if (signing.length) await Promise.allSettled(signing)
-          // Compactions submit their stores synchronously, so the barrier
-          // captured next covers them.
-          for (const document of targets) document.compactNow()
-          const barrier = backend.flush(
-            documents?.map(id => this.#backendId(id))
-          )
-          const results = await Promise.allSettled([barrier])
-          const errors = new Set(
-            collectErrors(results).flatMap(error =>
-              error instanceof AggregateError ? error.errors : [error]
-            )
-          )
-          for (const document of targets) {
-            const failure = document.state.writeFailure
-            if (failure && !document.state.deleted) errors.add(failure.error)
-          }
-          if (errors.size)
-            throw new AggregateError([...errors], "Repo flush failed")
+          if (error) throw error
         })()
       )
     } catch (error) {
       return Promise.reject(error)
     }
+  }
+
+  /** Wait for `targets`' signing to submit, compact them, then flush the
+   * backend for `ids` (all if omitted). */
+  async #drain(
+    targets: readonly Document[],
+    ids?: readonly DocumentId[]
+  ): Promise<{ error: unknown } | undefined> {
+    // Signing can submit more stores. Capture only the batches already
+    // accepted; do not wait for the stores themselves before flush. A failed
+    // signing is its document's write failure.
+    const signing = targets.flatMap(document => document.state.signing ?? [])
+    if (signing.length) await Promise.allSettled(signing)
+    // Compactions submit their stores synchronously, so the barrier captured
+    // next covers them.
+    for (const document of targets) document.compactNow()
+    return outcome(() =>
+      this.#backend.flush(ids?.map(id => this.#backendId(id)))
+    )
   }
 
   /** Persist first, then release a cached document without deleting its history.
@@ -558,29 +558,29 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     }
   }
 
-  /** Best-effort teardown. Use flush() first when persistence failures must reject.
-   * May reject when storing or closing fails, so await it and handle rejection. */
+  /**
+   * Stop accepting work, wait for work in progress, flush, then close the
+   * backend. Every step runs even if an earlier one fails; then it rejects
+   * with a {@link RepoShutdownError} if the flush or the close failed.
+   * Failures of other calls in progress are reported to their own callers.
+   */
   shutdown(): Promise<void> {
     if (this.#shutdown) return this.#shutdown
     this.#closed = true
     const documents = [...this.#documents.values()]
     for (const document of documents) document.close()
     const operations = [...this.#operations]
-    const backend = this.#backend
     // Install the promise before notifying subscribers that may reenter shutdown.
     this.#shutdown = Promise.resolve().then(async () => {
       for (const document of documents)
         document.query.fail(new Error("Repo is shut down"))
-      const signing = documents.flatMap(
-        document => document.state.signing ?? []
-      )
-      const results = await Promise.allSettled([...operations, ...signing])
-      for (const document of documents) document.compactNow()
-      results.push(...(await Promise.allSettled([backend.flush()])))
-      results.push(...(await Promise.allSettled([backend.close()])))
+      await Promise.allSettled(operations)
+      const flushed = await this.#drain(documents)
+      const close = await outcome(() => this.#backend.close())
       await Promise.allSettled(documents.map(document => document.settled()))
-      for (const error of collectErrors(results))
-        this.#log.error("error during Repo shutdown", error)
+      // Read write failures last, once every store has settled.
+      const flush = flushError(documents, flushed)
+      if (flush || close) throw new RepoShutdownError({ flush, close })
     })
     return this.#shutdown
   }
@@ -617,6 +617,33 @@ function collectErrors(results: PromiseSettledResult<unknown>[]): unknown[] {
   return results.flatMap(result =>
     result.status === "rejected" ? [result.reason] : []
   )
+}
+
+/** How `run` settled: its rejection, boxed so any thrown value counts, or
+ * `undefined` if it fulfilled. */
+async function outcome(
+  run: () => Promise<unknown>
+): Promise<{ error: unknown } | undefined> {
+  try {
+    await run()
+    return undefined
+  } catch (error) {
+    return { error }
+  }
+}
+
+/** The flush error for `documents`' write failures and the backend's flush
+ * outcome, or `undefined` if nothing failed. */
+function flushError(
+  documents: readonly Document[],
+  backend: { error: unknown } | undefined
+): RepoFlushError | undefined {
+  const failed = new Map<DocumentId, unknown>()
+  for (const { state } of documents)
+    if (state.writeFailure && !state.deleted)
+      failed.set(state.documentId, state.writeFailure.error)
+  if (!failed.size && !backend) return undefined
+  return new RepoFlushError({ documents: failed, backend })
 }
 
 /**
