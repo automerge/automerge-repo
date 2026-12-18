@@ -687,8 +687,8 @@ await test("notes prints nothing for missing or empty sections and does not matc
   })
 })
 
-await test("notes reads the repository CHANGELOG.md for v3.0.0-beta.0", () => {
-  const result = notes("v3.0.0-beta.0")
+await test("notes reads the repository CHANGELOG.md for v3.0.0", () => {
+  const result = notes("v3.0.0")
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /### Breaking/)
   assert.doesNotMatch(result.stdout, /\[Unreleased\]:/)
