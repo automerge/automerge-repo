@@ -8,7 +8,7 @@ Use Node 22.13+ (or 23.4+ / 24+). Older Node versions may print an experimental
 SQLite warning.
 
 ```sh
-npm install @automerge/automerge-repo@next @automerge/automerge-repo-subduction@next @automerge/automerge-repo-subduction-storage-sqlite@next
+npm install @automerge/automerge-repo @automerge/automerge-repo-subduction @automerge/automerge-repo-subduction-storage-sqlite
 ```
 
 ```ts

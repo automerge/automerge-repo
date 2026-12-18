@@ -1,9 +1,7 @@
 # Automerge Repo Subduction backend
 
 A [Sedimentree backend](../automerge-repo/src/sedimentree/README.md) for Automerge Repo,
-built on [Subduction](https://github.com/inkandswitch/subduction)
-
-> **Beta.** This is not yet ready for use in production
+built on [Subduction](https://github.com/inkandswitch/subduction).
 
 ## Quick start
 
@@ -230,8 +228,8 @@ a `Repo<SubductionExtensions>`. The handles work with
   relay. Several Repos can share one, e.g. browser tabs using one signer.
 - `originId` is the sending Repo's `repo.id`; the sender sets it and it is not verified.
 - On the wire, a message is one CBOR map `{ origin, message }`. The handle extension encodes and
-  decodes it; the backend only carries the bytes. Receivers ignore other keys. Repo 2.x and
-  3.0.0-beta.0/beta.1 can't read it.
+  decodes it; the backend only carries the bytes. Receivers ignore other keys. Repo 2.x
+  can't read it.
 - Encoded messages are limited to 64 KiB.
 - `broadcast` throws for a message it can't encode, such as a function or a circular object.
 - After `repo.shutdown()`, `broadcast` does nothing.

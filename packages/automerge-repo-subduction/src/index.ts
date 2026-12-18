@@ -193,7 +193,7 @@ export type SubductionEvent = EventFor<SubductionBackend>
 const WASM_NOT_INITIALIZED =
   "Subduction WASM is not initialized; import from '@automerge/automerge-repo-subduction' (or '@automerge/automerge-repo-subduction/base64') or call initializeWasm() before constructing SubductionBackend"
 
-/** EXPERIMENTAL: real WASM persistence and authenticated peer sync.
+/** Subduction sedimentree backend with WASM persistence and authenticated peer sync.
  * Initialize Subduction WASM before construction. The backend owns the storage
  * adapter instance passed to it (`close()` closes it). Multiple backends with
  * separate adapter instances may safely share an underlying database

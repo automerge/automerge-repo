@@ -36,8 +36,9 @@ from the browser's `automerge-repo-demo-todo` IndexedDB database on reload,
 including when the server is offline. New sessions use a fresh signer; durable
 peer identity is not supplied by this demo.
 
-**Storage warning:** multiple tabs share one IndexedDB database without
-coordinated ownership. The backend requires exclusive storage access; concurrent
-writes and deletes across tabs are not safe. This is a demo-only compromise, not
-a supported multi-tab storage model. Keep the server running for cross-tab sync.
-To reset local data, delete the `automerge-repo-demo-todo` database in DevTools.
+**Multi-tab note:** each tab opens its own `IndexedDBStorageAdapter` on the
+`automerge-repo-demo-todo` database. Concurrent writes and deletes are fenced by
+tree incarnation via compare-and-swap, though separate tabs still rely on the
+server (or a `SharedWorker` with `MessageChannelNetworkAdapter`) for live
+cross-tab sync. To reset local data, delete the `automerge-repo-demo-todo`
+database in DevTools.

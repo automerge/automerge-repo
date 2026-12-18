@@ -5,7 +5,7 @@ A reactive Svelte store for Automerge documents. Compatible with Svelte 3, 4, an
 ## Installation
 
 ```bash
-npm install @automerge/automerge-repo-svelte-store@next
+npm install @automerge/automerge-repo-svelte-store
 ```
 
 ## Example Usage

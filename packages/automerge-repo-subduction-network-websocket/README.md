@@ -39,8 +39,8 @@ Backoff counts toward that budget; expiry does not stop retries.
 `connected`, `backoff`, or `closed`. `error` records the last failure.
 `subscribe(callback)` reports status immediately and on change. `connected()`
 waits for authenticated registration across retries and rejects on close.
-`retryNow()` shortens a current backoff; unlike the former `reconnect()`, it
-never interrupts an opening socket or a healthy link.
+`retryNow()` shortens a current backoff without interrupting an opening socket
+or a healthy link.
 
 After the first successful handshake, the client expects the same peer ID on
 reconnect. To let clients reconnect after a server restart, persist the server's

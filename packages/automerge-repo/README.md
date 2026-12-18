@@ -3,10 +3,7 @@
 A wrapper for the [Automerge](https://github.com/automerge/automerge) CRDT library which
 supports working with many documents at once, with pluggable persistence and synchronization.
 
-Automerge Repo 3 switches from the use of 1st party network and storage adapters to using the new [Sedimentree Backend](./src/sedimentree/README.md) interface.
-We have included a [Subduction Backend](../automerge-repo-subduction/) in this beta release.
-
-> **Beta.** This is not yet ready for use in production
+Automerge Repo 3 switches from the use of 1st party network and storage adapters to using the new [Sedimentree Backend](./src/sedimentree/README.md) interface, with a [Subduction Backend](../automerge-repo-subduction/) for persistent storage and authenticated peer sync.
 
 ## Quick Start
 
@@ -15,7 +12,7 @@ and [SQLite for Node.js](../automerge-repo-subduction-storage-sqlite/).
 This example uses IndexedDB.
 
 ```sh
-npm install @automerge/automerge-repo@next @automerge/automerge-repo-subduction@next @automerge/automerge-repo-subduction-storage-indexeddb@next @automerge/automerge-repo-subduction-network-websocket@next
+npm install @automerge/automerge-repo @automerge/automerge-repo-subduction @automerge/automerge-repo-subduction-storage-indexeddb @automerge/automerge-repo-subduction-network-websocket
 ```
 
 ```ts
@@ -43,7 +40,7 @@ await handle.change(doc => {
 const found = await repo.find<{ count: number }>(handle.url)
 ```
 
-For Node.js, install `@automerge/automerge-repo-subduction-storage-sqlite@next`
+For Node.js, install `@automerge/automerge-repo-subduction-storage-sqlite`
 instead of the IndexedDB package and replace the storage import and constructor:
 
 ```ts

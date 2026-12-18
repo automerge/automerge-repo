@@ -4,7 +4,7 @@
 href="https://automerge.org/docs/repositories/"> Automerge</a>.
 
 ```sh
-pnpm add solid-js @automerge/automerge-repo@next @automerge/automerge-repo-solid-primitives@next
+pnpm add solid-js @automerge/automerge-repo @automerge/automerge-repo-solid-primitives
 ```
 
 ## Changes from v2
