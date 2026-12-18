@@ -4,10 +4,12 @@ import { concatBytes } from "../sedimentree/concatBytes.js"
 import {
   extractCommitsSince,
   extractFragments,
+  extractPublishedRecordsSince,
   extractRecords,
 } from "../sedimentree/automerge/index.js"
 import { AutomergeHandle } from "./handle.js"
-import { withPatchSource } from "./helpers.js"
+import { initOptions, withPatchSource } from "./helpers.js"
+import { signing } from "./signing.js"
 import { parseAutomergeUrl, type AutomergeUrl } from "./url.js"
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -27,28 +29,41 @@ export const automerge = defineDocType({
   // Non-empty plain objects seed the document via `A.from`; empty objects and
   // other values start with an empty change instead (avoiding `A.from({})`) so
   // the new document has a head.
-  create: (init: unknown): A.Doc<any> =>
-    isPlainObject(init) && Object.keys(init).length
-      ? A.from(init)
-      : A.emptyChange(A.init()),
+  create: (init: unknown, { verifyingKey }): A.Doc<any> => {
+    const options = initOptions(verifyingKey)
+    return isPlainObject(init) && Object.keys(init).length
+      ? A.from(init, options)
+      : A.emptyChange(A.init(options))
+  },
+  signing,
   value: (doc: A.Doc<any>) => doc,
   change: (doc: A.Doc<any>, fn: A.ChangeFn<any>) => A.change(doc, fn),
-  apply: (doc: A.Doc<any> | undefined, records) => {
-    if (!records.length) return doc ?? A.init()
+  apply: (doc: A.Doc<any> | undefined, records, context) => {
+    if (!records.length)
+      return doc ?? A.init(initOptions(context?.verifyingKey))
     const bytes = concatBytes(records.map(record => record.blob))
     // On first load, construct the document directly rather than incrementally.
     // Allow missing parents so records from an interrupted sync or crash stay
     // pending while the complete prefix loads.
     const next = doc
       ? A.loadIncremental(doc, bytes)
-      : A.load(bytes, { allowMissingChanges: true })
+      : A.load(bytes, {
+          ...initOptions(context?.verifyingKey),
+          allowMissingChanges: true,
+        })
     return next === doc ? next : withPatchSource(next, "loadIncremental")
   },
   heads: doc => A.getHeads(doc),
   hasHeads: (doc, heads) => A.hasHeads(doc, [...heads]),
-  // The whole history as Automerge's covering fragments; a delta as loose commits.
   prepareRecordsSince(before) {
     if (before === undefined) return extractRecords
+    // Only attested Repo documents have a local author. Insertion can advance
+    // the published heads without changing the application's heads at all.
+    if (A.getAuthor(before)) {
+      const published = A.getPublishedHeads(before)
+      return after => extractPublishedRecordsSince(after, published)
+    }
+    // Unsigned edits stay loose until idle compaction.
     const heads = A.getHeads(before)
     return after => extractCommitsSince(after, heads)
   },

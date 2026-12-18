@@ -28,6 +28,8 @@ import {
   type DocHandle,
 } from "./types/DocHandle.js"
 import { Document } from "./Document.js"
+import { Attestation } from "./Attestation.js"
+import { arraysAreEqual } from "./sedimentree/arraysAreEqual.js"
 import {
   queryAtHeads,
   queryMapped,
@@ -135,8 +137,14 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     { docType = automerge }: { docType?: AnyDocType } = {}
   ): Promise<DocHandle<any, X, any>> {
     this.#checkOpen()
-    const state = docType.create(initialValue, { repoId: this.#id })
-    return this.#track(this.#createDocument(state, undefined, docType))
+    const attestation = Attestation.for(this.#backend, docType)
+    const state = docType.create(initialValue, {
+      repoId: this.#id,
+      verifyingKey: attestation?.verifyingKey,
+    })
+    return this.#track(
+      this.#createDocument(state, attestation, undefined, docType)
+    )
   }
 
   /** Copy a document, with its history, under a new ID. Automerge only. */
@@ -144,10 +152,10 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     this.#checkOpen()
     if (!isHandleOf(handle, automerge))
       throw new Error("Only Automerge documents can be cloned")
+    const attestation = Attestation.for(this.#backend, automerge)
+    const doc = cloneAutomerge(handle.fullDoc(), attestation?.verifyingKey)
     return this.#track(
-      this.#createDocument(
-        ensureAutomergeCommit(cloneAutomerge(handle.fullDoc()))
-      )
+      this.#createDocument(ensureAutomergeCommit(doc), attestation)
     )
   }
 
@@ -250,7 +258,14 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
       throw new Error(
         `Document ${documentId} is already open as ${existing.docType.scheme}, not ${docType.scheme}`
       )
-    const document = existing ?? this.#register(documentId, undefined, docType)
+    const document =
+      existing ??
+      this.#register(
+        documentId,
+        undefined,
+        docType,
+        Attestation.for(this.#backend, docType, this.#backendId(documentId))
+      )
     let query = document.query as DocumentQuery<any, X, any>
     if (target?.heads) {
       query = queryAtHeads(query, target.heads, fn =>
@@ -286,43 +301,66 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     args?: { docId?: DocumentId }
   ): Promise<DocHandle<T, X>> {
     this.#checkOpen()
-    const doc = loadAutomerge(binary)
     const id = args?.docId && interpretAsDocumentId(args.docId)
-    return this.#track(this.#importDocument(doc, id))
+    const attestation = Attestation.for(
+      this.#backend,
+      automerge,
+      id && this.#backendId(id)
+    )
+    const doc = loadAutomerge(binary, attestation?.verifyingKey)
+    return this.#track(this.#importDocument(doc, attestation, id))
   }
 
   async #importDocument<T>(
     doc: AutomergeDoc,
+    attestation: Attestation | undefined,
     id?: DocumentId
   ): Promise<DocHandle<T, X>> {
-    if (!id) return this.#createDocument(ensureAutomergeCommit(doc))
+    if (!id)
+      return this.#createDocument(ensureAutomergeCommit(doc), attestation)
     const existing = this.#documents.get(id)
     if (existing && existing.docType !== automerge)
       throw new Error(`Document ${id} is not an Automerge document`)
     if (existing?.query.state().status === "ready") {
       await existing.state.applyMutation(
-        current => mergeStates(automerge, current, cloneAutomerge(doc)),
+        current => mergeStates(automerge, current, doc),
         { compact: true }
       )
       this.#checkOpen()
       return this.#handle(existing)
     }
-    return this.#createDocument(ensureAutomergeCommit(doc), id)
+    return this.#createDocument(ensureAutomergeCommit(doc), attestation, id)
   }
 
   async #createDocument<T>(
     state: unknown,
+    attestation: Attestation | undefined,
     requested?: DocumentId,
     docType: AnyDocType = automerge
   ): Promise<DocHandle<T, X>> {
     if (!docType.heads(state).length)
       throw new Error(`A new ${docType.scheme} document needs a commit`)
+    if (attestation) state = await attestation.initial(state)
     const allocated = await this.#backend.create(
       docType.prepareRecordsSince()(state),
       requested ? { documentId: this.#backendId(requested) } : undefined
     )
     const id = binaryToDocumentId(idBytes(allocated) as BinaryDocumentId)
     this.#checkOpen()
+    // We signed the initial records before knowing the allocated ID.
+    // Check that its signer matches the backend's default.
+    const actual = requested
+      ? attestation
+      : Attestation.for(this.#backend, docType, allocated)
+    if (
+      !arraysAreEqual(
+        actual?.verifyingKey ?? [],
+        attestation?.verifyingKey ?? []
+      )
+    )
+      throw new Error(
+        "Backend changed the signing key during document creation"
+      )
     const existing = this.#documents.get(id)
     if (existing) {
       // Loading can begin while backend creation is pending. Adopt that shared entry.
@@ -337,7 +375,8 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     // An explicit import includes stored history before returning. Minted
     // IDs are ready immediately; the scan merges any history on ID reuse.
     const document =
-      existing ?? this.#register(id, requested ? undefined : state, docType)
+      existing ??
+      this.#register(id, requested ? undefined : state, docType, actual)
     if (!document.state.ready) await waitUntilReady(document.query)
     return this.#handle(document)
   }
@@ -355,8 +394,9 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
 
   #register(
     id: DocumentId,
-    initial?: unknown,
-    docType: AnyDocType = automerge
+    initial: unknown,
+    docType: AnyDocType,
+    attestation: Attestation | undefined
   ): Document {
     const document = new Document(
       this.#backendId(id),
@@ -365,7 +405,8 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
       this.#id,
       initial,
       this.#classFor(docType),
-      docType
+      docType,
+      attestation
     )
     const handle = this.#handle(document)
     this.#documents.set(id, document)
@@ -401,6 +442,8 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     const handle = await this.find(id)
     if (!isHandleOf(handle, automerge))
       throw new Error("Only Automerge documents can be exported")
+    const signing = this.#documents.get(handle.documentId)?.state.signing
+    if (signing) await signing
     return saveAutomerge(handle.fullDoc())
   }
 
@@ -449,7 +492,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
 
   /**
    * The backend's persistence barrier: drain accepted local history and reject
-   * after it settles whenever a targeted document has ever failed to store.
+   * after it settles if a targeted document has failed to sign or store.
    * Due compactions run first, so their fragments are inside the barrier.
    * The backend reports failures of the stores it drained; each document keeps
    * its own first failure. Failed writes are not retried. Does not wait for
@@ -465,6 +508,12 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
         : [...this.#documents.values()]
       return this.#track(
         (async () => {
+          // Signing can submit more stores. Capture only the batches already
+          // accepted; do not wait for the stores themselves before flush.
+          const signing = targets.flatMap(
+            document => document.state.signing ?? []
+          )
+          if (signing.length) await Promise.allSettled(signing)
           // Compactions submit their stores synchronously, so the barrier
           // captured next covers them; a queued rerun is awaited directly.
           const compactions = targets.map(document => document.compactNow())
@@ -520,7 +569,10 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
     this.#shutdown = Promise.resolve().then(async () => {
       for (const document of documents)
         document.query.fail(new Error("Repo is shut down"))
-      const results = await Promise.allSettled(operations)
+      const signing = documents.flatMap(
+        document => document.state.signing ?? []
+      )
+      const results = await Promise.allSettled([...operations, ...signing])
       results.push(
         ...(await Promise.allSettled(
           documents.map(document => document.compactNow())

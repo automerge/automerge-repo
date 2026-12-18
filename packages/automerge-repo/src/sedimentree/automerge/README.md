@@ -1,6 +1,6 @@
 # Automerge ↔ sedimentree (experimental)
 
-Provisional translation helpers for Automerge **3.5.0**, exported by
+Provisional translation helpers for Automerge **3.6.0-alpha.2**, exported by
 `@automerge/automerge-repo/sedimentree/automerge`. Uses the plain contract from
 `@automerge/automerge-repo/sedimentree`. These experimental subpath exports are
 not a stable API. There is no repository orchestration, controller, backend,
@@ -12,6 +12,7 @@ point to compiled `dist`; tests exercise `src`.
 
 ```ts
 extractRecords(doc: Doc<unknown>): SedimentreeRecord[]
+extractPublishedRecordsSince(doc: Doc<unknown>, heads: Heads): SedimentreeRecord[]
 extractNewCommits(before: Doc<unknown>, after: Doc<unknown>): LooseCommitRecord[]
 extractFragments(doc: Doc<unknown>, heads: Iterable<CommitId>): { records: FragmentRecord[]; absent: CommitId[] }
 isBoundary(id: CommitId): boolean
@@ -28,7 +29,11 @@ checkpoints exclude the fragment's head and boundary hashes, while the head
 remains in its members. Regression tests cover metadata and bundled APIs.
 Output bytes belong to the caller.
 
-`extractNewCommits` returns every change added since `before` as a loose commit,
+For attested documents, `extractPublishedRecordsSince` takes heads from
+`getPublishedHeads` and bundles the published fragments covering new history,
+including proofs. Raw changes don't carry those proofs.
+
+For unsigned documents, `extractNewCommits` returns every change added since `before` as a loose commit,
 via `getChangesSince(after, getHeads(before))`, boundaries included; it never
 enumerates fragment metadata. `isBoundary` identifies commits that head a
 fragment (hash starting with a zero byte). `extractFragments` bundles the

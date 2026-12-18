@@ -48,7 +48,22 @@ function project(meta: A.FragmentMeta): RecordMetadata {
  * changes are not included. Returned blobs are owned by the caller.
  */
 export function extractRecords(doc: A.Doc<unknown>): SedimentreeRecord[] {
-  const native = A.getFragmentMetadata(doc)
+  return bundleRecords(doc, A.getFragmentMetadata(doc))
+}
+
+/** Complete, proof-bearing fragments (including loose commits) published
+ * since the given published heads. Never encode drafts as raw changes. */
+export function extractPublishedRecordsSince(
+  doc: A.Doc<unknown>,
+  heads: A.Heads
+): SedimentreeRecord[] {
+  return bundleRecords(doc, A.getFragmentMetadataSince(doc, heads))
+}
+
+function bundleRecords(
+  doc: A.Doc<unknown>,
+  native: A.FragmentMeta[]
+): SedimentreeRecord[] {
   if (native.length === 0) return []
   const blobs = A.bundleFragmentMetadata(doc, native)
   return native.map((meta, index) => ({

@@ -34,6 +34,33 @@ export interface DocTypeContext {
   readonly documentId: DocumentId
   /** This replica: each Repo is one. */
   readonly repoId: RepoId
+  /** This replica's Ed25519 public key for this document, absent if unsigned. */
+  readonly verifyingKey?: Uint8Array
+}
+
+/** Owned bytes to sign. The request must remain valid across later edits. */
+export interface SigningRequest {
+  message: Uint8Array
+}
+
+export interface SignedRequest extends SigningRequest {
+  signature: Uint8Array
+}
+
+/** A document type's support for backends that require signed history. */
+export interface Signing<State> {
+  /** All outstanding local requests. Never ask to sign incoming records. */
+  requests(state: State): readonly SigningRequest[]
+
+  /** Apply a batch to the latest state. Return the new state even when
+   * some signatures failed, reporting the failure alongside it. */
+  insert(
+    state: State,
+    signatures: SignedRequest[]
+  ): { state: State; error?: Error }
+
+  /** Whether a local edit still cannot be exported as records. */
+  hasUnpublishedChanges(state: State): boolean
 }
 
 /** What {@link DocType.openUrl} asks the Repo to open for a URL. */
@@ -73,7 +100,13 @@ export interface DocType<
 
   /** A new document's state, with at least one commit. Its ID is not
    * known yet: the backend allocates it from the first records. */
-  create(init: Init, context: Pick<DocTypeContext, "repoId">): State
+  create(
+    init: Init,
+    context: Pick<DocTypeContext, "repoId" | "verifyingKey">
+  ): State
+
+  /** Required when the backend provides a signer for this document. */
+  readonly signing?: Signing<State>
 
   /** What `handle.doc()` returns. */
   value(state: State): View
@@ -84,7 +117,11 @@ export interface DocType<
   /** Apply trusted records, retaining any whose parents are missing until
    * they arrive. `state` is undefined on the first load; no records then
    * gives an empty state. May return `state` changed in place. */
-  apply(state: State | undefined, records: RecordBatch): State
+  apply(
+    state: State | undefined,
+    records: RecordBatch,
+    context?: DocTypeContext
+  ): State
 
   heads(state: State): string[]
 
@@ -92,7 +129,8 @@ export interface DocType<
   hasHeads(state: State, heads: readonly string[]): boolean
 
   /** Prepare to extract records made available since `before`. Without
-   * `before`, the returned function extracts the whole applied history.
+   * `before`, the returned function extracts all available history. Signing
+   * types must only export published records, including after `signing.insert`.
    *
    * For a local mutation, capture what you need now: the mutation may change
    * `before` in place. Repo calls the returned function once, synchronously

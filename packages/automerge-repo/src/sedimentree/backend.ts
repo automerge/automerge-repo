@@ -34,7 +34,9 @@ export interface SedimentreeBackend<X extends HandleExtensionSpec = {}> {
 
   /**
    * The signer for `id`, or the default signer if `id` is omitted. Unknown
-   * IDs get the default. Undefined if the backend has none.
+   * IDs get the default. Undefined if the backend has none. Signing is
+   * mandatory when a signer is returned. The key must be stable for the
+   * lifetime of an open document; newly allocated IDs must use the default.
    */
   signer?(id?: SedimentreeId): Signer | undefined
 

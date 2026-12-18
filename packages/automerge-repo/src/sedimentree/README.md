@@ -59,7 +59,16 @@ the ID. Deletion is not a replicated tombstone. A closed backend rejects new wor
 
 A backend may implement `signer(id?)`, returning the Ed25519 `Signer` it uses
 for document `id`, or its default signer when `id` is omitted. Unknown IDs get
-the default. It returns `undefined` if the backend has no signer.
+the default. Return `undefined` for unsigned documents. A peer identity used
+only for transport or storage is not a document signer.
+
+Returning a signer requires Repo to use a [signing document type](../DOCTYPES.md#signing-history).
+Repo signs a new document's initial history before calling `create`, so the
+allocated ID must use the default key. Keep the key stable while the document
+is open. Later edits are visible synchronously, but their promises wait for
+signing and storage. Repo waits for signing to submit the resulting stores
+before calling the backend's `flush`. A signing failure, like a storage
+failure, rejects the edit and prevents further local writes.
 
 ## Handle extensions
 

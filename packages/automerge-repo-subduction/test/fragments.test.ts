@@ -59,30 +59,35 @@ const fragment = (n: number): FragmentRecord => ({
 
 function sameHeadVariants() {
   // Raw Automerge changes: F, then concurrent children K and H. F, K and H
-  // hashes all start with a zero byte, so each heads a fragment. Applying K
-  // before H changes H's boundary, without changing H's commit hash.
+  // hashes all start with a zero byte, so each heads a fragment.
   const encoded = [
     "856f4a8300779194010a0001aa0101b002000000",
     "856f4a8300001334012b01007791944ed174f20cb0268401fab1528d20835916d604b0a0fe591eb690ad2201bb0101de8a01000000",
     "856f4a8300619aad012a01007791944ed174f20cb0268401fab1528d20835916d604b0a0fe591eb690ad2201cc0101fd02000000",
   ].map(value => new Uint8Array(Buffer.from(value, "hex")))
   const head = commitId(A.decodeChange(encoded[2]).hash)
-  const docs = [
-    [0, 2, 1],
-    [0, 1, 2],
-  ].map(order => {
-    let doc = A.init()
-    for (const index of order) [doc] = A.applyChanges(doc, [encoded[index]])
-    return doc
-  })
-  const variants = docs.map(
-    doc =>
-      extractRecords(doc).find(
-        (record): record is FragmentRecord =>
-          record.kind === "fragment" && record.head === head
-      )!
-  )
-  return { variants, docs }
+  const [doc] = A.applyChanges(A.init(), encoded)
+  const records = extractRecords(doc)
+  // Automerge 3.5 bundled F into H when K arrived first. Newer versions
+  // always put F on H's boundary, so replay the legacy bundle explicitly.
+  const legacy: FragmentRecord = {
+    kind: "fragment",
+    head,
+    boundary: [],
+    checkpoints: [
+      checkpointForCommit(commitId(A.decodeChange(encoded[0]).hash)),
+    ],
+    blob: new Uint8Array(
+      Buffer.from(
+        "856f4a831557a7130333000201aa01cc090103030313032302330545025003530260027e00017e01007e010002007eb002cd0000027e00017f00020000",
+        "hex"
+      )
+    ),
+  }
+  const current = records.find(
+    (r): r is FragmentRecord => r.kind === "fragment" && r.head === head
+  )!
+  return { doc, records, current, legacy }
 }
 async function next(iterator: AsyncIterator<SubductionEvent>) {
   for (;;) {
@@ -201,16 +206,15 @@ describe("local Subduction fragments", () => {
   })
 
   it("converges when one store receives both same-head fragment variants", async () => {
-    const { variants, docs } = sameHeadVariants()
-    expect(variants[0].boundary).not.toEqual(variants[1].boundary)
+    const { doc, records, current, legacy } = sameHeadVariants()
+    expect(current.boundary).not.toEqual(legacy.boundary)
     const backend = create()
-    // Each variant arrives with the full history of the doc that produced it.
-    for (const doc of docs) await backend.store(tree, extractRecords(doc))
+    await backend.store(tree, records)
+    await backend.store(tree, [legacy])
     await backend.close()
     const loaded = applyRecords(A.init(), (await initial(create())).records)
-    expect(A.getHeads(loaded)).toEqual(A.getHeads(docs[0]))
-    expect(A.getHeads(loaded)).toEqual(A.getHeads(docs[1]))
-    expect(loaded).toEqual(docs[0])
+    expect(A.getHeads(loaded)).toEqual(A.getHeads(doc))
+    expect(loaded).toEqual(doc)
   })
 
   it("copies mutable fragment inputs and isolates observer buffers; empty checkpoints also roundtrip", async () => {

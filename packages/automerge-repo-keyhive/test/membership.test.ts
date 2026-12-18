@@ -249,8 +249,8 @@ describe("document membership through DocKeyhive", () => {
       )
     const atBob = await bobRepo.find<Note>(handle.url)
     const id = sedimentreeId(parseAutomergeUrl(handle.url).binaryDocumentId)
-    const genuine = unseenCommit(atBob.doc()!, "genuine")
-    const forged = unseenCommit(atBob.doc()!, "forged")
+    const genuine = await unseenCommit(bob, atBob.doc()!, "genuine")
+    const forged = await unseenCommit(bob, atBob.doc()!, "forged")
     const encrypt = bob.keyhive.tryEncrypt.bind(bob.keyhive)
     vi.spyOn(bob.keyhive, "tryEncrypt").mockImplementation(
       (doc, ref, preds, content) =>
@@ -273,9 +273,7 @@ describe("document membership through DocKeyhive", () => {
     await link(alice, bob)
     const [aliceRepo, bobRepo] = [await repoOf(alice), await repoOf(bob)]
     const handle = await aliceRepo.create<{ n: number }>({ n: 0 })
-    // Bob receives each loose commit as it is written, then the fragment
-    // that compacts them, so he has a pending commit and a pending fragment
-    // with the same head.
+    // Publish a covering fragment before granting Bob access.
     while (!isBoundary(commitId(decodeHeads(handle.heads())[0]))) {
       handle.change(doc => void doc.n++)
     }
@@ -410,7 +408,8 @@ describe("document membership through DocKeyhive", () => {
         Power.read()
       )
     const view = handle.view(handle.heads())
-    handle.change(doc => {
+    // Revocation records stored heads, not a draft still awaiting its signature.
+    await handle.change(doc => {
       doc.text = "second"
     })
     const retained = retainedHeads(alice.keyhive, handle.url)
