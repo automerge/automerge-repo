@@ -353,10 +353,12 @@ describe("authenticated network failure and lifecycle barriers", () => {
     await bounded(right.done, "watches end before disk release", 800)
     await stillPending(closing)
     await vi.waitFor(() => expect(wireA.disconnected).toBe(true), wait)
+    expect(b.storage.closeCount).toBe(0)
     gate.release()
     await bounded(closing, "drain incoming save and close")
+    expect(b.storage.closeCount).toBe(1)
 
-    // Storage is borrowed: close must neither erase nor render it unusable.
+    // Closed storage keeps its data and reopens for a new backend.
     b.storage.beforeSave = undefined
     await b.storage.save("borrower-marker", new Uint8Array([42]))
     expect(await b.storage.load("borrower-marker")).toEqual(

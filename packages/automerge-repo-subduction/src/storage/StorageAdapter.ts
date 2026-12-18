@@ -34,4 +34,8 @@ export interface StorageAdapter {
 
   /** Atomically remove keys with this prefix (all keys if empty). */
   removeRange(prefix: string): Promise<void>
+
+  /** Called once by the backend's `close()`, after its accepted writes have
+   * settled; the backend makes no further calls. */
+  close?(): Promise<void>
 }

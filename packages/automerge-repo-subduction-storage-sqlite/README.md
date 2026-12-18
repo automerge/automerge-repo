@@ -23,8 +23,7 @@ const repo = new Repo({ backend: new SubductionBackend({ storage }) })
 const handle = await repo.create({ count: 0 })
 // Save handle.url to find the document after restart.
 
-await repo.shutdown() // flush writes and close the backend first
-await storage.close()
+await repo.shutdown() // flushes writes, closes the backend and its storage
 ```
 
 Pass a filename on the local filesystem. The adapter creates the database file

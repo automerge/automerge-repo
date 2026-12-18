@@ -1302,7 +1302,7 @@ describe("real local Subduction", () => {
     await expect(backend.store(tree, [record(2)])).resolves.toBeUndefined()
   })
 
-  it("close ends watches immediately but waits for accepted persistence and leaves borrowed disk intact", async () => {
+  it("close ends watches immediately but waits for accepted persistence before closing storage", async () => {
     const backend = create()
     const { iterator } = await initial(backend.open(tree))
     const pending = iterator.next()
@@ -1328,10 +1328,43 @@ describe("real local Subduction", () => {
     })
     await Promise.resolve()
     expect(done).toBe(false)
+    expect(storage.closeCount).toBe(0)
     gate.resolve()
     await writing
     await closing
+    expect(storage.closeCount).toBe(1)
     expect((await initial(create().open(tree))).records).toEqual([record(1)])
+  })
+
+  it("closes storage once, after freeing native", async () => {
+    const backend = create()
+    const freed = vi.spyOn(nodeOf(backend), "free")
+    storage.beforeClose = () => {
+      expect(freed).toHaveBeenCalledOnce()
+    }
+    await Promise.all([backend.close(), backend.close()])
+    expect(storage.closeCount).toBe(1)
+  })
+
+  it("rejects close when storage close fails, still freeing native", async () => {
+    const backend = create()
+    const freed = vi.spyOn(nodeOf(backend), "free")
+    storage.beforeClose = () => {
+      throw new Error("storage close failed")
+    }
+    const rejection = await backend.close().catch(error => error)
+    expect(rejection).toBeInstanceOf(AggregateError)
+    expect(rejection.errors).toEqual([new Error("storage close failed")])
+    expect(freed).toHaveBeenCalledOnce()
+  })
+
+  it("closes storage even when native close fails", async () => {
+    const backend = create()
+    vi.spyOn(nodeOf(backend), "close").mockRejectedValue(
+      new Error("native close failed")
+    )
+    await expect(backend.close()).rejects.toThrow("Backend close failed")
+    expect(storage.closeCount).toBe(1)
   })
 
   it("pins initial batches and allows immediate return during blocked acquisition", async () => {

@@ -172,7 +172,8 @@ export type SubductionSession = SessionFor<SubductionBackend>
 export type SubductionEvent = EventFor<SubductionBackend>
 
 /** EXPERIMENTAL: real WASM persistence and authenticated peer sync.
- * Initialize Subduction WASM before construction. Storage is exclusively owned.
+ * Initialize Subduction WASM before construction. Storage is exclusively owned:
+ * `close()` closes it.
  */
 export class SubductionBackend implements SedimentreeBackend {
   /** Every handle of a Repo on this backend has ephemeral messaging. */
@@ -182,6 +183,7 @@ export class SubductionBackend implements SedimentreeBackend {
   #closing?: Promise<void>
   #sequence = 0
   readonly #signer: NativeSigner
+  readonly #storage: StorageAdapter
   readonly #mintDocumentId?: MintDocumentId
   readonly #network = new Map<NetworkAdapter, AdapterRegistration>()
   readonly #syncPolicy?: SyncPolicy
@@ -190,6 +192,7 @@ export class SubductionBackend implements SedimentreeBackend {
   constructor(options: SubductionBackendOptions) {
     if (!options.storage) throw new TypeError("A storage adapter is required")
     this.#signer = options.signer ?? N.createMemorySigner()
+    this.#storage = options.storage
     this.#mintDocumentId = options.mintDocumentId
     const { syncPolicy } = options
     this.#syncPolicy = syncPolicy
@@ -567,7 +570,11 @@ export class SubductionBackend implements SedimentreeBackend {
     const closing = this.#engine.close()
     void (async () => {
       const errors = await failures([closing, ...removals])
-      this.#engine.free()
+      // Close storage last, and even if an earlier step failed.
+      errors.push(...(await failures([(async () => this.#engine.free())()])))
+      errors.push(
+        ...(await failures([(async () => this.#storage.close?.())()]))
+      )
       if (errors.length)
         throw new AggregateError(errors, "Backend close failed")
     })().then(completion.resolve, completion.reject)

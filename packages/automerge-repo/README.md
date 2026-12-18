@@ -54,11 +54,10 @@ const storage = new SQLiteStorageAdapter("./repo.sqlite")
 
 `new Repo()` uses an in-memory `MemoryBackend`: documents survive `removeFromCache`, but nothing outlives the process or reaches other peers.
 
-When you are finished, close down the repo. This also closes the backend and flushes any pending writes.
+When you are finished, close down the repo. This flushes any pending writes, then closes the backend and its storage.
 
 ```ts
 await repo.shutdown()
-await storage.close()
 ```
 
 See [automerge-repo-subduction](../automerge-repo-subduction/) for backend configuration.

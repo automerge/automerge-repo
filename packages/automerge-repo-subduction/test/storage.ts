@@ -58,10 +58,19 @@ export async function storedRecords(
  * share the instance. `beforeSave` sees every key before anything is
  * committed, so a throw aborts the whole batch; `afterSave` runs once it is
  * committed, so a throw reports an ambiguous failure for a durable write.
+ * `close` counts calls and keeps the data.
  * `load`/`save`/`remove` are single-key conveniences for tests. */
 export class TestStore extends DummySubductionStorageAdapter {
   beforeSave?: (key: string) => Promise<void> | void
   afterSave?: (keys: string[]) => Promise<void> | void
+  beforeClose?: () => Promise<void> | void
+  closeCount = 0
+
+  /** Data survives close, like adapters that reopen on their next call. */
+  async close(): Promise<void> {
+    this.closeCount++
+    await this.beforeClose?.()
+  }
 
   async load(key: string): Promise<Uint8Array | undefined> {
     return (await this.loadMany([key]))[0]
