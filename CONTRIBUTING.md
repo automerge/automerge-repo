@@ -13,9 +13,7 @@ pnpm install
 pnpm build
 ```
 
-Note: You need to build the packages before running the demo apps.
-
-### Running the demo apps
+### Watching packages
 
 ```sh
 pnpm dev
@@ -38,8 +36,9 @@ This package is a monorepo. Every directory in `./packages` is a separate packag
 - `version`: the group's version, either `X.Y.Z` or `X.Y.Z-<channel>.n`.
 - `tagPrefix`: the prefix of the group's Git tags, either `v` or `<name>-v`. A release is tagged `<tagPrefix><version>`.
 - `packages`: the group's workspace package directories, each written out relative to the repository root (for example `packages/automerge-repo`).
+- `changelog` (optional): a changelog path relative to the repository root. Defaults to the root `CHANGELOG.md`.
 
-At the moment there is a single group, `default`, which contains every package and example and is tagged `v<version>`. Every workspace package must be listed in exactly one group, so adding a package means adding its directory to a group; CI fails otherwise. To give a package its own version, add a group for it, move the package's directory from `default` to the new group, and add a `"<tagPrefix>*"` tag pattern to `on.push.tags` in [`release.yaml`](./.github/workflows/release.yaml) (also enforced by CI). For example, with `default` abridged:
+The `default` group contains most packages and all examples and is tagged `v<version>`. The `keyhive` group contains only `@automerge/automerge-repo-keyhive` and is tagged `keyhive-v<version>`. Every workspace package must be listed in exactly one group, so adding a package means adding its directory to a group; CI fails otherwise. To give a package its own version, add a group for it, move the package's directory from `default` to the new group, and add a `"<tagPrefix>*"` tag pattern to `on.push.tags` in [`release.yaml`](./.github/workflows/release.yaml) (also enforced by CI). For example, with `default` abridged:
 
 ```json
 {
@@ -55,6 +54,7 @@ At the moment there is a single group, `default`, which contains every package a
   "keyhive": {
     "version": "0.9.0",
     "tagPrefix": "keyhive-v",
+    "changelog": "packages/automerge-repo-keyhive/CHANGELOG.md",
     "packages": ["packages/automerge-repo-keyhive"]
   }
 }
@@ -94,9 +94,17 @@ channel overwrite the same dist-tag.
 
 To release a new version of a release group:
 
-1. Update the group's `version` in `release-groups.json` to the desired version
-2. Run `pnpm version:bump` to update the version in the `package.json` of every package in the group
-3. Push the changes to a new PR
-4. Merge the PR
+1. Update the group's changelog (`CHANGELOG.md` for Repo or `packages/automerge-repo-keyhive/CHANGELOG.md` for Keyhive): rename the `Unreleased` entries into a new `## [<version>] - YYYY-MM-DD` section and add an empty `## [Unreleased]` section above it (with matching comparison links at the bottom). The release workflow uses this section for the GitHub release notes, falling back to auto-generated notes if absent.
+2. Update the group's `version` in `release-groups.json` to the desired version
+3. Run `pnpm version:bump` to update the version in the `package.json` of every package in the group
+4. Push the changes to a new PR
+5. Merge the PR
 
 Several groups can be released by the same PR; each group gets its own tag and publish run.
+
+For a release from a branch other than `main`, commit the version and changelog
+changes, then create the tags with `node scripts/version.ts tag <group>` and
+push them manually. If releasing both groups, push the `default` tag first and
+wait for its npm publish to succeed before pushing the `keyhive` tag. Keyhive's
+`workspace:*` dependencies on Repo and the Subduction backend resolve to the
+exact versions from the tagged commit.

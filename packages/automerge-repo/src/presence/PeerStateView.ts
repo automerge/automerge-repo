@@ -1,4 +1,9 @@
-import { PeerState, PeerStatesValue, PresenceState } from "./types.js"
+import {
+  PeerSource,
+  PeerState,
+  PeerStatesValue,
+  PresenceState,
+} from "./types.js"
 
 export type GetStatesOpts<State extends PresenceState, SummaryState> = {
   /**
@@ -17,7 +22,7 @@ export type GetStatesOpts<State extends PresenceState, SummaryState> = {
    * Function to summarize the presence activity from several different peers in
    * a group.
    *
-   * @param states states of all peers in a group, as grouped by {@param keyFn}
+   * @param states states of all peers in a group, as grouped by `groupingFn`
    * @returns a value summarizing presence for this group
    */
   summaryFn?: (states: PeerState<State>[]) => SummaryState
@@ -34,8 +39,9 @@ export class PeerStateView<State extends PresenceState> {
   }
 
   /**
-   * Get the presence state of all peers. By default, each peer is its own
-   * group, but presence activity can be aggregated by arbitrary criteria.
+   * Get the presence state of all peers. By default, each peer (one publishing
+   * Repo, see {@link originIdentity}) is its own group, but presence activity
+   * can be aggregated by arbitrary criteria, e.g. {@link senderIdentity}.
    *
    * @param opts
    * @returns presence state for all groups
@@ -43,7 +49,7 @@ export class PeerStateView<State extends PresenceState> {
   getStates<SummaryState = PeerState<State>>(
     opts?: GetStatesOpts<State, SummaryState>
   ) {
-    const groupingFn = opts?.groupingFn ?? peerIdentity
+    const groupingFn = opts?.groupingFn ?? originIdentity
     const summaryFn =
       opts?.summaryFn ??
       (getLastActivePeer as (states: PeerState<State>[]) => SummaryState)
@@ -70,15 +76,41 @@ export class PeerStateView<State extends PresenceState> {
 }
 
 /**
- * Get the peerId of this peer.
+ * The opaque key of a publishing Repo's entry in {@link PeerStateView.value}.
+ * A Repo is its authenticated sender together with its claimed origin ID, so
+ * the same origin ID from two senders gives two entries.
+ *
+ * @param source the entry's sender and origin
+ * @returns the entry's key
+ */
+export function peerStateKey({ senderId, originId }: PeerSource): string {
+  return `${senderId}/${originId}`
+}
+
+/**
+ * Get the publishing Repo of this peer: one entry per Repo, e.g. per tab.
+ * Identifies the Repo by its sender and origin ID, as {@link peerStateKey}.
  *
  * @param peer
- * @returns peer id
+ * @returns the Repo's key
  */
-export function peerIdentity<State extends PresenceState>(
+export function originIdentity<State extends PresenceState>(
   peer: PeerState<State>
 ) {
-  return peer.peerId
+  return peerStateKey(peer)
+}
+
+/**
+ * Get the authenticated sender of this peer, which several Repos (e.g. tabs
+ * sharing a signer) may share. What a sender stands for depends on the backend.
+ *
+ * @param peer
+ * @returns sender id
+ */
+export function senderIdentity<State extends PresenceState>(
+  peer: PeerState<State>
+) {
+  return peer.senderId
 }
 
 /**

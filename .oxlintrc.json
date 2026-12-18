@@ -6,16 +6,13 @@
   },
   "ignorePatterns": [
     "**/dist/**",
+    "**/browser-benchmark/results/**",
+    "**/browser-benchmark/public/fixtures/**",
     "**/.svelte-kit/**",
-    "examples/**",
     "**/test/**",
     "**/*.d.ts",
     "**/*.config.ts",
-    "**/fuzz/**",
-    "**/testSetup.ts",
-    "playwright.base.ts",
-    "packages/create-vite-app/**",
-    "packages/create-repo-node-app/**"
+    "**/testSetup.ts"
   ],
   "rules": {
     "no-restricted-imports": [
@@ -36,9 +33,30 @@
               "@automerge/automerge-repo",
               "@automerge/automerge-repo/*",
               "!@automerge/automerge-repo/slim",
-              "!@automerge/automerge-repo/slim/*"
+              "!@automerge/automerge-repo/slim/*",
+              "!@automerge/automerge-repo/sedimentree",
+              "!@automerge/automerge-repo/sedimentree/*"
             ],
             "message": "Import from @automerge/automerge-repo/slim instead of @automerge/automerge-repo"
+          },
+          {
+            "group": [
+              "@automerge/subduction",
+              "@automerge/subduction/*",
+              "!@automerge/subduction/slim",
+              "!@automerge/subduction/slim/*"
+            ],
+            "message": "Import from @automerge/subduction/slim instead of @automerge/subduction"
+          },
+          {
+            "group": [
+              "@automerge/automerge-repo-subduction",
+              "@automerge/automerge-repo-subduction/*",
+              "!@automerge/automerge-repo-subduction/slim",
+              "!@automerge/automerge-repo-subduction/slim/*",
+              "!@automerge/automerge-repo-subduction/helpers/*"
+            ],
+            "message": "Import from @automerge/automerge-repo-subduction/slim instead of @automerge/automerge-repo-subduction"
           }
         ]
       }
@@ -68,16 +86,5 @@
   },
   "options": {
     "typeAware": true
-  },
-  "overrides": [
-    {
-      "files": [
-        "packages/automerge-react/**",
-        "packages/automerge-vanillajs/**"
-      ],
-      "rules": {
-        "no-restricted-imports": "off"
-      }
-    }
-  ]
+  }
 }

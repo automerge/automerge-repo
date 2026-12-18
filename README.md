@@ -1,56 +1,49 @@
 # Automerge Repo
 
-Automerge Repo is a wrapper for the [Automerge](https://github.com/automerge/automerge) CRDT library
-which provides facilities to support working with many documents at once, as well as pluggable
-networking and storage.
+Automerge Repo manages many [Automerge](https://github.com/automerge/automerge)
+documents at once, with pluggable persistence and synchronization.
 
-## Getting started
+```sh
+npm install @automerge/automerge-repo @automerge/automerge-repo-subduction
+```
 
-After cloning this repo, run `pnpm install` and `pnpm build`.
+If you're upgrading from v2, see [what changed from
+v2](./packages/automerge-repo/README.md#changes-from-v2) and the
+[changelog](./CHANGELOG.md). Storage and networking are now managed by
+[Subduction](./packages/automerge-repo-subduction/).
 
-This is a monorepo containing the following packages:
+## Packages
 
-- [automerge-repo](/packages/automerge-repo/): The core library. Handles dispatch of events and
-  provides shared functionality such as deciding which peers to connect to or when to write data out
-  to storage. Start here.
+- [automerge-repo](./packages/automerge-repo/): The core `Repo` and `DocHandle`. Start here.
 
-#### Demos / Example Code
+#### Subduction backend
 
-- [automerge-repo-demo-todo](/examples/react-todo/): A React-based to-do list.
-- [automerge-repo-demo-counter](/examples/react-counter/): A React-based demonstration
-  application.
-- [automerge-repo-demo-counter-svelte](/examples/svelte-counter/): A Svelte-based
-  example project.
-- [sync-server](/examples/sync-server): A very simple sync server which the other examples can use
-  - Please note this is different from [automerge-repo-sync-server](https://github.com/automerge/automerge-repo-sync-server)
+- [automerge-repo-subduction](./packages/automerge-repo-subduction/): The backend.
+- [automerge-repo-subduction-storage-indexeddb](./packages/automerge-repo-subduction-storage-indexeddb/):
+  Browser storage.
+- [automerge-repo-subduction-storage-sqlite](./packages/automerge-repo-subduction-storage-sqlite/):
+  SQLite storage for Node.js.
+- [automerge-repo-subduction-network-messagechannel](./packages/automerge-repo-subduction-network-messagechannel/):
+  MessageChannel connections between browser windows and workers.
+- [automerge-repo-subduction-network-websocket](./packages/automerge-repo-subduction-network-websocket/):
+  WebSocket client.
 
-#### Front-end adapters
+#### Front-end bindings
 
-- [automerge-repo-react-hooks](/packages/automerge-repo-react-hooks/): Example hooks for use with
-  React.
-- [automerge-repo-svelte-store](/packages/automerge-repo-svelte-store/): A custom store for use with
-  Svelte.
-- [automerge-repo-solid-primitives](/packages/automerge-repo-solid-primitives/): Primitives for use with
-  Solid JS.
+- [automerge-repo-react-hooks](./packages/automerge-repo-react-hooks/): React hooks.
+- [automerge-repo-svelte-store](./packages/automerge-repo-svelte-store/): Svelte stores.
+- [automerge-repo-solid-primitives](./packages/automerge-repo-solid-primitives/): Solid primitives.
+- [automerge-react](./packages/automerge-react/): Repo and React hooks in one package.
 
-#### Storage adapters
+#### Examples
 
-- [automerge-repo-storage-indexeddb](/packages/automerge-repo-storage-indexeddb/): A storage
-  adapter to persist data in a browser.
-- [automerge-repo-storage-nodefs](/packages/automerge-repo-storage-nodefs/): A storage adapter to
-  write changes to the filesystem.
+- [react-todo](./examples/react-todo/): A React to-do list synced through Subduction.
 
-#### Network adapters
+## Development
 
-- [automerge-repo-network-websocket](/packages/automerge-repo-network-websocket/): Network adapters
-  for both sides of a client/server configuration over websocket.
-- [automerge-repo-network-messagechannel](/packages/automerge-repo-network-messagechannel/): A
-  network adapter that uses the [MessageChannel
-  API](https://developer.mozilla.org/en-US/docs/Web/API/MessageChannel) to communicate between tabs.
-- [automerge-repo-network-broadcastchannel](/packages/automerge-repo-network-broadcastchannel/):
-  Likely only useful for experimentation, but allows simple (inefficient) tab-to-tab data
-  synchronization.
-
-Please note that a reference sync-server peer which demonstrates the use of
-[automerge-repo-network-websocket](/packages/automerge-repo-network-websocket/)
-is available at [automerge-repo-sync-server](https://github.com/automerge/automerge-repo-sync-server) (this is different from [sync-server](/examples/sync-server)).
+```sh
+pnpm install
+pnpm build
+pnpm test
+pnpm --filter @automerge/automerge-repo-demo-todo dev # react-todo against the hosted Subduction server
+```
