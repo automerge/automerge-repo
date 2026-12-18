@@ -5,6 +5,8 @@ see the [Repo changelog](../../CHANGELOG.md).
 
 ## [Unreleased]
 
+## [0.9.0-alpha.3] - 2026-12-18
+
 ### Breaking
 
 - Changed `KeyhiveBackend.signer(id?)` to return `Signer | undefined`: the
@@ -12,6 +14,16 @@ see the [Repo changelog](../../CHANGELOG.md).
   the inner Subduction backend, which signs no documents.
 - Repo now signs Keyhive documents. Previously unsigned history cannot be
   loaded into a signed document. Zero-suffixed IDs remain unsigned.
+
+### Changed
+
+- Updated dependencies to `@automerge/automerge-repo@3.0.0`,
+  `@automerge/automerge-repo-subduction@3.0.0`,
+  `@automerge/subduction@0.29.0-automerge-repo-niceties.3`, and
+  `@keyhive/keyhive@0.11.0`.
+- Delegated `eventsForAgent` to Keyhive's `cachedEventsForAgent`.
+- Made `KeyhiveBackend.load()` options and `storage` optional (defaulting to
+  `MemoryStorageAdapter`).
 
 ## [0.9.0-alpha.2] - 2026-12-14
 
@@ -52,7 +64,8 @@ First independent release of `@automerge/automerge-repo-keyhive` for Repo v3.
 It provides a `KeyhiveBackend` for access control and end-to-end encryption
 and depends on Automerge Repo and its Subduction backend at `3.0.0-beta.1`.
 
-[Unreleased]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.2...HEAD
+[Unreleased]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.3...HEAD
+[0.9.0-alpha.3]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.2...keyhive-v0.9.0-alpha.3
 [0.9.0-alpha.2]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.1...keyhive-v0.9.0-alpha.2
 [0.9.0-alpha.1]: https://github.com/automerge/automerge-repo/compare/keyhive-v0.9.0-alpha.0...keyhive-v0.9.0-alpha.1
 [0.9.0-alpha.0]: https://github.com/automerge/automerge-repo/releases/tag/keyhive-v0.9.0-alpha.0
