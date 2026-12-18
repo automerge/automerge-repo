@@ -84,7 +84,8 @@ describe("metadata-first extraction", () => {
       expect(deeper?.level).toBe(2)
       expect(deeper?.members).toContain(ids[0])
       expect(sibling?.level).toBe(1)
-      expect(sibling?.boundary).toEqual(order[1] === h ? [ids[0]] : [])
+      // Fragment membership is now independent of arrival order.
+      expect(sibling?.boundary).toEqual([ids[0]])
       const covering = extractRecords(doc)
       expect(
         covering.some(r => r.kind === "fragment" && r.head === ids[1])

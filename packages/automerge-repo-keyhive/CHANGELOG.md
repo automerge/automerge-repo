@@ -10,6 +10,8 @@ see the [Repo changelog](../../CHANGELOG.md).
 - Changed `KeyhiveBackend.signer(id?)` to return `Signer | undefined`: the
   keyhive key, or `undefined` for a zero-suffixed ID. It no longer comes from
   the inner Subduction backend, which signs no documents.
+- Repo now signs Keyhive documents. Previously unsigned history cannot be
+  loaded into a signed document. Zero-suffixed IDs remain unsigned.
 
 ## [0.9.0-alpha.2] - 2026-12-14
 

@@ -219,6 +219,31 @@ openUrl(url) {
   `repo.delete(url, { docType })`, `parseDocumentUrl(url, docType)`,
   `isValidDocumentUrl(url, docType)` and `interpretAsDocumentId(url, docType)`.
 
+## Signing history
+
+When the backend supplies a document signer, Repo requires your type to
+implement `signing`. Use `context.verifyingKey` in `create` and on the first
+`apply` to construct a state that verifies incoming records and attributes new
+edits to this replica's Ed25519 public key. If the key is absent, Repo won't
+call the signing methods.
+
+A local edit is visible immediately, but it may not be ready to store.
+`signing.requests(state)` returns all the messages needed to publish the
+current local edits. Return owned bytes: the document can change again while
+the backend signs them. Repo calls `signing.insert(state, signatures)` on the
+**latest** state with the messages and their signatures, in request order.
+Verify the signatures and return the resulting state. If insertion only partly
+succeeds, return both the updated state and an `error`. Repo adopts the state
+but rejects the write. Once the last batch finishes,
+`signing.hasUnpublishedChanges(state)` must be false.
+
+Repo runs `prepareRecordsSince` around both the edit and signature insertion.
+Extract only records ready for other replicas to verify. For example, Automerge
+captures the published heads before each operation: an edit can move the
+visible heads without producing a record, and inserting signatures can publish
+records without moving the visible heads. Incoming records are already stored;
+applying them neither schedules signing nor writes them back.
+
 ## Rules and restrictions
 
 - **Schemes and URL checks.** A scheme must start with a lowercase letter

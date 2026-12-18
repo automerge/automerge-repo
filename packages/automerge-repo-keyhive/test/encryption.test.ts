@@ -10,7 +10,7 @@ import { ChangeId, Keyhive, Power } from "@keyhive/keyhive/slim"
 import { describe, expect, it, vi } from "vitest"
 import { recordRef } from "../src/DocumentRefs.js"
 import { uint8ArrayToHex } from "../src/utilities.js"
-import { createPeer, unseenCommit, type TestPeer } from "./helpers.js"
+import { createPeer, publish, unseenCommit, type TestPeer } from "./helpers.js"
 
 interface Note {
   text: string
@@ -70,7 +70,9 @@ describe("KeyhiveBackend persistence", () => {
     vi.spyOn(writer.keyhive, "tryEncrypt").mockRejectedValue(
       new Error("no access yet")
     )
-    void writer.backend.store(id, [unseenCommit(handle.doc())]).catch(() => {})
+    void writer.backend
+      .store(id, [await unseenCommit(writer, handle.fullDoc())])
+      .catch(() => {})
     const flushed = vi.spyOn(writer.inner, "flush")
 
     await expect(writer.backend.flush()).rejects.toMatchObject({
@@ -90,7 +92,7 @@ describe("KeyhiveBackend persistence", () => {
     )
     let settled = false
     const stored = writer.backend
-      .store(id, [unseenCommit(handle.doc())])
+      .store(id, [await unseenCommit(writer, handle.fullDoc())])
       .finally(() => (settled = true))
 
     await expect(writer.backend.flush([id])).rejects.toMatchObject({
@@ -112,7 +114,7 @@ describe("KeyhiveBackend persistence", () => {
     )
 
     await expect(
-      writer.backend.store(id, [unseenCommit(handle.doc())])
+      writer.backend.store(id, [await unseenCommit(writer, handle.fullDoc())])
     ).rejects.toThrow("disk full")
     await repo.shutdown()
   })
@@ -127,7 +129,7 @@ describe("KeyhiveBackend persistence", () => {
     )
 
     await expect(
-      writer.backend.store(id, [unseenCommit(handle.doc())])
+      writer.backend.store(id, [await unseenCommit(writer, handle.fullDoc())])
     ).rejects.toThrow("read failed")
     await repo.shutdown()
   })
@@ -137,7 +139,10 @@ describe("KeyhiveBackend persistence", () => {
     const repo = new Repo({ backend: writer.backend })
     const handle = await repo.create<Note>({ text: "first" })
     const id = sedimentreeId(parseAutomergeUrl(handle.url).binaryDocumentId)
-    const record = { ...unseenCommit(handle.doc()), blob: new Uint8Array() }
+    const record = {
+      ...(await unseenCommit(writer, handle.fullDoc())),
+      blob: new Uint8Array(),
+    }
 
     await expect(writer.backend.store(id, [record])).rejects.toMatchObject({
       code: "invalid-record",
@@ -214,7 +219,10 @@ describe("KeyhiveBackend content refs", () => {
     await repo.flush()
     let doc = A.clone(handle.doc()!)
     const head = () => commitId(A.getHeads(doc)[0])
-    while (!isBoundary(head())) doc = A.change(doc, d => void (d.text += "x"))
+    do {
+      doc = A.change(doc, d => void (d.text += "x"))
+    } while (!isBoundary(head()))
+    doc = await publish(writer, doc)
     const [fragment] = extractFragments(doc, [head()]).records
     const id = sedimentreeId(parseAutomergeUrl(handle.url).binaryDocumentId)
     return { repo, id, doc, fragment }
@@ -255,7 +263,10 @@ describe("KeyhiveBackend content refs", () => {
     const ref = recordRef(fragment)
     let refusing = true
     const refs = encryptions(writer, r => refusing && r !== ref)
-    const first = writer.backend.store(id, [fragment, unseenCommit(doc)])
+    const first = writer.backend.store(id, [
+      fragment,
+      await unseenCommit(writer, doc),
+    ])
     const second = writer.backend.store(id, [fragment])
     await writer.backend.keyhive().queue.run(async () => {})
 

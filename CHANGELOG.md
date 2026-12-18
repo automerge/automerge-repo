@@ -13,7 +13,10 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 - Custom document types now implement `prepareRecordsSince(before?)` instead of
   `recordsSince(state, heads)`. It captures what the type needs before a local
   mutation and returns a function that extracts new records afterwards.
-  Without `before`, the function extracts the whole applied history.
+  Without `before`, the function extracts the whole published history.
+- Repo now requires a signing-capable document type when the backend supplies
+  a document signer. Automerge uses the experimental attestation APIs in
+  `3.6.0-alpha.2`. Signed and unsigned histories cannot be mixed.
 
 ## [3.0.0-rc.2] - 2026-12-16
 

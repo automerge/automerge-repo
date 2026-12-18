@@ -1,4 +1,4 @@
-import { Repo } from "@automerge/automerge-repo"
+import { Repo, parseAutomergeUrl } from "@automerge/automerge-repo"
 import {
   mintDocumentId,
   sedimentreeId,
@@ -6,7 +6,7 @@ import {
 import { createMemorySigner } from "@automerge/subduction/slim"
 import { expect, it, vi } from "vitest"
 import { innerBackend } from "../src/KeyhiveBackend.js"
-import { createPeer } from "./helpers.js"
+import { createPeer, unseenCommit } from "./helpers.js"
 
 it("rejects a signing key that is not the stored keyhive's", async () => {
   const { backend, storage } = await createPeer()
@@ -61,12 +61,18 @@ it("registers and removes network adapters without exposing the inner backend", 
 it("passes a burst of stores to Subduction in a few batches", async () => {
   const peer = await createPeer()
   const repo = new Repo({ backend: peer.backend })
-  const handle = await repo.create<{ n: number }>({ n: 0 })
-  await repo.flush()
-  const store = vi.spyOn(innerBackend(peer.backend), "store")
+  const handle = await repo.create({ text: "start" })
+  const id = sedimentreeId(parseAutomergeUrl(handle.url).binaryDocumentId)
+  // Submit individual stores directly: Repo itself batches signatures and
+  // may publish many edits in one fragment.
   const edits = 100
-  for (let i = 0; i < edits; i++) handle.change(doc => void (doc.n = i))
-  await repo.flush()
+  const commits = await Promise.all(
+    Array.from({ length: edits }, (_, i) =>
+      unseenCommit(peer, handle.fullDoc(), String(i))
+    )
+  )
+  const store = vi.spyOn(innerBackend(peer.backend), "store")
+  await Promise.all(commits.map(commit => peer.backend.store(id, [commit])))
   const stored = store.mock.calls.flatMap(([, records]) => [...records])
   expect(stored.length).toBeGreaterThanOrEqual(edits)
   expect(store.mock.calls.length).toBeLessThan(edits / 10)

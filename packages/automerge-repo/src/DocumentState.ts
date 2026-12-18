@@ -15,7 +15,14 @@ import { RootQuery } from "./DocumentQuery.js"
 import type { Document } from "./Document.js"
 import type { RecordBatch } from "./sedimentree/index.js"
 import type { ExtensionContext } from "./sedimentree/extension.js"
-import type { AnyDocType, DocTypeContext } from "./DocType.js"
+import type {
+  AnyDocType,
+  DocTypeContext,
+  Signing,
+  SignedRequest,
+} from "./DocType.js"
+import type { Attestation } from "./Attestation.js"
+import { SignedWrites } from "./SignedWrites.js"
 import type { Handle } from "./Handle.js"
 import { automerge } from "./automerge/docType.js"
 
@@ -51,6 +58,7 @@ export class DocumentState {
   /** Owns readiness. */
   readonly query: RootQuery<any>
   readonly #owner: Owner
+  readonly #signed?: SignedWrites
 
   /** No state (`undefined`) until storage, peer history, or a caller needs
    * one. Any other value, even `null` or `0`, is a state. */
@@ -84,13 +92,20 @@ export class DocumentState {
   #viewCache = new WeakValueMap<string, object>()
 
   /** The owner is only stored here, not called, so it may still be constructing. */
-  constructor(documentId: DocumentId, owner: Owner, initial?: unknown) {
+  constructor(
+    documentId: DocumentId,
+    owner: Owner,
+    initial?: unknown,
+    attestation?: Attestation
+  ) {
     this.documentId = documentId
     this.#owner = owner
     this.#current = initial
     this.docType = owner.docType ?? automerge
+    if (attestation) this.#signed = new SignedWrites(this, attestation)
     this.context = {
       documentId,
+      verifyingKey: attestation?.verifyingKey,
       repoId: owner.repoId ?? ("" as RepoId),
     }
     this.log = makeLogger(`automerge-repo:doc:${documentId.slice(0, 5)}`)
@@ -112,7 +127,7 @@ export class DocumentState {
   /** The doc type's current state, made empty on first need. */
   get current(): unknown {
     if (this.#current === undefined)
-      this.#current = this.docType.apply(undefined, [])
+      this.#current = this.docType.apply(undefined, [], this.context)
     return this.#current
   }
 
@@ -254,6 +269,31 @@ export class DocumentState {
     return this.#adopt(before, beforeHeads, after, adoption)
   }
 
+  /** A barrier for submission of accepted edits, not their durability. */
+  get signing(): Promise<void> | undefined {
+    return this.#signed?.submitted
+  }
+
+  /** Finish an accepted write even after close, but never after deletion.
+   * The document may have advanced while the signer was working. */
+  insertSignatures(
+    signing: Signing<any>,
+    signatures: SignedRequest[]
+  ): Promise<void> {
+    if (this.deleted) throw new Error("Document is deleted")
+    if (this.writeFailure) throw this.writeFailure.error
+    const before = this.current
+    const beforeHeads = this.docType.heads(before)
+    const changes = this.docType.prepareRecordsSince(before)
+    const { state, error } = signing.insert(before, signatures)
+    const stored = this.#adopt(before, beforeHeads, state, {
+      changes,
+      signatures: true,
+    })
+    if (error) throw error
+    return stored
+  }
+
   /** Adopt the first loaded state without making an empty one first. */
   applyLoaded(after: unknown): Promise<void> {
     if (this.deleted) throw new Error("Document is deleted")
@@ -289,6 +329,7 @@ export class DocumentState {
           incoming?: false
           changes: (after: unknown) => RecordBatch
           compact?: boolean
+          signatures?: boolean
         }
   ): Promise<void> {
     // Always adopt the new state even when heads are unchanged: a type with
@@ -296,14 +337,16 @@ export class DocumentState {
     // matches for subsequent mutations.
     this.#current = after
     const afterHeads = this.docType.heads(after)
-    const stored =
-      options.incoming || before === undefined
-        ? Promise.resolve()
-        : this.#owner.commit(options.changes, after, {
-            compact: options.compact,
-          })
+    let stored = Promise.resolve()
+    if (!options.incoming) {
+      stored = this.#owner.commit(options.changes, after, {
+        compact: options.compact,
+      })
+      if (this.#signed && !options.signatures)
+        stored = this.#signed.enqueue(stored)
+    }
     void stored.catch(() => {})
-    if (arraysAreEqual(beforeHeads, afterHeads)) return stored
+    if (this.closed || arraysAreEqual(beforeHeads, afterHeads)) return stored
     const change: StateChange = { before, beforeHeads, after, afterHeads }
     this.#events.push(() => {
       // Heads are document-level: the payload is the whole document's value.

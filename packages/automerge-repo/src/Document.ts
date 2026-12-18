@@ -1,6 +1,7 @@
 import type { AnyHandleKind, DocHandle } from "./types/DocHandle.js"
 import type { Handle as BaseHandle } from "./Handle.js"
 import { DocumentState } from "./DocumentState.js"
+import type { Attestation } from "./Attestation.js"
 import type { RootQuery } from "./DocumentQuery.js"
 import type { DocumentId, RepoId } from "./types.js"
 import {
@@ -55,12 +56,12 @@ function whenIdle(run: () => void): () => void {
 
 /**
  * Per-document backend consumer: owns the session, applies its events to the
- * CRDT and verifies readiness markers. Each edit is stored at once, without
- * ordering or batching; the backend owns those, durability, the flush barrier
- * and deletion fences. A failed store is not retried: the document stops
- * accepting local edits, and Repo reports the failure on every later flush.
+ * CRDT and verifies readiness markers. Published records are submitted at
+ * once; the backend owns ordering, durability, the flush barrier and deletion
+ * fences. A signing or store failure stops local edits and is reported on
+ * every later flush.
  *
- * Edits are stored as loose commits. Each writer compacts the boundary commits
+ * For loose commits, each writer compacts the boundary commits
  * (which head a fragment) it stores; others receive its fragments. Boundaries
  * the initial load finds with no covering fragment, e.g. after a crash, are
  * also due. Once one is due, a jittered timer per document waits for an idle
@@ -103,10 +104,11 @@ export class Document {
     /** The handle class built for the type and the backend's extensions. */
     readonly Handle?: typeof BaseHandle,
     /** How the document is stored, read and changed. */
-    readonly docType: AnyDocType = automerge
+    readonly docType: AnyDocType = automerge,
+    attestation?: Attestation
   ) {
     this.#created = initial !== undefined
-    this.state = new DocumentState(documentId, this, initial)
+    this.state = new DocumentState(documentId, this, initial, attestation)
     const session = () => (this.state.closed ? undefined : this.#session)
     this.extensionContext = {
       documentId,
@@ -191,8 +193,8 @@ export class Document {
 
   // -- Writes --
 
-  /** Store new changes as loose commits, capturing them synchronously before
-   * reentrant listeners run. Boundaries among them are compacted later, or
+  /** Capture published records synchronously before reentrant listeners
+   * run. Loose boundary commits are compacted later, or
    * with `compact` (merges and imports) bundled into this batch. */
   commit(
     changes: (after: unknown) => RecordBatch,
@@ -409,7 +411,7 @@ export class Document {
         const unknown = this.#unknown(event.records)
         if (unknown.length) {
           void this.state.applyMutation(
-            current => this.docType.apply(current, unknown),
+            current => this.docType.apply(current, unknown, this.state.context),
             { incoming: true }
           )
         }
@@ -496,12 +498,13 @@ export class Document {
     const current = this.state.peek()
     if (current === undefined) {
       // The first scan can become the document directly.
-      const next = this.docType.apply(undefined, unknown)
+      const next = this.docType.apply(undefined, unknown, this.state.context)
       void this.state.applyLoaded(next)
     } else {
-      void this.state.applyMutation(doc => this.docType.apply(doc, unknown), {
-        incoming: true,
-      })
+      void this.state.applyMutation(
+        doc => this.docType.apply(doc, unknown, this.state.context),
+        { incoming: true }
+      )
     }
   }
 

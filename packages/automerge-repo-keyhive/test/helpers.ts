@@ -2,6 +2,7 @@ import * as A from "@automerge/automerge"
 import type { AutomergeUrl, DocHandle, Repo } from "@automerge/automerge-repo"
 import {
   commitId,
+  isBoundary,
   type LooseCommitRecord,
 } from "@automerge/automerge-repo/sedimentree"
 // Initializes Subduction's wasm module, which the backend uses through `slim`.
@@ -94,21 +95,39 @@ export function whenReady<T>(
   })
 }
 
-/** A commit record setting `text` in `doc`, which its Repo has not seen. */
-export function unseenCommit(
+/** Sign edits made outside Repo so the fixtures carry real proofs. */
+export async function publish<T>(peer: TestPeer, doc: A.Doc<T>) {
+  const inputs = await Promise.all(
+    A.signingRequests(doc).map(async ({ message }) => ({
+      message,
+      signature: await peer.signer.sign(message),
+    }))
+  )
+  const result = A.insertSignatures(doc, inputs)
+  if (A.hasUnpublishedChanges(result.doc))
+    throw new Error("Fixture did not publish all changes")
+  return result.doc
+}
+
+/** A loose commit setting `text` in `doc`, which its Repo has not seen. */
+export async function unseenCommit(
+  peer: TestPeer,
   doc: A.Doc<{ text: string }>,
   text = "unseen"
-): LooseCommitRecord {
-  const next = A.change(A.clone(doc), note => {
-    note.text = text
-  })
-  const blob = A.getLastLocalChange(next)!
-  const change = A.decodeChange(blob)
+): Promise<LooseCommitRecord> {
+  // A boundary would be exported as a fragment, not a loose commit.
+  let next
+  do {
+    next = A.change(A.clone(doc), note => {
+      note.text = text
+    })
+  } while (isBoundary(commitId(A.getHeads(next)[0])))
+  const [change] = A.getCommitsSince(await publish(peer, next), A.getHeads(doc))
   return {
     kind: "commit",
-    id: commitId(change.hash),
-    parents: change.deps.map(commitId).sort(),
-    blob,
+    id: commitId(change.head),
+    parents: change.parents.map(commitId).sort(),
+    blob: change.bytes,
   }
 }
 
