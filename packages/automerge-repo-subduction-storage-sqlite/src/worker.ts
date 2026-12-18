@@ -4,11 +4,12 @@ import { dirname } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { parentPort, workerData } from "node:worker_threads"
 
-export type Request =
-  | {
-      [K in keyof StorageAdapter]: [K, ...Parameters<StorageAdapter[K]>]
-    }[keyof StorageAdapter]
-  | ["close"]
+export type Request = {
+  [K in keyof Required<StorageAdapter>]: [
+    K,
+    ...Parameters<NonNullable<StorageAdapter[K]>>,
+  ]
+}[keyof StorageAdapter]
 export type Reply = { result: unknown } | { error: unknown }
 
 const BUSY_TIMEOUT_MS = 5000
