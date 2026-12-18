@@ -10,8 +10,6 @@ import { IndexedDBStorageAdapter } from "@automerge/automerge-repo-subduction-st
 
 const storage = new IndexedDBStorageAdapter()
 const backend = new SubductionBackend({ storage })
-// ... after repo.shutdown() (which closes the backend):
-await storage.close()
 ```
 
 It uses the `automerge-repo-subduction` database and `bytes` object store; pass

@@ -53,7 +53,7 @@ version of Subduction that the backend uses.
 - The backend starts the adapters in `network` at construction. `close()` removes all remaining adapters, including ones added later.
 - The in-memory signer and `DummySubductionStorageAdapter` do not survive restart. Inject a
   persistent signer if peer identity must.
-- Shut down in order: `repo.shutdown()` (which closes the backend), then `storage.close()`. If using the backend without a Repo, call `backend.close()` before `storage.close()`.
+- `repo.shutdown()` closes the backend, and `backend.close()` closes its storage adapter (if the adapter has `close()`) once accepted writes have settled. Storage close failures make `backend.close()` reject.
 
 ## Browsers
 
