@@ -8,7 +8,7 @@ For v2 and earlier releases, see [GitHub Releases](https://github.com/automerge/
 
 ## [Unreleased]
 
-## [3.0.0]
+## [3.0.0] - 2026-12-18
 
 Automerge Repo v3, built around a unified Sedimentree backend interface and the
 Subduction backend.
