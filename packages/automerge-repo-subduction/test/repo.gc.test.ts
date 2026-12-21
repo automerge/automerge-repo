@@ -1,9 +1,15 @@
 // Fullfat initializes the native runtime borrowed by the backend's slim import.
 import * as N from "@automerge/subduction"
-import { Repo, type DocHandle, type PeerId } from "@automerge/automerge-repo"
-import { afterEach, describe, expect, it } from "vitest"
+import {
+  Repo,
+  documentIdToBinary,
+  type DocHandle,
+  type PeerId,
+} from "@automerge/automerge-repo"
+import { sedimentreeId } from "@automerge/automerge-repo/sedimentree"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { SubductionBackend } from "../src/index.js"
-import { TestStore } from "./storage.js"
+import { TestStore, storedRecords } from "./storage.js"
 import { RepoTransport } from "./repoTransport.js"
 import { connectBackends } from "./transport.js"
 import {
@@ -17,6 +23,7 @@ const describeGC = gcAvailable ? describe : describe.skip
 type Peer = {
   repo: Repo
   backend: SubductionBackend
+  storage: TestStore
   sessions: ReturnType<typeof trackSessions>
 }
 
@@ -60,8 +67,9 @@ describeGC("Subduction Repo release of documents served to peers", () => {
     const signer = N.createMemorySigner(
       new Uint8Array(32).fill(peers.length + 1)
     )
+    const storage = new TestStore()
     const backend = new SubductionBackend({
-      storage: new TestStore(),
+      storage,
       signer,
       syncTimeoutMilliseconds: 1000,
     })
@@ -69,7 +77,7 @@ describeGC("Subduction Repo release of documents served to peers", () => {
     const sessions = trackSessions(
       backend as unknown as Parameters<typeof trackSessions>[0]
     )
-    const result = { repo: new Repo({ backend }), backend, sessions }
+    const result = { repo: new Repo({ backend }), backend, storage, sessions }
     peers.push(result)
     return result
   }
@@ -78,6 +86,7 @@ describeGC("Subduction Repo release of documents served to peers", () => {
     const pair = RepoTransport.pair()
     wires.push(...pair)
     await connectBackends(a.backend, b.backend, pair)
+    return pair
   }
 
   afterEach(async () => {
@@ -133,5 +142,43 @@ describeGC("Subduction Repo release of documents served to peers", () => {
     })
     await received
     expect(viewerHandle.doc()).toEqual({ n: 1 })
+  }, 20000)
+
+  it("sends an edit made offline on reconnect after its handle is dropped", async () => {
+    const editor = peer()
+    const server = peer()
+    const wire = await connect(editor, server)
+
+    const { url, documentId, tree } = await (async () => {
+      const handle = await editor.repo.create<{ n: number }>({ n: 0 })
+      await acknowledged(handle, server.backend.peerId)
+      return {
+        url: handle.url,
+        documentId: handle.documentId,
+        tree: sedimentreeId(documentIdToBinary(handle.documentId)!),
+      }
+    })()
+    const commits = async () =>
+      (await storedRecords(server.storage, tree)).filter(
+        record => record.kind === "commit"
+      ).length
+    const before = await commits()
+
+    await wire[0].disconnect()
+    await (async () => {
+      const handle = await editor.repo.find<{ n: number }>(url)
+      await handle.change(d => {
+        d.n = 1
+      })
+    })()
+    await editor.repo.flush()
+    // Gives the editor's Repo the chance to release the document; the edit
+    // must reach the server either way.
+    await editor.sessions.released(documentId, 1000)
+
+    await connect(editor, server)
+    await vi.waitFor(async () => expect(await commits()).toBe(before + 1), {
+      timeout: 5000,
+    })
   }, 20000)
 })

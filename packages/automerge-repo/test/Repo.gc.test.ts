@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { Repo } from "../src/Repo.js"
 import { MemoryBackend } from "../src/sedimentree/memory/MemoryBackend.js"
+import { BackendError } from "../src/sedimentree/backend.js"
 import {
   generateAutomergeUrl,
   parseAutomergeUrl,
@@ -58,6 +59,28 @@ describeGC("Repo GC of dropped documents", () => {
     expect(await sessions.released(documentId)).toBe(true)
     expect(await waitForGC(stateProbe)).toBe(true)
   })
+
+  it.fails("releases every one of many dropped documents", async () => {
+    const { repo, sessions } = setup()
+    const documentIds: DocumentId[] = []
+
+    await (async () => {
+      for (let i = 0; i < 200; i++) {
+        const handle = await repo.create<{ count: number }>({ count: i })
+        await handle.change(d => {
+          d.count++
+        })
+        documentIds.push(handle.documentId)
+      }
+    })()
+
+    expect(
+      await waitForGC(
+        () => documentIds.every(id => sessions.open(id) === 0),
+        5000
+      )
+    ).toBe(true)
+  }, 10_000)
 
   it.fails("collects a document once root and sub-handles are all dropped", async () => {
     const { repo, sessions } = setup()
@@ -246,6 +269,35 @@ describeGC("Repo GC of lookups for missing documents", () => {
     expect(await sessions.released(documentId)).toBe(true)
   })
 
+  it.fails("releases a document a never-subscribed query() looked up once the query is dropped", async () => {
+    const { repo, sessions } = setup()
+    const { url, documentId } = missing()
+
+    ;(() => {
+      repo.query(url)
+    })()
+
+    expect(await sessions.released(documentId)).toBe(true)
+  })
+
+  it.fails("releases a document a query() did not find once it is unsubscribed", async () => {
+    const { repo, sessions } = setup()
+    const { url, documentId } = missing()
+
+    await (async () => {
+      const query = repo.query(url)
+      await new Promise<void>(resolve => {
+        const unsubscribe = query.subscribe(state => {
+          if (state.status !== "unavailable") return
+          queueMicrotask(unsubscribe)
+          resolve()
+        })
+      })
+    })()
+
+    expect(await sessions.released(documentId)).toBe(true)
+  })
+
   it.fails("a kept find() rejection does not keep the document loaded", async () => {
     const { repo, sessions } = setup()
     const { url, documentId } = missing()
@@ -352,6 +404,69 @@ describeGC("Repo retention after a failed save", () => {
     const { repo, stateProbe } = await failedSave()
     await repo.shutdown()
     expect(await waitForGC(stateProbe, 2000)).toBe(true)
+  })
+
+  it.fails("saves later changes once a retryable store failure clears", async () => {
+    let fail = false
+    const backend = new MemoryBackend({
+      beforeStore: () => {
+        if (fail) throw new BackendError("store", "io", "storage busy", true)
+      },
+    })
+    const { repo } = setup(backend)
+    const handle = await repo.create<TestDoc>({ foo: "v1" })
+    fail = true
+    await expect(
+      handle.change(d => {
+        d.foo = "v2"
+      })
+    ).rejects.toThrow("storage busy")
+    fail = false
+
+    await handle.change(d => {
+      d.foo = "v3"
+    })
+    await repo.flush()
+
+    const other = new Repo({ backend })
+    repos.push(other)
+    expect((await other.find<TestDoc>(handle.url)).doc()).toEqual({
+      foo: "v3",
+    })
+  })
+})
+
+describeGC("Repo release when closing a session fails", () => {
+  it.fails("find() after a failed close does not open a second session", async () => {
+    const backend = new MemoryBackend()
+    const open = backend.open.bind(backend)
+    let failNextClose = true
+    backend.open = id => {
+      const session = open(id)
+      const close = session.close.bind(session)
+      session.close = async () => {
+        if (!failNextClose) return close()
+        failNextClose = false
+        throw new Error("close failed")
+      }
+      return session
+    }
+    const { repo, sessions } = setup(backend)
+    let url!: AutomergeUrl
+    let documentId!: DocumentId
+
+    await (async () => {
+      const handle = await repo.create<TestDoc>({ foo: "v1" })
+      url = handle.url
+      documentId = handle.documentId
+    })()
+    await repo.flush()
+
+    expect(await waitForGC(() => sessions.closing(documentId) > 0)).toBe(true)
+
+    const again = await repo.find<TestDoc>(url)
+    expect(again.doc()).toEqual({ foo: "v1" })
+    expect(sessions.open(documentId)).toBe(1)
   })
 })
 
