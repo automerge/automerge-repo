@@ -11,6 +11,11 @@ allowBuilds:
   svelte-preprocess: true
 overrides:
   semver: ^7.5.2
+# vite-plugin-solid only resolves jest-dom's `vitest` entry, which jest-dom 8
+# keeps; its optional peer range has not caught up with vitest 5 yet.
+peerDependencyRules:
+  allowedVersions:
+    vite-plugin-solid>@testing-library/jest-dom: "8"
 # Supply-chain guard: wait 3 days (4320 minutes) after a version is published before
 # installing it, so a malicious or compromised release has time to be detected and
 # unpublished from the registry before it can land in our dependency tree.
@@ -29,13 +34,13 @@ catalog:
   "@automerge/subduction": 0.29.0-automerge-repo-niceties.3
   "@keyhive/keyhive": 0.11.0
   "@clack/prompts": ^1.7.0
-  "@testing-library/jest-dom": ^6.9.1
+  "@testing-library/jest-dom": ^8.0.0
   "@types/node": ^22.20.0
   "@types/react": ^19.2.17
   "@types/ws": ^8.18.1
   "@vitejs/plugin-react": ^6.0.3
-  "@vitest/coverage-v8": ^4.1.10
-  "@vitest/ui": ^4.1.10
+  "@vitest/coverage-v8": ^5.1.2
+  "@vitest/ui": ^5.1.2
   cbor-x: ^1.6.6
   debug: ^4.4.3
   eventemitter3: ^5.0.4
@@ -50,5 +55,5 @@ catalog:
   vite: ^8.1.3
   vite-plugin-dts: ^5.0.3
   vite-plugin-wasm: ^3.6.0
-  vitest: ^4.1.10
+  vitest: ^5.1.2
   ws: ^8.21.3
