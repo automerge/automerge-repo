@@ -277,12 +277,11 @@ describe("createDocumentProjection", () => {
       })
     })
 
-    return testEffect(async done => {
+    return testEffect(done => {
       h2.change(doc => (doc.key = "document-2"))
       expect(result()).toEqual(["value", "value"])
 
       h1.change(doc => (doc.key = "hello"))
-      await new Promise(resolve => setTimeout(resolve, 0))
       expect(result()).toEqual(["hello", "hello"])
 
       setChangingHandle(() => h2)
@@ -293,7 +292,6 @@ describe("createDocumentProjection", () => {
 
       setChangingHandle(h2)
       h2.change(doc => (doc.key = "world"))
-      await new Promise(resolve => setTimeout(resolve, 0))
       expect(result()).toEqual(["hello", "world"])
       done()
     })
