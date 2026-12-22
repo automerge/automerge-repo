@@ -173,7 +173,8 @@ describe("WeakValueMap — GC behavior", () => {
   // behaves as absent, so the caller recomputes. They deliberately don't
   // assert that the FinalizationRegistry pruned the backing entry — cleanup
   // callbacks are best-effort, so such an assertion would report test
-  // ordering rather than our behaviour.
+  // ordering rather than our behaviour. WeakValueMap.registry.test.ts covers
+  // the prune deterministically.
   itGC("evicts many entries when all values are dropped", async () => {
     const m = new WeakValueMap<number, Box>()
     const probes: WeakRef<Box>[] = []
