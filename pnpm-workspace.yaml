@@ -28,7 +28,6 @@ catalog:
   "@automerge/automerge": ^3.6.0
   "@automerge/subduction": 0.29.0-automerge-repo-niceties.3
   "@keyhive/keyhive": 0.11.0
-  "@clack/prompts": ^1.7.0
   "@testing-library/jest-dom": ^6.9.1
   "@types/node": ^22.20.0
   "@types/react": ^19.2.17
@@ -39,8 +38,6 @@ catalog:
   cbor-x: ^1.6.6
   debug: ^4.4.3
   eventemitter3: ^5.0.4
-  execa: ^9.6.1
-  portfinder: ^1.0.38
   react: ^19.2.7
   react-dom: ^19.2.7
   react-error-boundary: ^6.1.2
