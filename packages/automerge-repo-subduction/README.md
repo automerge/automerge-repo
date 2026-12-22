@@ -113,6 +113,11 @@ Multiple backends (each with its own adapter instance, since `backend.close()` c
 
 An adapter implements `StorageAdapter`.
 
+When the adapter rejects a write, the edit's `store` rejects, and neither the
+backend nor Repo retries it; see
+[Storage failures](../automerge-repo/README.md#storage-failures). Retry
+transient failures inside the adapter.
+
 ## Network adapters
 
 - [automerge-repo-subduction-network-messagechannel](../automerge-repo-subduction-network-messagechannel/README.md):
