@@ -223,8 +223,8 @@ describe("real native ephemerals", () => {
   it("reconciles last-release/reopen and keeps paused control/send/replay outside persistence", async () => {
     const a = peer(),
       b = peer()
-    const left = await observe(a),
-      right = await observe(b)
+    const left = await observe(a)
+    await observe(b)
     const [wire] = await connect(a, b)
     const native = nodeOf(a.backend)
     const control = vi.spyOn(wire, "sendBytes")

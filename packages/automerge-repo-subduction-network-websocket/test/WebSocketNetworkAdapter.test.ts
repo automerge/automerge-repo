@@ -25,6 +25,8 @@ it("registers one dial synchronously and delegates status, nudges, and cleanup",
     }
   )
   let publish!: (status: N.DialStatus) => void
+  const retryNow = vi.fn()
+  const close = vi.fn(async () => {})
   const handle: N.DialHandle = {
     status: { state: "connecting", blocksLookupSettlement: false },
     subscribe(listener) {
@@ -32,8 +34,8 @@ it("registers one dial synchronously and delegates status, nudges, and cleanup",
       listener(this.status)
       return () => {}
     },
-    retryNow: vi.fn(),
-    close: vi.fn(async () => {}),
+    retryNow,
+    close,
   }
   const dial = vi.fn<SubductionDial>(() => handle)
   const network = { dial, accept: vi.fn() }
@@ -62,14 +64,14 @@ it("registers one dial synchronously and delegates status, nudges, and cleanup",
   })
   expect(adapter.error?.message).toBe("offline")
   adapter.retryNow()
-  expect(handle.retryNow).toHaveBeenCalledOnce()
+  expect(retryNow).toHaveBeenCalledOnce()
   publish({ state: "connected", blocksLookupSettlement: false })
   await ready
   unsubscribe()
   const closing = adapter.stop()
   expect(adapter.stop()).toBe(closing)
   await closing
-  expect(handle.close).toHaveBeenCalledOnce()
+  expect(close).toHaveBeenCalledOnce()
   expect(states).toEqual(["idle", "connecting", "backoff", "connected"])
   expect(adapter.status).toBe("closed")
 })

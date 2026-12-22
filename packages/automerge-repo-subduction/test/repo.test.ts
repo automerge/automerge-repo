@@ -7,7 +7,7 @@ import {
   parseAutomergeUrl,
   type DocHandle,
 } from "@automerge/automerge-repo"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { SubductionBackend } from "../src/index.js"
 import { TestStore, deferred } from "./storage.js"
 import { corruptFrame } from "./frame.js"
@@ -526,7 +526,7 @@ describe("public Repo with native Subduction", () => {
   it("rejects a persisted commit blob corrupted on disk via native hydration", async () => {
     const p = peer()
     const handle = await p.repo.create<State>({ count: 0 })
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.count = 1
     })
     await p.repo.flush()

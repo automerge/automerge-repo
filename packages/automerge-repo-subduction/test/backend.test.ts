@@ -111,6 +111,7 @@ describe("real local Subduction", () => {
 
   it("signs no documents: its signer is only its peer identity", () => {
     const backend: SedimentreeBackend = create()
+    // oxlint-disable-next-line typescript/unbound-method -- asserts the optional method is absent
     expect(backend.signer).toBeUndefined()
   })
 
@@ -884,7 +885,7 @@ describe("real local Subduction", () => {
 
   it("stores none of a batch after a mid-batch failure; a full retry completes it", async () => {
     const backend = create()
-    const { iterator } = await initial(backend.open(tree))
+    await initial(backend.open(tree))
     const records = Array.from({ length: 10 }, (_, i) =>
       record(i + 1, i ? [i] : [])
     )

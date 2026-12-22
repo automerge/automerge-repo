@@ -269,7 +269,7 @@ describe("local Subduction fragments", () => {
 
   it("retries a failed mixed batch without exposing any of it", async () => {
     const backend = create()
-    const watching = await initial(backend)
+    await initial(backend)
     storage.beforeSave = async key => {
       if (key.includes("/fragments/")) throw new Error("disk failed")
     }

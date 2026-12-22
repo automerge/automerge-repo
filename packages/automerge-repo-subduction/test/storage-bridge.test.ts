@@ -250,7 +250,7 @@ describe("StorageBridge", () => {
       expect(await reader.sedimentreeIds()).toEqual([tree])
       expect(await reader.getHeads(tree)).toEqual([head(2)])
       const blobs = await reader.getBlobs(tree)
-      expect(blobs.map(b => [...b]).sort()).toEqual([
+      expect(blobs.map(b => [...b]).sort((x, y) => x[0] - y[0])).toEqual([
         [1, 42],
         [2, 42],
       ])
