@@ -15,9 +15,9 @@ import { applyInbound, createTestQuery } from "./helpers/testHandle.js"
 
 const docId = "test-doc-id" as DocumentId
 
-function readyQuery<T>(value: T) {
+async function readyQuery<T>(value: T) {
   const test = createTestQuery<T>(docId)
-  applyInbound(test.handle, () => A.from(value as any) as A.Doc<T>)
+  await applyInbound(test.handle, () => A.from(value as any) as A.Doc<T>)
   test.query.ready()
   return test
 }
@@ -40,8 +40,8 @@ describe("RootQuery", () => {
     expect(query.state()).toEqual({ status: "ready", handle })
   })
 
-  it("does not leave ready for unavailable", () => {
-    const { query } = readyQuery({ count: 1 })
+  it("does not leave ready for unavailable", async () => {
+    const { query } = await readyQuery({ count: 1 })
     query.unavailable()
     expect(query.state().status).toBe("ready")
   })
@@ -91,8 +91,8 @@ describe("RootQuery", () => {
     await expect(waiting).resolves.toBe(handle)
   })
 
-  it("delivers the current state synchronously on subscribe", () => {
-    const { query, handle } = readyQuery({ count: 1 })
+  it("delivers the current state synchronously on subscribe", async () => {
+    const { query, handle } = await readyQuery({ count: 1 })
     const callback = vi.fn()
     query.subscribe(callback)
     expect(callback).toHaveBeenCalledExactlyOnceWith({
@@ -101,8 +101,8 @@ describe("RootQuery", () => {
     })
   })
 
-  it("derived queries deliver their current state on subscribe", () => {
-    const test = readyQuery({ items: ["a"] })
+  it("derived queries deliver their current state on subscribe", async () => {
+    const test = await readyQuery({ items: ["a"] })
     const { query, handle } = test
     const future = A.change(A.clone(handle.fullDoc()), d => {
       d.items.push("b")
@@ -130,7 +130,7 @@ describe("RootQuery", () => {
 
 describe("waitUntilReady", () => {
   it("resolves immediately when ready", async () => {
-    const { query, handle } = readyQuery({ count: 1 })
+    const { query, handle } = await readyQuery({ count: 1 })
     await expect(waitUntilReady(query)).resolves.toBe(handle)
   })
 
@@ -233,7 +233,7 @@ describe("queryAtHeads", () => {
   })
 
   it("stays loading until the requested heads arrive, then yields a view", async () => {
-    const test = readyQuery({ value: "v1" })
+    const test = await readyQuery({ value: "v1" })
     const { handle } = test
     const { v2, heads } = future(handle)
     const atHeads = atHeadsOf(test, heads).query
@@ -241,7 +241,7 @@ describe("queryAtHeads", () => {
     const states: string[] = []
     atHeads.subscribe(state => states.push(state.status))
     const waiting = waitUntilReady(atHeads)
-    applyInbound(handle, () => v2)
+    await applyInbound(handle, () => v2)
     const view = await waiting
     expect(view.doc()?.value).toBe("v2")
     expect(view.isReadOnly()).toBe(true)
@@ -251,7 +251,7 @@ describe("queryAtHeads", () => {
   it.each(["fail", "deleted"] as const)(
     "rejects a waiting caller and detaches on %s",
     async settle => {
-      const test = readyQuery({ value: "v1" })
+      const test = await readyQuery({ value: "v1" })
       const { query, handle } = test
       const { heads } = future(handle)
       const atHeads = atHeadsOf(test, heads)
@@ -265,7 +265,7 @@ describe("queryAtHeads", () => {
   )
 
   it("detaches its heads subscription on abort", async () => {
-    const test = readyQuery({ value: "v1" })
+    const test = await readyQuery({ value: "v1" })
     const { heads } = future(test.handle)
     const atHeads = atHeadsOf(test, heads)
     const controller = new AbortController()
@@ -276,27 +276,27 @@ describe("queryAtHeads", () => {
   })
 
   it("adds no handle listener, so removeAllListeners can't stall it", async () => {
-    const test = readyQuery({ value: "v1" })
+    const test = await readyQuery({ value: "v1" })
     const { handle } = test
     const { v2, heads } = future(handle)
     const waiting = waitUntilReady(atHeadsOf(test, heads).query)
     expect(handle.listenerCount("heads-changed")).toBe(0)
     handle.removeAllListeners()
-    applyInbound(handle, () => v2)
+    await applyInbound(handle, () => v2)
     expect((await waiting).doc()?.value).toBe("v2")
   })
 })
 
 describe("queryMapped", () => {
-  it("yields the mapped handle once ready", () => {
-    const { query } = readyQuery({ items: ["a"] })
+  it("yields the mapped handle once ready", async () => {
+    const { query } = await readyQuery({ items: ["a"] })
     const state = queryMapped(query, h => h.sub("items") as any).state()
     expect(state.status === "ready" && state.handle.doc()).toEqual(["a"])
   })
 
-  it("maps subscribed states", () => {
+  it("maps subscribed states", async () => {
     const { query, handle } = createTestQuery<{ items: string[] }>(docId)
-    applyInbound(handle, () => A.from({ items: ["a"] }))
+    await applyInbound(handle, () => A.from({ items: ["a"] }))
     const states: QueryState<unknown>[] = []
     queryMapped(query, h => h.sub("items") as any).subscribe(s =>
       states.push(s)
@@ -311,7 +311,7 @@ describe("queryMapped", () => {
 
   it("turns a throwing mapper into a failed state without affecting the root query", async () => {
     const { query, handle } = createTestQuery<{ items: string[] }>(docId)
-    applyInbound(handle, () => A.from({ items: ["a"] }))
+    await applyInbound(handle, () => A.from({ items: ["a"] }))
     const mapped = queryMapped(query, () => {
       throw new Error("bad path")
     })
@@ -325,9 +325,9 @@ describe("queryMapped", () => {
     expect(query.state()).toEqual({ status: "ready", handle })
   })
 
-  it("keeps a failed mapping terminal when the upstream query later changes", () => {
+  it("keeps a failed mapping terminal when the upstream query later changes", async () => {
     const { query, handle } = createTestQuery<{ items: string[] }>(docId)
-    applyInbound(handle, () => A.from({ items: ["a"] }))
+    await applyInbound(handle, () => A.from({ items: ["a"] }))
     const mapped = queryMapped(query, () => {
       throw new Error("bad path")
     })
@@ -342,9 +342,9 @@ describe("queryMapped", () => {
     expect(seen.map(s => s.status)).toEqual(["loading", "failed"])
   })
 
-  it("caches the mapped state so open runs once and state() agrees with subscribers", () => {
+  it("caches the mapped state so open runs once and state() agrees with subscribers", async () => {
     const { query, handle } = createTestQuery<{ items: string[] }>(docId)
-    applyInbound(handle, () => A.from({ items: ["a"] }))
+    await applyInbound(handle, () => A.from({ items: ["a"] }))
     let calls = 0
     const open = vi.fn((h: DocHandle<{ items: string[] }>) => {
       calls++

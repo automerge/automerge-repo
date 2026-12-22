@@ -34,8 +34,6 @@ vi.mock("@automerge/automerge/slim", async importOriginal => {
 
 type Doc = { count: number; nested?: { value: number } }
 
-const heads = (doc: A.Doc<unknown>) => A.getHeads(doc).map(commitId)
-
 const remoteHeads = (peer: string, heads: ReturnType<typeof commitId>[]) => ({
   type: "remote-heads" as const,
   sequence: 1,

@@ -237,11 +237,11 @@ describe("document signing", () => {
   it.fails("publishes a boundary change made at a head inside a fragment", async () => {
     const { repo } = peer()
     const handle = await repo.create({ text: "", n: 0 })
-    handle.change(d => void d.n++)
+    await handle.change(d => void d.n++)
     const early = handle.heads()
     const head = () => commitId(decodeHeads(handle.heads())[0])
-    while (!isBoundary(head())) handle.change(d => void d.n++)
-    handle.change(d => void d.n++)
+    while (!isBoundary(head())) await handle.change(d => void d.n++)
+    await handle.change(d => void d.n++)
     await repo.flush()
     for (let i = 0; ; i++) {
       const heads = await handle.changeAt(early, d => {

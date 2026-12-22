@@ -36,8 +36,8 @@ describe("unified DocHandle / Ref", () => {
   })
 
   describe("DocHandle.url round-trip", () => {
-    it("sub-handle URL uses ref URL format", () => {
-      handle.change(d => {
+    it("sub-handle URL uses ref URL format", async () => {
+      await handle.change(d => {
         d.items = [{ title: "First" }, { title: "Second" }]
       })
 
@@ -45,8 +45,8 @@ describe("unified DocHandle / Ref", () => {
       expect(sub.url).toBe(`${handle.url}/items/@0/title`)
     })
 
-    it("sub-handle URLs round-trip through repo.find", () => {
-      handle.change(d => {
+    it("sub-handle URLs round-trip through repo.find", async () => {
+      await handle.change(d => {
         d.user = { name: "Alice" }
       })
 
@@ -64,8 +64,8 @@ describe("unified DocHandle / Ref", () => {
       expect(handle.url.includes("/")).toBe(false)
     })
 
-    it("sub-handle at heads includes the heads section", () => {
-      handle.change(d => {
+    it("sub-handle at heads includes the heads section", async () => {
+      await handle.change(d => {
         d.value = 1
       })
       const heads = Automerge.getHeads(handle.doc())
@@ -75,8 +75,8 @@ describe("unified DocHandle / Ref", () => {
   })
 
   describe("handle cache identity", () => {
-    it("composes view() and ref() in either order to the same handle", () => {
-      handle.change(d => {
+    it("composes view() and ref() in either order to the same handle", async () => {
+      await handle.change(d => {
         d.value = 1
       })
       const heads = handle.heads()
@@ -88,8 +88,8 @@ describe("unified DocHandle / Ref", () => {
       expect(a.url).toBe(b.url)
     })
 
-    it("repeated view() calls at the same heads return the same handle", () => {
-      handle.change(d => {
+    it("repeated view() calls at the same heads return the same handle", async () => {
+      await handle.change(d => {
         d.title = "frozen"
       })
       const heads = handle.heads()
@@ -99,10 +99,10 @@ describe("unified DocHandle / Ref", () => {
       expect(v1).toBe(v2)
     })
 
-    it("view-pinned doc() returns a stable identity (memoized per underlying)", () => {
-      handle.change(d => (d.value = 1))
+    it("view-pinned doc() returns a stable identity (memoized per underlying)", async () => {
+      await handle.change(d => (d.value = 1))
       const heads = handle.heads()
-      handle.change(d => (d.value = 2))
+      await handle.change(d => (d.value = 2))
 
       const v = handle.view(heads)
       const d1 = v.doc()
@@ -111,22 +111,22 @@ describe("unified DocHandle / Ref", () => {
       expect(d1).toBe(d2)
     })
 
-    it("view([h2,h1]) and view([h1,h2]) return the same handle", () => {
-      handle.change(d => (d.value = 1))
+    it("view([h2,h1]) and view([h1,h2]) return the same handle", async () => {
+      await handle.change(d => (d.value = 1))
       const a = handle.heads()![0]
-      handle.change(d => (d.value = 2))
+      await handle.change(d => (d.value = 2))
       const b = handle.heads()![0]
       const v1 = handle.view([a, b] as any)
       const v2 = handle.view([b, a] as any)
       expect(v1).toBe(v2)
     })
 
-    it("different heads on the same path produce different handles", () => {
-      handle.change(d => {
+    it("different heads on the same path produce different handles", async () => {
+      await handle.change(d => {
         d.value = 1
       })
       const heads1 = handle.heads()
-      handle.change(d => {
+      await handle.change(d => {
         d.value = 2
       })
       const heads2 = handle.heads()
@@ -142,7 +142,7 @@ describe("unified DocHandle / Ref", () => {
   describe("repo.find(refUrl)", () => {
     it("resolves a root handle via its automerge URL", async () => {
       const created = await repo.create<any>()
-      created.change(d => {
+      await created.change(d => {
         d.hello = "world"
       })
 
@@ -153,7 +153,7 @@ describe("unified DocHandle / Ref", () => {
 
     it("resolves a sub-handle via a ref URL", async () => {
       const created = await repo.create<any>()
-      created.change(d => {
+      await created.change(d => {
         d.items = [{ title: "Hello" }, { title: "World" }]
       })
 
@@ -171,11 +171,11 @@ describe("unified DocHandle / Ref", () => {
 
     it("resolves a sub-handle at heads via a ref URL", async () => {
       const created = await repo.create<any>()
-      created.change(d => {
+      await created.change(d => {
         d.value = 1
       })
       const heads = Automerge.getHeads(created.doc())
-      created.change(d => {
+      await created.change(d => {
         d.value = 2
       })
 
@@ -188,8 +188,8 @@ describe("unified DocHandle / Ref", () => {
   })
 
   describe("document lifecycle", () => {
-    it("delete() on a sub-handle deletes the whole document", () => {
-      handle.change(d => (d.a = { x: 1 }))
+    it("delete() on a sub-handle deletes the whole document", async () => {
+      await handle.change(d => (d.a = { x: 1 }))
       const sub = handle.sub("a")
       expect(handle.isDeleted()).toBe(false)
       expect(sub.isDeleted()).toBe(false)
@@ -217,8 +217,8 @@ describe("unified DocHandle / Ref", () => {
   })
 
   describe("change event filtering", () => {
-    it("sub-handle 'change' fires only when its sub-tree changes", () => {
-      handle.change(d => {
+    it("sub-handle 'change' fires only when its sub-tree changes", async () => {
+      await handle.change(d => {
         d.a = { value: 1 }
         d.b = { value: 1 }
       })
@@ -227,20 +227,20 @@ describe("unified DocHandle / Ref", () => {
       const events: any[] = []
       subA.on("change", payload => events.push(payload))
 
-      handle.change(d => {
+      await handle.change(d => {
         d.b.value = 2
       })
       expect(events.length).toBe(0)
 
-      handle.change(d => {
+      await handle.change(d => {
         d.a.value = 2
       })
       expect(events.length).toBe(1)
       expect(events[0].handle).toBe(subA)
     })
 
-    it("onChange receives the scoped value", () => {
-      handle.change(d => {
+    it("onChange receives the scoped value", async () => {
+      await handle.change(d => {
         d.title = "Old"
       })
 
@@ -248,15 +248,15 @@ describe("unified DocHandle / Ref", () => {
       const observed = []
       titleRef.on("change", ({ doc }) => observed.push(doc))
 
-      handle.change(d => {
+      await handle.change(d => {
         d.title = "New"
       })
 
       expect(observed).toEqual(["New"])
     })
 
-    it("a fixed-heads handle does not fire change/heads-changed when the underlying doc moves forward", () => {
-      handle.change(d => {
+    it("a fixed-heads handle does not fire change/heads-changed when the underlying doc moves forward", async () => {
+      await handle.change(d => {
         d.value = 1
       })
       const pinnedHeads = handle.heads()
@@ -270,10 +270,10 @@ describe("unified DocHandle / Ref", () => {
       // The live doc continues to evolve. The pinned view is a frozen
       // snapshot at `pinnedHeads`; its content cannot change, so no
       // `change` or `heads-changed` should fire on it.
-      handle.change(d => {
+      await handle.change(d => {
         d.value = 2
       })
-      handle.change(d => {
+      await handle.change(d => {
         d.value = 3
       })
 
@@ -285,8 +285,8 @@ describe("unified DocHandle / Ref", () => {
       expect(handle.doc()).toEqual({ value: 3 })
     })
 
-    it("a fixed-heads sub-handle also does not fire change/heads-changed", () => {
-      handle.change(d => {
+    it("a fixed-heads sub-handle also does not fire change/heads-changed", async () => {
+      await handle.change(d => {
         d.title = "First"
       })
       const pinnedHeads = handle.heads()
@@ -298,7 +298,7 @@ describe("unified DocHandle / Ref", () => {
       pinnedTitle.on("change", p => events.push(p))
       pinnedTitle.on("heads-changed", p => events.push(p))
 
-      handle.change(d => {
+      await handle.change(d => {
         d.title = "Second"
       })
 
@@ -306,12 +306,12 @@ describe("unified DocHandle / Ref", () => {
       expect(pinnedTitle.doc()).toBe("First")
     })
 
-    it("a dormant pattern ref refreshes .prop lazily on value()", () => {
+    it("a dormant pattern ref refreshes .prop lazily on value()", async () => {
       // No listener attached anywhere. This ref is "dormant" - it's
       // cached in the trie but its pattern edge hasn't been touched by
       // dispatch. Without lazy refresh on read, `path[i].prop` could
       // be stale (or never resolved) until a listener triggered dispatch.
-      handle.change(d => {
+      await handle.change(d => {
         d.items = [
           { id: "a", value: 1 },
           { id: "b", value: 2 },
@@ -327,7 +327,7 @@ describe("unified DocHandle / Ref", () => {
       // Shift the array so b moves to 0. No listeners on ref, so nothing
       // refreshes during dispatch. This tests the "dormant refs are free"
       // path.
-      handle.change(d => {
+      await handle.change(d => {
         d.items.shift()
       })
 
@@ -336,8 +336,8 @@ describe("unified DocHandle / Ref", () => {
       expect(ref.path[1].prop).toBe(0)
     })
 
-    it("sub-handle change payload.doc is the scoped value, not the whole doc", () => {
-      handle.change(d => {
+    it("sub-handle change payload.doc is the scoped value, not the whole doc", async () => {
+      await handle.change(d => {
         d.user = { name: "Alice", age: 30 }
         d.unrelated = "x"
       })
@@ -346,7 +346,7 @@ describe("unified DocHandle / Ref", () => {
       const payloads: any[] = []
       userRef.on("change", p => payloads.push(p))
 
-      handle.change(d => {
+      await handle.change(d => {
         d.user.age = 31
       })
 
@@ -359,10 +359,10 @@ describe("unified DocHandle / Ref", () => {
       expect(payloads[0].patches.length).toBeGreaterThan(0)
     })
 
-    it("sub-handle heads-changed payload.doc is the whole document", () => {
+    it("sub-handle heads-changed payload.doc is the whole document", async () => {
       // Unlike `change` (scoped), `heads-changed` is a document-level event:
       // heads move for the whole doc, so the payload carries the full doc.
-      handle.change(d => {
+      await handle.change(d => {
         d.user = { name: "Alice" }
         d.unrelated = "x"
       })
@@ -371,7 +371,7 @@ describe("unified DocHandle / Ref", () => {
       const payloads: any[] = []
       userRef.on("heads-changed", p => payloads.push(p))
 
-      handle.change(d => {
+      await handle.change(d => {
         d.unrelated = "y"
       })
 
@@ -385,7 +385,7 @@ describe("unified DocHandle / Ref", () => {
 
   describe("live vs historical resolution", () => {
     it("changeAt resolves a pattern path against the historical doc, not the live one", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.items = [
           { id: "a", n: 1 },
           { id: "b", n: 2 },
@@ -395,7 +395,7 @@ describe("unified DocHandle / Ref", () => {
 
       // Insert a new item at the front in the live doc, shifting id "a"
       // from index 0 to index 1.
-      handle.change(d => {
+      await handle.change(d => {
         d.items.splice(0, 0, { id: "z", n: 0 })
       })
       expect(handle.doc().items.map((i: any) => i.id)).toEqual(["z", "a", "b"])
@@ -414,14 +414,14 @@ describe("unified DocHandle / Ref", () => {
       expect(b.n).toBe(2)
     })
 
-    it("cursor refs on a pinned view resolve against the historical text", () => {
-      handle.change(d => {
+    it("cursor refs on a pinned view resolve against the historical text", async () => {
+      await handle.change(d => {
         d.text = "hello world"
       })
       const oldHeads = handle.heads()
 
       // Prepend to the live text so positions shift relative to the old view.
-      handle.change(d => {
+      await handle.change(d => {
         splice(d, ["text"], 0, 0, ">>>")
       })
       expect(handle.doc().text).toBe(">>>hello world")
@@ -436,8 +436,8 @@ describe("unified DocHandle / Ref", () => {
   })
 
   describe("unresolvable paths", () => {
-    it("pattern matching skips non-object array items instead of throwing", () => {
-      handle.change(d => {
+    it("pattern matching skips non-object array items instead of throwing", async () => {
+      await handle.change(d => {
         // Mixed array: nulls and primitives alongside objects.
         d.items = [null, 1, "x", { id: "a", n: 1 }, { id: "b", n: 2 }]
       })
@@ -451,15 +451,15 @@ describe("unified DocHandle / Ref", () => {
       expect(missing.doc()).toBeUndefined()
     })
 
-    it("reads on an unresolvable (no-match) path return undefined", () => {
-      handle.change(d => {
+    it("reads on an unresolvable (no-match) path return undefined", async () => {
+      await handle.change(d => {
         d.items = [{ id: "a" }]
       })
       expect(handle.sub("items", { id: "nope" }, "x").doc()).toBeUndefined()
     })
 
-    it("change() on an unresolvable (no-match) path throws rather than no-op", () => {
-      handle.change(d => {
+    it("change() on an unresolvable (no-match) path throws rather than no-op", async () => {
+      await handle.change(d => {
         d.items = [{ id: "a", n: 1 }]
       })
 
@@ -471,8 +471,8 @@ describe("unified DocHandle / Ref", () => {
       expect(handle.doc().items).toEqual([{ id: "a", n: 1 }])
     })
 
-    it("remove() on an unresolvable (no-match) path throws rather than no-op", () => {
-      handle.change(d => {
+    it("remove() on an unresolvable (no-match) path throws rather than no-op", async () => {
+      await handle.change(d => {
         d.items = [{ id: "a", n: 1 }]
       })
 
@@ -481,13 +481,13 @@ describe("unified DocHandle / Ref", () => {
       expect(handle.doc().items).toEqual([{ id: "a", n: 1 }])
     })
 
-    it("change() can still create an absent literal key (keys resolve symbolically)", () => {
-      handle.change(d => {
+    it("change() can still create an absent literal key (keys resolve symbolically)", async () => {
+      await handle.change(d => {
         d.data = {}
       })
       // "missing" doesn't exist yet, but a literal key always resolves -
       // so this creates it rather than throwing.
-      handle.sub("data", "missing").change(() => "now exists")
+      await handle.sub("data", "missing").change(() => "now exists")
       expect(handle.doc().data.missing).toBe("now exists")
     })
   })
@@ -499,8 +499,8 @@ describe("unified DocHandle / Ref", () => {
     // against the after-state only will miss disappearances (the element is
     // gone, so nothing matches) and can misroute a sibling's patch.
 
-    it("fires a change when the matched element is deleted", () => {
-      handle.change(d => {
+    it("fires a change when the matched element is deleted", async () => {
+      await handle.change(d => {
         d.items = [
           { id: "a", v: 1 },
           { id: "b", v: 2 },
@@ -510,7 +510,7 @@ describe("unified DocHandle / Ref", () => {
       const events: any[] = []
       subB.on("change", p => events.push(p))
 
-      handle.change(d => {
+      await handle.change(d => {
         d.items.deleteAt(1) // remove the { id: "b" } element
       })
 
@@ -519,15 +519,15 @@ describe("unified DocHandle / Ref", () => {
       expect(subB.doc()).toBeUndefined()
     })
 
-    it("fires a change when the matched element stops matching", () => {
-      handle.change(d => {
+    it("fires a change when the matched element stops matching", async () => {
+      await handle.change(d => {
         d.items = [{ id: "b", v: 2 }]
       })
       const subB = handle.sub("items", { id: "b" })
       const events: any[] = []
       subB.on("change", p => events.push(p))
 
-      handle.change(d => {
+      await handle.change(d => {
         d.items[0].id = "z" // { id: "b" } no longer matches anything
       })
 
@@ -535,15 +535,15 @@ describe("unified DocHandle / Ref", () => {
       expect(subB.doc()).toBeUndefined()
     })
 
-    it("fires a change when a matching element appears", () => {
-      handle.change(d => {
+    it("fires a change when a matching element appears", async () => {
+      await handle.change(d => {
         d.items = [{ id: "a" }]
       })
       const subZ = handle.sub("items", { id: "z" })
       const events: any[] = []
       subZ.on("change", p => events.push(p))
 
-      handle.change(d => {
+      await handle.change(d => {
         d.items.push({ id: "z", v: 9 })
       })
 
@@ -551,8 +551,8 @@ describe("unified DocHandle / Ref", () => {
       expect(subZ.doc()).toEqual({ id: "z", v: 9 })
     })
 
-    it("deleting a sibling notifies the deleted element and preserves survivors", () => {
-      handle.change(d => {
+    it("deleting a sibling notifies the deleted element and preserves survivors", async () => {
+      await handle.change(d => {
         d.items = [
           { id: "a", v: 1 },
           { id: "b", v: 2 },
@@ -565,7 +565,7 @@ describe("unified DocHandle / Ref", () => {
       subA.on("change", p => aEvents.push(p))
       subB.on("change", p => bEvents.push(p))
 
-      handle.change(d => {
+      await handle.change(d => {
         d.items.deleteAt(0) // delete "a"; "b" shifts from index 1 -> 0
       })
 
@@ -585,17 +585,17 @@ describe("unified DocHandle / Ref", () => {
   })
 
   describe("history() filtering on sub-handles", () => {
-    it("returns only heads where the sub-path changed", () => {
-      handle.change(d => {
+    it("returns only heads where the sub-path changed", async () => {
+      await handle.change(d => {
         d.a = 1
         d.b = 1
       })
 
-      handle.change(d => {
+      await handle.change(d => {
         d.b = 2
       })
 
-      handle.change(d => {
+      await handle.change(d => {
         d.a = 2
       })
 
@@ -610,11 +610,11 @@ describe("unified DocHandle / Ref", () => {
       expect(subHistory!.length).toBeGreaterThan(0)
     })
 
-    it("returns the root document's full history for the root handle", () => {
-      handle.change(d => {
+    it("returns the root document's full history for the root handle", async () => {
+      await handle.change(d => {
         d.a = 1
       })
-      handle.change(d => {
+      await handle.change(d => {
         d.b = 1
       })
       const rootHistory = handle.history()
@@ -625,9 +625,9 @@ describe("unified DocHandle / Ref", () => {
     it(
       "includes history steps where a pattern's target existed at a " +
         "different index than it does now",
-      () => {
+      async () => {
         // Step 1: create items with target "b" at index 1.
-        handle.change(d => {
+        await handle.change(d => {
           d.items = [
             { id: "a", value: 1 },
             { id: "b", value: 2 },
@@ -635,19 +635,19 @@ describe("unified DocHandle / Ref", () => {
           ]
         })
         // Step 2: touch b.value at index 1 (target at index 1 here).
-        handle.change(d => {
+        await handle.change(d => {
           d.items[1].value = 20
         })
         // Step 3: shift - b moves to index 0.
-        handle.change(d => {
+        await handle.change(d => {
           d.items.shift()
         })
         // Step 4: touch b.value at index 0 (target at index 0 here).
-        handle.change(d => {
+        await handle.change(d => {
           d.items[0].value = 200
         })
         // Step 5: unrelated change (should not appear in sub history).
-        handle.change(d => {
+        await handle.change(d => {
           d.unrelated = "x"
         })
 
@@ -682,8 +682,8 @@ describe("unified DocHandle / Ref", () => {
       baseline = listeners.retainedCount
     })
 
-    it("retains a sub-handle even if the caller drops its local reference", () => {
-      handle.change(d => {
+    it("retains a sub-handle even if the caller drops its local reference", async () => {
+      await handle.change(d => {
         d.title = "Old"
       })
 
@@ -695,7 +695,7 @@ describe("unified DocHandle / Ref", () => {
 
       expect(listeners.retainedCount).toBe(baseline + 1)
 
-      handle.change(d => {
+      await handle.change(d => {
         d.title = "New"
       })
 
@@ -703,7 +703,7 @@ describe("unified DocHandle / Ref", () => {
     })
 
     itGC("survives garbage collection if listeners are attached", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.title = "Old"
       })
 
@@ -720,7 +720,7 @@ describe("unified DocHandle / Ref", () => {
       await flushGC()
       expect(weak!.deref()).toBeDefined()
 
-      handle.change(d => {
+      await handle.change(d => {
         d.title = "New"
       })
       expect(events).toEqual(["New"])
@@ -729,7 +729,7 @@ describe("unified DocHandle / Ref", () => {
     itGC(
       "prunes trie nodes for sub-handles that are garbage-collected",
       async () => {
-        handle.change(d => {
+        await handle.change(d => {
           d.items = [{ id: "seed", v: 0 }]
         })
         const baselineNodes = registry.nodeCount
