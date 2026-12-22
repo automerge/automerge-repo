@@ -1,7 +1,7 @@
 import * as A from "@automerge/automerge"
 // Fullfat initializes the runtime used by the backend's slim import.
 import * as N from "@automerge/subduction"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   recordHead,
   sedimentreeId,
