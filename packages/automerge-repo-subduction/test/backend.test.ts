@@ -1273,21 +1273,25 @@ describe("real local Subduction", () => {
     const backend = create()
     const otherTree = sedimentreeId("cd".repeat(16) + "00".repeat(16))
     await backend.store(tree, [record(1)])
-    const gate = deferred()
+    const gate = deferred(),
+      entered = deferred()
     const swap = storage.compareAndSwap.bind(storage)
     vi.spyOn(storage, "compareAndSwap").mockImplementationOnce(
       async (...args) => {
+        entered.resolve()
         await gate.promise
         return swap(...args)
       }
     )
     const deleting = backend.deleteLocal(tree)
     await backend.flush([otherTree])
+    await entered.promise
     let flushed = false
     const flushing = backend.flush([tree]).then(() => {
       flushed = true
     })
-    await new Promise(resolve => setTimeout(resolve, 20))
+    // A later flush with nothing to wait for has settled.
+    await backend.flush([otherTree])
     expect(flushed).toBe(false)
     gate.resolve()
     await flushing

@@ -71,15 +71,15 @@ async function bounded<T>(
     clearTimeout(timer)
   }
 }
-async function stillPending(work: Promise<unknown>) {
-  const state = await Promise.race([
-    work.then(
-      () => "resolved",
-      () => "rejected"
-    ),
-    new Promise<string>(resolve => setTimeout(() => resolve("pending"), 40)),
-  ])
-  expect(state).toBe("pending")
+/** `work` is still pending once `barrier`, which does not wait on it, is done. */
+async function stillPending(work: Promise<unknown>, barrier: Promise<unknown>) {
+  let settled = false
+  const done = () => {
+    settled = true
+  }
+  void work.then(done, done)
+  await barrier
+  expect(settled).toBe(false)
 }
 describe("authenticated network failure and lifecycle barriers", () => {
   const peers: Peer[] = []
@@ -327,12 +327,13 @@ describe("authenticated network failure and lifecycle barriers", () => {
     const a = peer(),
       b = peer()
     await settledConnection(a, b)
+    const other = sedimentreeId("74".repeat(16) + "00".repeat(16))
     const gate = delayIncoming(b)
     await a.backend.store(tree, records)
     await bounded(gate.entered, "incoming record save")
     const flushing = track(b.backend.flush())
     try {
-      await stillPending(flushing)
+      await stillPending(flushing, b.backend.flush([other]))
     } finally {
       gate.release()
     }
@@ -351,8 +352,10 @@ describe("authenticated network failure and lifecycle barriers", () => {
     const closing = track(b.backend.close())
     expect(b.backend.close()).toBe(closing)
     await bounded(right.done, "watches end before disk release", 800)
-    await stillPending(closing)
-    await vi.waitFor(() => expect(wireA.disconnected).toBe(true), wait)
+    await stillPending(
+      closing,
+      vi.waitFor(() => expect(wireA.disconnected).toBe(true), wait)
+    )
     expect(b.storage.closeCount).toBe(0)
     gate.release()
     await bounded(closing, "drain incoming save and close")

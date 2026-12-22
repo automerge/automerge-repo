@@ -7,6 +7,7 @@ import {
   SubductionBackend,
   type NetworkAdapter,
   type NetworkAdapterHost,
+  type SubductionEvent,
 } from "../src/index.js"
 import { runSubductionNetworkAdapterTests } from "../src/helpers/tests/subduction-network-adapter-tests.js"
 import { DummySubductionStorageAdapter } from "../src/helpers/DummySubductionStorageAdapter.js"
@@ -21,6 +22,27 @@ function backend(network?: NetworkAdapter[]) {
     network,
     syncTimeoutMilliseconds: 1000,
   })
+}
+
+/** Resolves once a consumer of `b`'s sessions has handled an event of `type`. */
+function handled(b: SubductionBackend, type: SubductionEvent["type"]) {
+  const seen = deferred()
+  const open = b.open.bind(b)
+  vi.spyOn(b, "open").mockImplementation(id => {
+    const session = open(id)
+    const { events } = session
+    return {
+      ...session,
+      events: (async function* () {
+        for await (const event of events) {
+          yield event
+          // The consumer pulls again only after handling `event`.
+          if (event.type === type) seen.resolve()
+        }
+      })(),
+    }
+  })
+  return seen.promise
 }
 
 describe("LinkedAdapter", () => {
@@ -69,12 +91,15 @@ describe("backend-owned network adapters", () => {
     const source = await remoteRepo.create({ count: 1 })
     await remoteRepo.flush()
     const hold = deferred()
-    const localRepo = repo(backend([new LinkedAdapter(remote, hold.promise)]))
+    const local = backend([new LinkedAdapter(remote, hold.promise)])
+    const searched = handled(local, "lookup-progress")
+    const localRepo = repo(local)
     let settled = false
     const found = localRepo.find<{ count: number }>(source.url).finally(() => {
       settled = true
     })
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await searched
+    expect(localRepo.query(source.url).state().status).toBe("loading")
     expect(settled).toBe(false)
     hold.resolve()
     expect((await found).doc()).toEqual({ count: 1 })
@@ -82,15 +107,17 @@ describe("backend-owned network adapters", () => {
 
   it("reports a document unavailable once an unreachable adapter has failed", async () => {
     const hold = deferred()
-    const localRepo = repo(
-      backend([new LinkedAdapter(undefined, hold.promise)])
-    )
+    const local = backend([new LinkedAdapter(undefined, hold.promise)])
+    const searched = handled(local, "lookup-progress")
+    const localRepo = repo(local)
+    const url = generateAutomergeUrl()
     let settled = false
-    const found = localRepo.find(generateAutomergeUrl()).finally(() => {
+    const found = localRepo.find(url).finally(() => {
       settled = true
     })
     void found.catch(() => {})
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await searched
+    expect(localRepo.query(url).state().status).toBe("loading")
     expect(settled).toBe(false)
     hold.resolve()
     await expect(found).rejects.toThrow("unavailable")
@@ -325,10 +352,13 @@ describe("backend-owned network adapters", () => {
     }
     const b = backend([adapter])
     const session = b.open(sedimentreeId("72".repeat(16) + "00".repeat(16)))
+    const searching = deferred()
     const events = (async () => {
-      for await (const _ of session.events);
+      for await (const event of session.events)
+        if (event.type === "lookup-progress" && event.state === "searching")
+          searching.resolve()
     })()
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await searching.promise
     await b.close()
     await events
   })
@@ -351,7 +381,9 @@ describe("backend-owned network adapters", () => {
     local.addNetworkAdapter(adapter)
     expect(adapter.start).toHaveBeenCalledTimes(2)
     firstHost.close?.()
-    await new Promise(resolve => setTimeout(resolve, 20))
+    // Removal revokes synchronously; re-adding an active registration is a no-op.
+    local.addNetworkAdapter(adapter)
+    expect(adapter.start).toHaveBeenCalledTimes(2)
     expect(adapter.stop).toHaveBeenCalledOnce()
     // Closing the second registration stops it once and leaves nothing for backend.close().
     adapter.host.close?.()
