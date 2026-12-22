@@ -20,6 +20,7 @@ import { idBytes, sedimentreeId } from "../src/sedimentree/index.js"
 import { extractRecords } from "../src/sedimentree/automerge/index.js"
 import { commitStores } from "./helpers/commitStores.js"
 import { scriptedBackend } from "./helpers/scriptedBackend.js"
+import { setLoggerFactory } from "../src/Logger.js"
 import type {
   AnyDocumentId,
   BinaryDocumentId,
@@ -608,6 +609,46 @@ describe("backend-driven Repo", () => {
     await expect(r.shutdown()).resolves.toBeUndefined()
     await rejected
     expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it("shutdown logs a rejected backend close and still resolves", async () => {
+    const error = vi.fn()
+    setLoggerFactory(() => ({ ...console, error }))
+    try {
+      const backend = new MemoryBackend()
+      const r = repo(backend)
+      const one = await r.create({ count: 0 })
+      const two = await r.create({ count: 0 })
+      const failure = new Error("close failed")
+      const flush = vi.spyOn(backend, "flush")
+      const closeBackend = backend.close.bind(backend)
+      const close = vi.spyOn(backend, "close").mockImplementation(async () => {
+        await closeBackend()
+        throw failure
+      })
+      const writing = one.change(doc => {
+        doc.count++
+      })
+      const finding = r.find(generateAutomergeUrl())
+      const rejected = expect(finding).rejects.toThrow("shut down")
+      await expect(r.shutdown()).resolves.toBeUndefined()
+      await expect(writing).resolves.toBeUndefined()
+      await rejected
+      expect(close).toHaveBeenCalledTimes(1)
+      expect(flush.mock.invocationCallOrder[0]).toBeLessThan(
+        close.mock.invocationCallOrder[0]
+      )
+      expect(error).toHaveBeenCalledTimes(1)
+      expect(error).toHaveBeenCalledWith("error during Repo shutdown", failure)
+      for (const handle of [one, two])
+        expect(() =>
+          handle.change(doc => {
+            doc.count++
+          })
+        ).toThrow("closed")
+    } finally {
+      setLoggerFactory(() => console)
+    }
   })
 
   it("aborts only one caller's wait and retains progress during loading", async () => {
