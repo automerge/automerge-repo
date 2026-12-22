@@ -63,6 +63,19 @@ function retainedHeads(keyhive: Keyhive, url: AutomergeUrl): string[] {
   return heads
 }
 
+/**
+ * Expect `retained` to record the latest `heads` of `doc`. Stored heads may
+ * also list ancestors of them, which add no history.
+ */
+function expectRetains(
+  retained: string[],
+  doc: A.Doc<unknown>,
+  heads: string[]
+): void {
+  expect(retained).toEqual(expect.arrayContaining(heads))
+  expect(A.hasHeads(A.view(doc, heads), retained)).toBe(true)
+}
+
 describe("document membership through DocKeyhive", () => {
   const cleanup: (() => Promise<void>)[] = []
   afterEach(async () => {
@@ -415,8 +428,28 @@ describe("document membership through DocKeyhive", () => {
     const retained = retainedHeads(alice.keyhive, handle.url)
 
     await view.keyhive().revokeMember(new Identifier(bob.signer.verifyingKey()))
-    expect(retained).toEqual(decodeHeads(handle.heads()))
+    expectRetains(retained, handle.doc(), decodeHeads(handle.heads()))
   })
+
+  it("records the document's latest heads when the latest change is a fragment boundary", async () => {
+    const [alice, bob] = [await createPeer(), await createPeer()]
+    const handle = await (await repoOf(alice)).create<{ n: number }>({ n: 0 })
+    await handle
+      .keyhive()
+      .addMemberFromContactCard(
+        await bob.backend.keyhive().getExistingContactCard(),
+        Power.read()
+      )
+    do {
+      await handle.change(doc => void doc.n++)
+    } while (!isBoundary(commitId(decodeHeads(handle.heads())[0])))
+    const retained = retainedHeads(alice.keyhive, handle.url)
+
+    await handle
+      .keyhive()
+      .revokeMember(new Identifier(bob.signer.verifyingKey()))
+    expectRetains(retained, handle.doc(), decodeHeads(handle.heads()))
+  }, 30000)
 
   it("records the document's latest heads when revoking a member of a group", async () => {
     const [alice, bob] = [await createPeer(), await createPeer()]
@@ -441,7 +474,7 @@ describe("document membership through DocKeyhive", () => {
         true,
         MemberedId.group(group)
       )
-    expect(retained).toEqual(decodeHeads(handle.heads()))
+    expectRetains(retained, handle.doc(), decodeHeads(handle.heads()))
   })
 
   async function expectRelayAccess(document: DocKeyhive, key: Uint8Array) {
