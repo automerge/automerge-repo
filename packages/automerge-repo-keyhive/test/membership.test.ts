@@ -136,7 +136,7 @@ describe("document membership through DocKeyhive", () => {
         await carol.backend.keyhive().getExistingContactCard(),
         Power.read()
       )
-    handle.change(note => {
+    await handle.change(note => {
       note.text = "after carol"
     })
 
@@ -304,17 +304,17 @@ describe("document membership through DocKeyhive", () => {
     const handle = await aliceRepo.create<{ n: number }>({ n: 0 })
     // Publish a covering fragment before granting Bob access.
     while (!isBoundary(commitId(decodeHeads(handle.heads())[0]))) {
-      handle.change(doc => void doc.n++)
+      await handle.change(doc => void doc.n++)
     }
     await aliceRepo.flush()
-    handle.change(doc => void doc.n++)
+    await handle.change(doc => void doc.n++)
     await handle
       .keyhive()
       .addMemberFromContactCard(
         await bob.backend.keyhive().getExistingContactCard(),
         Power.read()
       )
-    handle.change(doc => void doc.n++)
+    await handle.change(doc => void doc.n++)
 
     const atBob = await bobRepo.find<{ n: number }>(handle.url)
     await vi.waitFor(() => expect(atBob.doc()).toEqual(handle.doc()), options)
@@ -332,10 +332,10 @@ describe("document membership through DocKeyhive", () => {
       text: "",
       n: 0,
     })
-    handle.change(doc => void doc.n++)
+    await handle.change(doc => void doc.n++)
     const early = handle.heads()
     while (!isBoundary(commitId(decodeHeads(handle.heads())[0]))) {
-      handle.change(doc => void doc.n++)
+      await handle.change(doc => void doc.n++)
     }
     await aliceRepo.flush()
     await handle
@@ -344,7 +344,7 @@ describe("document membership through DocKeyhive", () => {
         await carol.backend.keyhive().getExistingContactCard(),
         Power.edit()
       )
-    handle.change(doc => void doc.n++)
+    await handle.change(doc => void doc.n++)
     await aliceRepo.flush()
 
     await link(alice, carol)
@@ -377,7 +377,7 @@ describe("document membership through DocKeyhive", () => {
     readerWithoutKeys(bob.keyhive)
 
     await doc.revokeMember(new Identifier(card.id.toBytes()))
-    handle.change(d => {
+    await handle.change(d => {
       d.text = "after"
     })
     await aliceRepo.flush()
@@ -413,7 +413,7 @@ describe("document membership through DocKeyhive", () => {
         true,
         MemberedId.group(group)
       )
-    handle.change(note => {
+    await handle.change(note => {
       note.text = "after"
     })
     await aliceRepo.flush()
@@ -457,7 +457,7 @@ describe("document membership through DocKeyhive", () => {
     const repo = await repoOf(alice)
     const handle = await repo.create<Note>({ text: "shared" })
     await handle.keyhive().addMember(group.toIdentifier(), Power.read())
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.text = "changed"
     })
     await repo.flush()
@@ -535,7 +535,7 @@ describe("document membership through DocKeyhive", () => {
     const { alice, aliceRepo, relay, handle, doc, id, access } =
       await relayWithDocument()
     const decrypt = vi.spyOn(relay.keyhive, "tryCausalDecrypt")
-    handle.change(note => {
+    await handle.change(note => {
       note.text = "changed"
     })
     await aliceRepo.flush()

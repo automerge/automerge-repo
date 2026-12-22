@@ -171,7 +171,7 @@ it("does not decrypt a record again when the inner session delivers it again", a
   })
   const handle = await repo.create({ n: 0 })
   for (let n = 1; n <= 5; n++) {
-    handle.change(doc => void (doc.n = n))
+    await handle.change(doc => void (doc.n = n))
     await repo.flush()
   }
   const card = await bob.backend.keyhive().getExistingContactCard()
@@ -310,6 +310,7 @@ it("delivers a membership change through the backup sync alone", async () => {
 
 it("sends no plaintext over the wire", async () => {
   const frames: Uint8Array[] = []
+  // oxlint-disable-next-line typescript/unbound-method -- called with an explicit `this` below
   const send = PairedTransport.prototype.sendBytes
   const spy = vi
     .spyOn(PairedTransport.prototype, "sendBytes")
@@ -329,7 +330,7 @@ it("sends no plaintext over the wire", async () => {
   const atBob = await bobRepo.find<{ text: string }>(handle.url, {
     signal: AbortSignal.timeout(10000),
   })
-  atBob.change(doc => {
+  await atBob.change(doc => {
     doc.text = "written by bob"
   })
   await vi.waitFor(
@@ -356,10 +357,10 @@ it("converges on concurrent writes by two members", async () => {
   const atBob = await bobRepo.find<Record<string, number>>(handle.url, {
     signal: AbortSignal.timeout(10000),
   })
-  handle.change(doc => {
+  await handle.change(doc => {
     doc.alice = 1
   })
-  atBob.change(doc => {
+  await atBob.change(doc => {
     doc.bob = 1
   })
   await vi.waitFor(() => {
@@ -368,7 +369,7 @@ it("converges on concurrent writes by two members", async () => {
   }, 15000)
   expect(decodeHeads(handle.heads())).toHaveLength(2)
 
-  handle.change(doc => {
+  await handle.change(doc => {
     doc.merged = 1
   })
   await vi.waitFor(
