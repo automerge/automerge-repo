@@ -1,5 +1,5 @@
 import { defineConfig, mergeConfig } from "vitest/config"
-import rootConfig from "../../vitest.config"
+import rootConfig from "../../vitest.config.ts"
 import solid from "vite-plugin-solid"
 
 export default mergeConfig(
