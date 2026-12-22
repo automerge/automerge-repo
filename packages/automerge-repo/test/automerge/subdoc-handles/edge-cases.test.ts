@@ -34,8 +34,8 @@ describe("Edge Cases", () => {
      * - Inverted ranges (start > end) result in empty string from slice()
      * - Zero-width ranges (start === end) return empty string
      */
-    it("should follow Automerge cursor clamping behavior", () => {
-      handle.change(d => {
+    it("should follow Automerge cursor clamping behavior", async () => {
+      await handle.change(d => {
         d.text = "Hello"
         d.empty = ""
       })
@@ -56,8 +56,8 @@ describe("Edge Cases", () => {
       expect(handle.sub("text", cursor(4, 2)).doc()).toBe("")
     })
 
-    it("should track cursors when text around them changes", () => {
-      handle.change(d => {
+    it("should track cursors when text around them changes", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
@@ -65,20 +65,20 @@ describe("Edge Cases", () => {
       expect(ref.doc()).toBe("World")
 
       // Delete "Hello " - cursors track the content
-      handle.change(d => {
+      await handle.change(d => {
         splice(d, ["text"], 0, 6, "")
       })
       expect(ref.doc()).toBe("World")
 
       // Delete "World" entirely - cursors collapse
-      handle.change(d => {
+      await handle.change(d => {
         splice(d, ["text"], 0, 5, "")
       })
       expect(ref.doc()).toBe("")
     })
 
-    it("should throw error when cursor() is followed by more segments", () => {
-      handle.change(d => {
+    it("should throw error when cursor() is followed by more segments", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
@@ -103,8 +103,8 @@ describe("Edge Cases", () => {
      * - Slashes are URL-encoded as %2F
      */
 
-    it("should round-trip numeric-looking keys correctly", () => {
-      handle.change(d => {
+    it("should round-trip numeric-looking keys correctly", async () => {
+      await handle.change(d => {
         d["123"] = "value at string key '123'"
       })
 
@@ -124,8 +124,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe("123")
     })
 
-    it("should handle key containing dash (round-trips correctly)", () => {
-      handle.change(d => {
+    it("should handle key containing dash (round-trips correctly)", async () => {
+      await handle.change(d => {
         d["my-key"] = "value"
       })
 
@@ -138,8 +138,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe("my-key")
     })
 
-    it("should handle key starting with colon (round-trips correctly)", () => {
-      handle.change(d => {
+    it("should handle key starting with colon (round-trips correctly)", async () => {
+      await handle.change(d => {
         d[":special"] = "value"
       })
 
@@ -152,8 +152,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe(":special")
     })
 
-    it("should escape and round-trip key starting with opening brace", () => {
-      handle.change(d => {
+    it("should escape and round-trip key starting with opening brace", async () => {
+      await handle.change(d => {
         d["{notjson"] = "value"
       })
 
@@ -171,8 +171,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe("{notjson")
     })
 
-    it("should round-trip key containing slash via URL encoding", () => {
-      handle.change(d => {
+    it("should round-trip key containing slash via URL encoding", async () => {
+      await handle.change(d => {
         d["path/with/slashes"] = "value"
       })
 
@@ -190,8 +190,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe("path/with/slashes")
     })
 
-    it("should reject empty string keys", () => {
-      handle.change(d => {
+    it("should reject empty string keys", async () => {
+      await handle.change(d => {
         d[""] = "empty key value"
       })
 
@@ -202,8 +202,8 @@ describe("Edge Cases", () => {
       expect(() => handle.sub("a", "", "b")).toThrow(/empty-string keys/i)
     })
 
-    it("should escape key starting with @", () => {
-      handle.change(d => {
+    it("should escape key starting with @", async () => {
+      await handle.change(d => {
         d["@mention"] = "value"
       })
 
@@ -219,8 +219,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe("@mention")
     })
 
-    it("should escape key starting with [", () => {
-      handle.change(d => {
+    it("should escape key starting with [", async () => {
+      await handle.change(d => {
         d["[array]"] = "value"
       })
 
@@ -236,8 +236,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe("[array]")
     })
 
-    it("should escape key starting with backslash", () => {
-      handle.change(d => {
+    it("should escape key starting with backslash", async () => {
+      await handle.change(d => {
         d["\\backslash"] = "value"
       })
 
@@ -253,8 +253,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe("\\backslash")
     })
 
-    it("should NOT escape key starting with ~ (tilde is no longer special)", () => {
-      handle.change(d => {
+    it("should NOT escape key starting with ~ (tilde is no longer special)", async () => {
+      await handle.change(d => {
         d["~tilde"] = "value"
       })
 
@@ -334,8 +334,8 @@ describe("Edge Cases", () => {
   })
 
   describe("parser edge cases - match patterns", () => {
-    it("should handle empty match pattern", () => {
-      handle.change(d => {
+    it("should handle empty match pattern", async () => {
+      await handle.change(d => {
         d.items = [{ a: 1 }, { b: 2 }]
       })
 
@@ -344,8 +344,8 @@ describe("Edge Cases", () => {
       expect(ref.doc()).toEqual({ a: 1 }) // First item
     })
 
-    it("should handle match pattern with null value", () => {
-      handle.change(d => {
+    it("should handle match pattern with null value", async () => {
+      await handle.change(d => {
         d.items = [{ status: null }, { status: "active" }]
       })
 
@@ -353,8 +353,8 @@ describe("Edge Cases", () => {
       expect(ref.doc()).toEqual({ status: null })
     })
 
-    it("should handle match pattern with boolean values", () => {
-      handle.change(d => {
+    it("should handle match pattern with boolean values", async () => {
+      await handle.change(d => {
         d.items = [{ done: false }, { done: true }]
       })
 
@@ -401,8 +401,8 @@ describe("Edge Cases", () => {
   })
 
   describe("path construction edge cases", () => {
-    it("should handle negative array index", () => {
-      handle.change(d => {
+    it("should handle negative array index", async () => {
+      await handle.change(d => {
         d.items = ["a", "b", "c"]
       })
 
@@ -411,8 +411,8 @@ describe("Edge Cases", () => {
       expect(ref.doc()).toBeUndefined()
     })
 
-    it("should handle float array index", () => {
-      handle.change(d => {
+    it("should handle float array index", async () => {
+      await handle.change(d => {
         d.items = ["a", "b", "c"]
       })
 
@@ -422,8 +422,8 @@ describe("Edge Cases", () => {
       expect(ref.doc()).toBeUndefined()
     })
 
-    it("should handle NaN as index", () => {
-      handle.change(d => {
+    it("should handle NaN as index", async () => {
+      await handle.change(d => {
         d.items = ["a", "b", "c"]
       })
 
@@ -431,8 +431,8 @@ describe("Edge Cases", () => {
       expect(ref.doc()).toBeUndefined()
     })
 
-    it("should handle Infinity as index", () => {
-      handle.change(d => {
+    it("should handle Infinity as index", async () => {
+      await handle.change(d => {
         d.items = ["a", "b", "c"]
       })
 
@@ -440,8 +440,8 @@ describe("Edge Cases", () => {
       expect(ref.doc()).toBeUndefined()
     })
 
-    it("should handle very large index", () => {
-      handle.change(d => {
+    it("should handle very large index", async () => {
+      await handle.change(d => {
         d.items = ["a"]
       })
 
@@ -449,8 +449,8 @@ describe("Edge Cases", () => {
       expect(ref.doc()).toBeUndefined()
     })
 
-    it("should handle root ref (empty path)", () => {
-      handle.change(d => {
+    it("should handle root ref (empty path)", async () => {
+      await handle.change(d => {
         d.title = "Test"
         d.count = 42
       })
@@ -482,8 +482,8 @@ describe("Edge Cases", () => {
       expect(parsed.segments).toBeUndefined()
     })
 
-    it("should handle URL with only heads", () => {
-      handle.change(d => {
+    it("should handle URL with only heads", async () => {
+      await handle.change(d => {
         d.x = 1
       })
       // Use a real head from the doc - the URL parser now validates
@@ -499,8 +499,8 @@ describe("Edge Cases", () => {
     })
 
     // TODO: this makes me think we should prefix indexes with a colon or possibly another character
-    it("should preserve key vs index distinction through URL round-trip", () => {
-      handle.change(d => {
+    it("should preserve key vs index distinction through URL round-trip", async () => {
+      await handle.change(d => {
         d["0"] = "string key"
         d.items = ["index"]
       })
@@ -517,65 +517,65 @@ describe("Edge Cases", () => {
   })
 
   describe("MutableText edge cases", () => {
-    it("should handle splice at start of string", () => {
-      handle.change(d => {
+    it("should handle splice at start of string", async () => {
+      await handle.change(d => {
         d.text = "World"
       })
 
       const ref = handle.sub("text")
-      ref.change((text: any) => {
+      await ref.change((text: any) => {
         text.splice(0, 0, "Hello ")
       })
 
       expect(handle.doc().text).toBe("Hello World")
     })
 
-    it("should handle splice at end of string", () => {
-      handle.change(d => {
+    it("should handle splice at end of string", async () => {
+      await handle.change(d => {
         d.text = "Hello"
       })
 
       const ref = handle.sub("text")
-      ref.change((text: any) => {
+      await ref.change((text: any) => {
         text.splice(5, 0, " World")
       })
 
       expect(handle.doc().text).toBe("Hello World")
     })
 
-    it("should handle splice deleting entire string", () => {
-      handle.change(d => {
+    it("should handle splice deleting entire string", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
       const ref = handle.sub("text")
-      ref.change((text: any) => {
+      await ref.change((text: any) => {
         text.splice(0, 11, "")
       })
 
       expect(handle.doc().text).toBe("")
     })
 
-    it("should handle updateText to empty string", () => {
-      handle.change(d => {
+    it("should handle updateText to empty string", async () => {
+      await handle.change(d => {
         d.text = "Hello"
       })
 
       const ref = handle.sub("text")
-      ref.change((text: any) => {
+      await ref.change((text: any) => {
         text.updateText("")
       })
 
       expect(handle.doc().text).toBe("")
     })
 
-    it("should handle updateText on empty string", () => {
-      handle.change(d => {
+    it("should handle updateText on empty string", async () => {
+      await handle.change(d => {
         d.text = ""
       })
 
       const ref = handle.sub("text")
-      ref.change((text: any) => {
+      await ref.change((text: any) => {
         text.updateText("New content")
       })
 
@@ -584,8 +584,8 @@ describe("Edge Cases", () => {
   })
 
   describe("concurrent/state edge cases", () => {
-    it("should handle ref to value that gets deleted", () => {
-      handle.change(d => {
+    it("should handle ref to value that gets deleted", async () => {
+      await handle.change(d => {
         d.nested = { deep: { value: 42 } }
       })
 
@@ -593,15 +593,15 @@ describe("Edge Cases", () => {
       expect(ref.doc()).toBe(42)
 
       // Delete the intermediate object
-      handle.change(d => {
+      await handle.change(d => {
         delete d.nested.deep
       })
 
       expect(ref.doc()).toBeUndefined()
     })
 
-    it("should handle ref to array element when array is replaced", () => {
-      handle.change(d => {
+    it("should handle ref to array element when array is replaced", async () => {
+      await handle.change(d => {
         d.items = ["a", "b", "c"]
       })
 
@@ -609,7 +609,7 @@ describe("Edge Cases", () => {
       expect(ref.doc()).toBe("b")
 
       // Replace entire array
-      handle.change(d => {
+      await handle.change(d => {
         d.items = ["x", "y"]
       })
 
@@ -617,8 +617,8 @@ describe("Edge Cases", () => {
       expect(ref.doc()).toBe("y")
     })
 
-    it("should handle match ref when matched item is deleted", () => {
-      handle.change(d => {
+    it("should handle match ref when matched item is deleted", async () => {
+      await handle.change(d => {
         d.items = [
           { id: "a", value: 1 },
           { id: "b", value: 2 },
@@ -630,15 +630,15 @@ describe("Edge Cases", () => {
 
       // Delete the matched item using Automerge's deleteAt
       // (can't use .filter() in Automerge change callbacks - creates references)
-      handle.change(d => {
+      await handle.change(d => {
         d.items.deleteAt(1) // Delete item at index 1 (the one with id: "b")
       })
 
       expect(ref.doc()).toBeUndefined()
     })
 
-    it("should handle multiple refs to same location", () => {
-      handle.change(d => {
+    it("should handle multiple refs to same location", async () => {
+      await handle.change(d => {
         d.counter = 0
       })
 
@@ -650,7 +650,7 @@ describe("Edge Cases", () => {
       expect(ref2.doc()).toBe(0)
 
       // Change via ref1
-      ref1.change(() => 10)
+      await ref1.change(() => 10)
 
       // Both refs should see the change
       expect(ref1.doc()).toBe(10)
@@ -659,8 +659,8 @@ describe("Edge Cases", () => {
   })
 
   describe("serialization round-trip edge cases", () => {
-    it("should round-trip match pattern with multiple fields", () => {
-      handle.change(d => {
+    it("should round-trip match pattern with multiple fields", async () => {
+      await handle.change(d => {
         d.items = [{ type: "task", status: "done", priority: 1 }]
       })
 
@@ -676,8 +676,8 @@ describe("Edge Cases", () => {
       })
     })
 
-    it("should round-trip cursor range", () => {
-      handle.change(d => {
+    it("should round-trip cursor range", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
@@ -704,8 +704,8 @@ describe("Edge Cases", () => {
      * returns the original url.
      */
 
-    it("should survive full URI encoding/decoding - simple key", () => {
-      handle.change(d => {
+    it("should survive full URI encoding/decoding - simple key", async () => {
+      await handle.change(d => {
         d.title = "Hello"
       })
 
@@ -726,8 +726,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe("title")
     })
 
-    it("should survive full URI encoding/decoding - key with slash", () => {
-      handle.change(d => {
+    it("should survive full URI encoding/decoding - key with slash", async () => {
+      await handle.change(d => {
         d["path/with/slashes"] = "value"
       })
 
@@ -752,8 +752,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe("path/with/slashes")
     })
 
-    it("should survive full URI encoding/decoding - escaped key with @", () => {
-      handle.change(d => {
+    it("should survive full URI encoding/decoding - escaped key with @", async () => {
+      await handle.change(d => {
         d["@mention"] = "value"
       })
 
@@ -772,8 +772,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe("@mention")
     })
 
-    it("should survive full URI encoding/decoding - match pattern", () => {
-      handle.change(d => {
+    it("should survive full URI encoding/decoding - match pattern", async () => {
+      await handle.change(d => {
         d.items = [{ id: "test/path", value: 1 }]
       })
 
@@ -794,8 +794,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[1] as any).match).toEqual({ id: "test/path" })
     })
 
-    it("should survive full URI encoding/decoding - cursor range", () => {
-      handle.change(d => {
+    it("should survive full URI encoding/decoding - cursor range", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
@@ -814,8 +814,8 @@ describe("Edge Cases", () => {
       expect(parsed.segments[1][KIND]).toBe("cursors")
     })
 
-    it("should survive full URI encoding/decoding - complex nested path", () => {
-      handle.change(d => {
+    it("should survive full URI encoding/decoding - complex nested path", async () => {
+      await handle.change(d => {
         d["root/path"] = {
           items: [{ "@id": "test~value" }],
         }
@@ -836,8 +836,8 @@ describe("Edge Cases", () => {
       })
     })
 
-    it("should survive full URI encoding/decoding - with heads", () => {
-      handle.change(d => {
+    it("should survive full URI encoding/decoding - with heads", async () => {
+      await handle.change(d => {
         d.counter = 1
       })
 
@@ -861,8 +861,8 @@ describe("Edge Cases", () => {
       expect(parsed.hexHeads).toEqual(rawHeads)
     })
 
-    it("should survive URL query param encoding/decoding", () => {
-      handle.change(d => {
+    it("should survive URL query param encoding/decoding", async () => {
+      await handle.change(d => {
         d["special&chars=here"] = "value"
       })
 
@@ -882,8 +882,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe("special&chars=here")
     })
 
-    it("should survive multiple levels of URI encoding", () => {
-      handle.change(d => {
+    it("should survive multiple levels of URI encoding", async () => {
+      await handle.change(d => {
         d["key%with%percent"] = "value"
       })
 
@@ -908,8 +908,8 @@ describe("Edge Cases", () => {
       expect((parsed.segments[0] as any).key).toBe("key%with%percent")
     })
 
-    it("should handle Unicode characters through encoding/decoding", () => {
-      handle.change(d => {
+    it("should handle Unicode characters through encoding/decoding", async () => {
+      await handle.change(d => {
         d["日本語キー"] = "value"
         d["emoji🎉key"] = "other"
       })
@@ -934,8 +934,8 @@ describe("Edge Cases", () => {
       expect((parsed2.segments[0] as any).key).toBe("emoji🎉key")
     })
 
-    it("should handle fragment identifier in ref URL through encoding", () => {
-      handle.change(d => {
+    it("should handle fragment identifier in ref URL through encoding", async () => {
+      await handle.change(d => {
         d.value = 1
       })
 
@@ -961,8 +961,8 @@ describe("Edge Cases", () => {
   })
 
   describe("branch-review regressions", () => {
-    it("matches patterns over arrays containing null/primitive items without throwing", () => {
-      handle.change(d => {
+    it("matches patterns over arrays containing null/primitive items without throwing", async () => {
+      await handle.change(d => {
         d.items = [null, "str", { id: "x", label: "found" }]
       })
 
@@ -979,14 +979,14 @@ describe("Edge Cases", () => {
       expect(handle.doc().items[2].label).toBe("updated")
     })
 
-    it("stabilizes cursors on a pinned view against the view's text, not the live doc", () => {
-      handle.change(d => {
+    it("stabilizes cursors on a pinned view against the view's text, not the live doc", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
       const oldHeads = handle.heads()
 
       // Edit the text so live positions differ from the pinned view.
-      handle.change(d => {
+      await handle.change(d => {
         splice(d, ["text"], 0, 0, "PREFIX ")
       })
 
@@ -996,8 +996,8 @@ describe("Edge Cases", () => {
       expect(pinned.doc()).toBe("Hello")
     })
 
-    it("ignores a function callback's return value on an object scope (like root change)", () => {
-      handle.change(d => {
+    it("ignores a function callback's return value on an object scope (like root change)", async () => {
+      await handle.change(d => {
         d.profile = { name: "ada", age: 36 }
       })
 
@@ -1005,83 +1005,83 @@ describe("Edge Cases", () => {
       // Arrow *expression* body: the callback returns the assigned value. As on
       // a root handle, that return must be ignored - the object is mutated in
       // place, not replaced with the string "ada".
-      profile.change(d => (d.name = "grace"))
+      await profile.change(d => (d.name = "grace"))
 
       expect(handle.doc().profile).toEqual({ name: "grace", age: 36 })
     })
 
-    it("replaces via the shorthand value form on an object scope", () => {
-      handle.change(d => {
+    it("replaces via the shorthand value form on an object scope", async () => {
+      await handle.change(d => {
         d.profile = { name: "ada", age: 36 }
       })
 
       // Non-function shorthand is an explicit replacement.
-      handle.sub("profile").change({ name: "grace", age: 0 } as any)
+      await handle.sub("profile").change({ name: "grace", age: 0 } as any)
 
       expect(handle.doc().profile).toEqual({ name: "grace", age: 0 })
     })
 
-    it("uses a function callback's return value on a primitive scope", () => {
-      handle.change(d => {
+    it("uses a function callback's return value on a primitive scope", async () => {
+      await handle.change(d => {
         d.count = 1
       })
 
       // Primitives have no in-place proxy, so the return value sets the slot -
       // this is the one case where a function callback's return is consumed.
-      handle.sub("count").change((n: number) => n + 1)
+      await handle.sub("count").change((n: number) => n + 1)
 
       expect(handle.doc().count).toBe(2)
     })
 
-    it("ignores a function callback's return value on an array scope (push returns length)", () => {
-      handle.change(d => {
+    it("ignores a function callback's return value on an array scope (push returns length)", async () => {
+      await handle.change(d => {
         d.list = ["a"]
       })
 
       // `Array.push` returns the new length (a number). That return must be
       // ignored - otherwise the array would be replaced by the number 2.
-      handle.sub("list").change((a: string[]) => a.push("b"))
+      await handle.sub("list").change((a: string[]) => a.push("b"))
 
       expect(handle.doc().list).toEqual(["a", "b"])
     })
 
-    it("replaces via the shorthand value form on an array scope", () => {
-      handle.change(d => {
+    it("replaces via the shorthand value form on an array scope", async () => {
+      await handle.change(d => {
         d.list = ["a", "b"]
       })
 
-      handle.sub("list").change(["x", "y", "z"] as any)
+      await handle.sub("list").change(["x", "y", "z"] as any)
 
       expect(handle.doc().list).toEqual(["x", "y", "z"])
     })
 
-    it("replaces a string scope via a returned string (updateText)", () => {
-      handle.change(d => {
+    it("replaces a string scope via a returned string (updateText)", async () => {
+      await handle.change(d => {
         d.title = "hello"
       })
 
       // A function that returns a string replaces the text.
-      handle.sub("title").change(() => "HELLO")
+      await handle.sub("title").change(() => "HELLO")
 
       expect(handle.doc().title).toBe("HELLO")
     })
 
-    it("replaces a string scope via the shorthand value form", () => {
-      handle.change(d => {
+    it("replaces a string scope via the shorthand value form", async () => {
+      await handle.change(d => {
         d.title = "hello"
       })
 
-      handle.sub("title").change("world" as any)
+      await handle.sub("title").change("world" as any)
 
       expect(handle.doc().title).toBe("world")
     })
 
     it("changeAt ignores a function callback's return value on an object scope", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.profile = { name: "ada", age: 36 }
       })
       const oldHeads = handle.heads()
-      handle.change(d => {
+      await handle.change(d => {
         d.profile.age = 37
       })
 

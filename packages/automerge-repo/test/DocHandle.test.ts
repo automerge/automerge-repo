@@ -18,7 +18,7 @@ describe("DocHandle", () => {
 
   const states = new WeakMap<DocHandle<any>, DocumentState>()
   const setup = (options?: any) => {
-    const { quick, documentId, doc, ...rest } = options ?? {}
+    const { quick: _quick, documentId, doc, ...rest } = options ?? {}
     const { state, handle: root } = createTestDocument<TestDoc>(
       documentId ?? TEST_ID,
       doc
@@ -60,16 +60,16 @@ describe("DocHandle", () => {
    * considered provisional: expect further improvements.
    */
 
-  it("survives a no-op change followed by a real change", () => {
+  it("survives a no-op change followed by a real change", async () => {
     // Regression: `applyMutation` previously skipped adopting the
     // post-mutator snapshot when heads were unchanged, leaving the
     // next mutation to run against a now-outdated reference (Automerge
     // throws "Attempting to change an outdated document").
     const handle = setup()
-    handle.change(() => {
+    await handle.change(() => {
       /* no-op */
     })
-    handle.change(d => (d.foo = "bar"))
+    await handle.change(d => (d.foo = "bar"))
     assert.equal(handle.doc().foo, "bar")
   })
 
@@ -79,15 +79,15 @@ describe("DocHandle", () => {
     assert.deepEqual(doc, {})
   })
 
-  it("should return data after inbound data arrives", () => {
+  it("should return data after inbound data arrives", async () => {
     const handle = setup()
-    update(handle, doc => A.change(doc, d => (d.foo = "bar")))
+    await update(handle, doc => A.change(doc, d => (d.foo = "bar")))
     assert.equal(handle.doc().foo, "bar")
   })
 
-  it("should return the heads when requested", () => {
+  it("should return the heads when requested", async () => {
     const handle = setup()
-    handle.change(d => (d.foo = "bar"))
+    await handle.change(d => (d.foo = "bar"))
 
     const heads = encodeHeads(A.getHeads(handle.doc()))
     assert.notDeepEqual(handle.heads(), [])
@@ -96,20 +96,19 @@ describe("DocHandle", () => {
 
   it("should return the history when requested", async () => {
     const handle = setup()
-    handle.change(d => (d.foo = "bar"))
-    handle.change(d => (d.foo = "baz"))
+    await handle.change(d => (d.foo = "bar"))
+    await handle.change(d => (d.foo = "baz"))
     assert.equal(handle.isReady(), true)
 
-    const history = handle.history()
     assert.deepEqual(handle.history().length, 2)
   })
 
   it("should return a commit from the history", async () => {
     const handle = setup()
-    handle.change(d => (d.foo = "zero"))
-    handle.change(d => (d.foo = "one"))
-    handle.change(d => (d.foo = "two"))
-    handle.change(d => (d.foo = "three"))
+    await handle.change(d => (d.foo = "zero"))
+    await handle.change(d => (d.foo = "one"))
+    await handle.change(d => (d.foo = "two"))
+    await handle.change(d => (d.foo = "three"))
     assert.equal(handle.isReady(), true)
 
     const history = handle.history()
@@ -119,8 +118,8 @@ describe("DocHandle", () => {
 
   it("should support fixed heads from construction", async () => {
     const handle = setup()
-    handle.change(d => (d.foo = "zero"))
-    handle.change(d => (d.foo = "one"))
+    await handle.change(d => (d.foo = "zero"))
+    await handle.change(d => (d.foo = "one"))
 
     const history = handle.history()
     const viewHandle = setup({
@@ -134,7 +133,7 @@ describe("DocHandle", () => {
 
   it("should prevent changes on fixed-heads handles", async () => {
     const handle = setup()
-    handle.change(d => (d.foo = "zero"))
+    await handle.change(d => (d.foo = "zero"))
     const viewHandle = handle.view(handle.heads()!)
 
     assert.throws(() => viewHandle.change(d => (d.foo = "one")))
@@ -146,10 +145,10 @@ describe("DocHandle", () => {
 
   it("should return fixed heads from heads()", async () => {
     const handle = setup()
-    handle.change(d => (d.foo = "zero"))
+    await handle.change(d => (d.foo = "zero"))
     const originalHeads = handle.heads()!
 
-    handle.change(d => (d.foo = "one"))
+    await handle.change(d => (d.foo = "one"))
     const viewHandle = handle.view(originalHeads)
 
     assert.deepEqual(viewHandle.heads(), originalHeads)
@@ -158,10 +157,10 @@ describe("DocHandle", () => {
 
   it("should return diffs", async () => {
     const handle = setup()
-    handle.change(d => (d.foo = "zero"))
-    handle.change(d => (d.foo = "one"))
-    handle.change(d => (d.foo = "two"))
-    handle.change(d => (d.foo = "three"))
+    await handle.change(d => (d.foo = "zero"))
+    await handle.change(d => (d.foo = "one"))
+    await handle.change(d => (d.foo = "two"))
+    await handle.change(d => (d.foo = "three"))
     assert.equal(handle.isReady(), true)
 
     const history = handle.history()
@@ -174,10 +173,10 @@ describe("DocHandle", () => {
 
   it("should support arbitrary diffs too", async () => {
     const handle = setup()
-    handle.change(d => (d.foo = "zero"))
-    handle.change(d => (d.foo = "one"))
-    handle.change(d => (d.foo = "two"))
-    handle.change(d => (d.foo = "three"))
+    await handle.change(d => (d.foo = "zero"))
+    await handle.change(d => (d.foo = "one"))
+    await handle.change(d => (d.foo = "two"))
+    await handle.change(d => (d.foo = "three"))
     assert.equal(handle.isReady(), true)
 
     const history = handle.history()
@@ -195,10 +194,10 @@ describe("DocHandle", () => {
 
   it("should support diffing against another handle", async () => {
     const handle = setup()
-    handle.change(d => (d.foo = "zero"))
+    await handle.change(d => (d.foo = "zero"))
     const viewHandle = handle.view(handle.heads()!)
 
-    handle.change(d => (d.foo = "one"))
+    await handle.change(d => (d.foo = "one"))
 
     const patches = viewHandle.diff(handle)
     assert.deepEqual(patches, [
@@ -209,9 +208,9 @@ describe("DocHandle", () => {
 
   it("should return diff paths relative to a sub-handle's scope", async () => {
     const handle = setup()
-    handle.change(d => (d.nested = { items: ["a"] }))
+    await handle.change(d => (d.nested = { items: ["a"] }))
     const before = handle.heads()!
-    handle.change(d => d.nested.items.push("b"))
+    await handle.change(d => d.nested.items.push("b"))
 
     // A sub-handle scoped at `nested` reports the change to `items` with a
     // path relative to itself (`["items", 1]`, not `["nested", "items", 1]`).
@@ -230,14 +229,14 @@ describe("DocHandle", () => {
   })
 
   describe("diffing against a handle of a forked document", () => {
-    const fork = () => {
+    const fork = async () => {
       const original = setup()
-      original.change(d => (d.foo = "zero"))
+      await original.change(d => (d.foo = "zero"))
       const forked = setup({
         documentId: parseAutomergeUrl(generateAutomergeUrl()).documentId,
         doc: A.clone(original.fullDoc()),
       })
-      forked.change(d => (d.foo = "one"))
+      await forked.change(d => (d.foo = "one"))
       return { original, forked }
     }
     const expected = [
@@ -245,13 +244,13 @@ describe("DocHandle", () => {
       { action: "splice", path: ["foo", 0], value: "one" },
     ]
 
-    it("diffs against the fork's root handle", () => {
-      const { original, forked } = fork()
+    it("diffs against the fork's root handle", async () => {
+      const { original, forked } = await fork()
       assert.deepEqual(original.diff(forked), expected)
     })
 
-    it("diffs against a sub-handle of the fork using its whole document", () => {
-      const { original, forked } = fork()
+    it("diffs against a sub-handle of the fork using its whole document", async () => {
+      const { original, forked } = await fork()
       const sub = forked.sub("foo") as unknown as DocHandle<TestDoc>
       assert.deepEqual(original.diff(sub), expected)
     })
@@ -262,8 +261,8 @@ describe("DocHandle", () => {
     const handle1 = setup()
     const handle2 = setup()
 
-    handle1.change(d => (d.foo = "zero"))
-    handle2.change(d => (d.foo = "one"))
+    await handle1.change(d => (d.foo = "zero"))
+    await handle2.change(d => (d.foo = "one"))
 
     assert.throws(() => handle1.diff(handle2))
   })
@@ -280,7 +279,7 @@ describe("DocHandle", () => {
       handle.once("change", d => resolve(d))
     )
 
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.foo = "bar"
     })
 
@@ -301,10 +300,10 @@ describe("DocHandle", () => {
       update(handle, d => {
         queueMicrotask(done)
         return d
-      })
+      }).catch(reject)
     }))
 
-  it("off(event, fn) removes a once() listener by the original function", () => {
+  it("off(event, fn) removes a once() listener by the original function", async () => {
     const handle = setup()
     const listener = vi.fn()
 
@@ -314,7 +313,7 @@ describe("DocHandle", () => {
     handle.off("change", listener)
     expect(handle.listenerCount("change")).toBe(0)
 
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.foo = "bar"
     })
     expect(listener).not.toHaveBeenCalled()
@@ -330,7 +329,7 @@ describe("DocHandle", () => {
       })
     )
 
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.foo = "baz"
     })
 
@@ -353,11 +352,11 @@ describe("DocHandle", () => {
       })
     )
 
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.foo = "bar"
     })
 
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.foo = "baz"
     })
 
@@ -373,16 +372,18 @@ describe("DocHandle", () => {
       handle.on("change", () => {
         reject(new Error("shouldn't have changed"))
       })
-      handle.change(_doc => {
-        // do nothing
-        queueMicrotask(done)
-      })
+      handle
+        .change(_doc => {
+          // do nothing
+          queueMicrotask(done)
+        })
+        .catch(reject)
     }))
 
   it("should emit a heads-changed event when inbound data arrives", async () => {
     const handle = setup()
     const p = eventPromise(handle, "heads-changed")
-    update(handle, doc => A.change(doc, d => (d.foo = "bar")))
+    await update(handle, doc => A.change(doc, d => (d.foo = "bar")))
     await p
     assert.equal(handle.doc().foo, "bar")
   })
@@ -390,13 +391,13 @@ describe("DocHandle", () => {
   it("should allow changing at old heads", async () => {
     const handle = setup()
 
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.foo = "bar"
     })
 
     const headsBefore = handle.heads()!
 
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.foo = "rab"
     })
 
@@ -410,15 +411,15 @@ describe("DocHandle", () => {
     assert(wasBar, "foo should have been bar as we changed at the old heads")
   })
 
-  it("should merge another handle", () => {
+  it("should merge another handle", async () => {
     const handle1 = setup()
-    update(handle1, () => A.from<TestDoc>({ foo: "one" }))
+    await update(handle1, () => A.from<TestDoc>({ foo: "one" }))
 
     const OTHER_ID = parseAutomergeUrl(generateAutomergeUrl()).documentId
     const handle2 = setup({ documentId: OTHER_ID })
-    update(handle2, () => A.from<TestDoc>({ foo: "two" }))
+    await update(handle2, () => A.from<TestDoc>({ foo: "two" }))
 
-    handle1.merge(handle2)
+    await handle1.merge(handle2)
     // After merge, handle1 should have data from both
     assert.ok(handle1.doc())
   })
@@ -426,13 +427,13 @@ describe("DocHandle", () => {
   it("should cache view handles based on heads", async () => {
     // Create and setup a document with some data
     const handle = setup()
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.foo = "Hello"
     })
     const heads1 = handle.heads()
 
     // Make another change to get a different set of heads
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.foo = "Hello, World!"
     })
 
@@ -454,10 +455,10 @@ describe("DocHandle", () => {
     expect(view3.doc().foo).toBe("Hello, World!")
   })
 
-  it.skip("should improve performance when requesting the same view multiple times", () => {
+  it.skip("should improve performance when requesting the same view multiple times", async () => {
     // Create and setup a document with some data
     const handle = setup()
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.foo = "Hello"
     })
     const heads = handle.heads()
@@ -491,29 +492,29 @@ describe("DocHandle", () => {
   })
 
   describe("hasHeads", () => {
-    it("is true for current and past heads", () => {
+    it("is true for current and past heads", async () => {
       const handle = setup()
-      handle.change(d => (d.foo = "one"))
-      handle.change(d => (d.foo = "two"))
+      await handle.change(d => (d.foo = "one"))
+      await handle.change(d => (d.foo = "two"))
       expect(handle.hasHeads(handle.heads())).toBe(true)
       for (const heads of handle.history()) {
         expect(handle.hasHeads(heads)).toBe(true)
       }
     })
 
-    it("is false for unknown heads", () => {
+    it("is false for unknown heads", async () => {
       const handle = setup()
-      handle.change(d => (d.foo = "one"))
+      await handle.change(d => (d.foo = "one"))
       const other = encodeHeads(A.getHeads(A.from({ foo: "other" })))
       expect(handle.hasHeads(other)).toBe(false)
       expect(handle.hasHeads([...handle.heads(), ...other] as any)).toBe(false)
     })
 
-    it("only counts history up to a view's fixed heads", () => {
+    it("only counts history up to a view's fixed heads", async () => {
       const handle = setup()
-      handle.change(d => (d.foo = "one"))
+      await handle.change(d => (d.foo = "one"))
       const pinned = handle.heads()
-      handle.change(d => (d.foo = "two"))
+      await handle.change(d => (d.foo = "two"))
       const later = handle.heads()
       const view = handle.view(pinned)
       expect(view.hasHeads(pinned)).toBe(true)
@@ -521,23 +522,23 @@ describe("DocHandle", () => {
       expect(handle.view(later).hasHeads(pinned)).toBe(true)
     })
 
-    it("is false for heads concurrent with a view's fixed heads", () => {
+    it("is false for heads concurrent with a view's fixed heads", async () => {
       const handle = setup()
-      handle.change(d => (d.foo = "base"))
+      await handle.change(d => (d.foo = "base"))
       const fork = A.change(A.clone(handle.doc()), d => (d.bar = "fork"))
-      handle.change(d => (d.foo = "local"))
+      await handle.change(d => (d.foo = "local"))
       const pinned = handle.heads()
-      update(handle, doc => A.merge(doc, fork))
+      await update(handle, doc => A.merge(doc, fork))
       const forkHeads = encodeHeads(A.getHeads(fork))
       expect(handle.hasHeads(forkHeads)).toBe(true)
       expect(handle.view(pinned).hasHeads(forkHeads)).toBe(false)
     })
 
-    it("ignores path scoping", () => {
+    it("ignores path scoping", async () => {
       const handle = setup()
-      handle.change(d => (d.foo = "one"))
+      await handle.change(d => (d.foo = "one"))
       const heads = handle.heads()
-      handle.change(d => (d.bar = "two"))
+      await handle.change(d => (d.bar = "two"))
       expect(handle.sub("foo").hasHeads(heads)).toBe(true)
       expect(handle.sub("bar").hasHeads(handle.heads())).toBe(true)
     })
@@ -554,9 +555,9 @@ describe("DocHandle", () => {
       expect(handle.isReadOnly()).toBe(false)
     })
 
-    it("should return true for a view handle with fixed heads", () => {
+    it("should return true for a view handle with fixed heads", async () => {
       const handle = setup()
-      handle.change(doc => {
+      await handle.change(doc => {
         doc.foo = "test"
       })
 
@@ -566,9 +567,9 @@ describe("DocHandle", () => {
       expect(viewHandle.isReadOnly()).toBe(true)
     })
 
-    it("should return true for a handle constructed with fixed heads", () => {
+    it("should return true for a handle constructed with fixed heads", async () => {
       const handle = setup()
-      handle.change(doc => {
+      await handle.change(doc => {
         doc.foo = "test"
       })
 
@@ -582,14 +583,14 @@ describe("DocHandle", () => {
       expect(fixedHeadsHandle.isReadOnly()).toBe(true)
     })
 
-    it("should return false after regular changes", () => {
+    it("should return false after regular changes", async () => {
       const handle = setup()
 
       // Initially not read-only
       expect(handle.isReadOnly()).toBe(false)
 
       // Make a change
-      handle.change(doc => {
+      await handle.change(doc => {
         doc.foo = "changed"
       })
 
@@ -598,14 +599,14 @@ describe("DocHandle", () => {
     })
   })
 
-  it("should continue to function after recovering from an exception in change", () => {
+  it("should continue to function after recovering from an exception in change", async () => {
     const handle = setup()
 
     // throw an error in the change handler, but catch it
     let expectedErr = new Error("Argh!")
     let err: Error | null = null
     try {
-      handle.change(doc => {
+      await handle.change(doc => {
         doc.foo = "bar"
         throw expectedErr
       })
@@ -615,7 +616,7 @@ describe("DocHandle", () => {
     assert.equal(err, expectedErr, "should have thrown the error")
 
     // Future changes should still work
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.foo = "baz"
     })
     assert.equal(handle.doc()?.foo, "baz", "should have changed foo to baz")
@@ -680,10 +681,10 @@ describe("DocHandle", () => {
       assert.equal(handle.getSyncInfo("peer-2" as PeerId), undefined)
     })
 
-    it("view handles share DocumentState sync info", () => {
+    it("view handles share DocumentState sync info", async () => {
       const { state, handle } = createTestDocument<TestDoc>(TEST_ID)
       state.recordRemoteHeads("peer-1" as PeerId, ["abcd"])
-      state.applyMutation((d: A.Doc<TestDoc>) =>
+      await state.applyMutation((d: A.Doc<TestDoc>) =>
         A.change(d, x => (x.foo = "bar"))
       )
       const view = handle.view(handle.heads())
@@ -696,16 +697,16 @@ describe("DocHandle", () => {
 
   it("should continue to function after recovering from an exception in changeAt", async () => {
     const handle = setup()
-    handle.change(d => (d.foo = "bar"))
+    await handle.change(d => (d.foo = "bar"))
 
     const heads = handle.heads()!
-    handle.change(d => (d.foo = "qux"))
+    await handle.change(d => (d.foo = "qux"))
 
     // throw an error in the change handler, but catch it
     let expectedErr = new Error("Argh!")
     let err: Error | null = null
     try {
-      handle.changeAt(heads, doc => {
+      await handle.changeAt(heads, doc => {
         doc.foo = "bar"
         throw expectedErr
       })

@@ -502,7 +502,7 @@ describe("a G-Counter doc type", () => {
 export async function types(r: Repo) {
   const counter = await r.create(1, { docType: gcounter })
   counter.doc() satisfies number
-  counter.increment(2) satisfies Promise<void>
+  void (counter.increment(2) satisfies Promise<void>)
   // @ts-expect-error a G-Counter changes by a number
   void counter.change("x")
   // @ts-expect-error `increment` takes a number

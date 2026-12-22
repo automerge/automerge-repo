@@ -34,8 +34,8 @@ describe("Ref", () => {
   })
 
   describe("value resolution", () => {
-    it("should resolve a simple property path", () => {
-      handle.change(d => {
+    it("should resolve a simple property path", async () => {
+      await handle.change(d => {
         d.title = "Test Document"
       })
 
@@ -43,8 +43,8 @@ describe("Ref", () => {
       expect(ref.doc()).toBe("Test Document")
     })
 
-    it("should resolve nested paths", () => {
-      handle.change(d => {
+    it("should resolve nested paths", async () => {
+      await handle.change(d => {
         d.user = { name: "Alice", age: 30 }
       })
 
@@ -55,8 +55,8 @@ describe("Ref", () => {
       expect(ageRef.doc()).toBe(30)
     })
 
-    it("should resolve array indices", () => {
-      handle.change(d => {
+    it("should resolve array indices", async () => {
+      await handle.change(d => {
         d.todos = [
           { title: "First", done: false },
           { title: "Second", done: true },
@@ -70,8 +70,8 @@ describe("Ref", () => {
       expect(secondTitle.doc()).toBe("Second")
     })
 
-    it("should return undefined for invalid paths", () => {
-      handle.change(d => {
+    it("should return undefined for invalid paths", async () => {
+      await handle.change(d => {
         d.data = { foo: "bar" }
       })
 
@@ -79,8 +79,8 @@ describe("Ref", () => {
       expect(invalidRef.doc()).toBeUndefined()
     })
 
-    it("should return undefined for out-of-bounds array access", () => {
-      handle.change(d => {
+    it("should return undefined for out-of-bounds array access", async () => {
+      await handle.change(d => {
         d.items = ["a", "b", "c"]
       })
 
@@ -90,63 +90,63 @@ describe("Ref", () => {
   })
 
   describe("change", () => {
-    it("should mutate objects in place", () => {
-      handle.change(d => {
+    it("should mutate objects in place", async () => {
+      await handle.change(d => {
         d.todo = { title: "Buy milk", done: false }
       })
 
       const doneRef = handle.sub("todo", "done")
-      doneRef.change(() => {
+      await doneRef.change(() => {
         return true
       })
 
       expect(doneRef.doc()).toBe(true)
     })
 
-    it("should replace primitive values via return", () => {
-      handle.change(d => {
+    it("should replace primitive values via return", async () => {
+      await handle.change(d => {
         d.counter = 0
       })
 
       const counterRef = handle.sub("counter")
-      counterRef.change((n: any) => n + 1)
+      await counterRef.change((n: any) => n + 1)
       expect(counterRef.doc()).toBe(1)
 
-      counterRef.change((n: any) => n * 2)
+      await counterRef.change((n: any) => n * 2)
       expect(counterRef.doc()).toBe(2)
     })
 
-    it("should replace string values via return", () => {
-      handle.change(d => {
+    it("should replace string values via return", async () => {
+      await handle.change(d => {
         d.greeting = "hello"
       })
 
       const ref = handle.sub("greeting")
-      ref.change((str: any) => str.toUpperCase())
+      await ref.change((str: any) => str.toUpperCase())
       expect(ref.doc()).toBe("HELLO")
     })
 
-    it("should mutate nested objects", () => {
-      handle.change(d => {
+    it("should mutate nested objects", async () => {
+      await handle.change(d => {
         d.user = { name: "Alice", settings: { theme: "light" } }
       })
 
       const themeRef = handle.sub("user", "settings", "theme")
-      themeRef.change(() => "dark")
+      await themeRef.change(() => "dark")
 
       expect(themeRef.doc()).toBe("dark")
       expect(handle.doc().user.settings.theme).toBe("dark")
     })
 
-    it("should change a substring using cursor-based range", () => {
-      handle.change(d => {
+    it("should change a substring using cursor-based range", async () => {
+      await handle.change(d => {
         d.message = "Hello world"
       })
 
       const rangeRef = handle.sub("message", cursor(0, 5))
       expect(rangeRef.doc()).toBe("Hello")
 
-      rangeRef.change(() => "Hi")
+      await rangeRef.change(() => "Hi")
 
       // The text is replaced at the range
       expect(handle.doc().message).toBe("Hi world")
@@ -155,8 +155,8 @@ describe("Ref", () => {
       // The cursors now point to the same position since the text was replaced
     })
 
-    it("should change a substring using cursor range", () => {
-      handle.change(d => {
+    it("should change a substring using cursor range", async () => {
+      await handle.change(d => {
         d.text = "Hello world"
       })
 
@@ -165,19 +165,19 @@ describe("Ref", () => {
       expect(rangeRef.range?.[KIND]).toBe("cursors")
       expect(rangeRef.doc()).toBe("Hello")
 
-      rangeRef.change(() => "Goodbye")
+      await rangeRef.change(() => "Goodbye")
 
       const doc = handle.doc()
       expect(doc.text).toBe("Goodbye world")
     })
 
-    it("should handle range change in CRDT text", () => {
-      handle.change(d => {
+    it("should handle range change in CRDT text", async () => {
+      await handle.change(d => {
         d.note = "Original text"
       })
 
       // Insert text before the range to test cursor stability
-      handle.change(d => {
+      await handle.change(d => {
         splice(d, ["note"], 0, 0, "Prefix: ")
       })
 
@@ -186,37 +186,37 @@ describe("Ref", () => {
       const rangeRef = handle.sub("note", cursor(8, 16))
       expect(rangeRef.doc()).toBe("Original")
 
-      rangeRef.change(() => "Modified")
+      await rangeRef.change(() => "Modified")
 
       expect(handle.doc().note).toBe("Prefix: Modified text")
     })
 
-    it("should replace range with empty string", () => {
-      handle.change(d => {
+    it("should replace range with empty string", async () => {
+      await handle.change(d => {
         d.text = "Hello world"
       })
 
       const rangeRef = handle.sub("text", cursor(6, 11))
       expect(rangeRef.doc()).toBe("world")
 
-      rangeRef.change(() => "")
+      await rangeRef.change(() => "")
 
       expect(handle.doc().text).toBe("Hello ")
     })
 
-    it("should replace range with longer text", () => {
-      handle.change(d => {
+    it("should replace range with longer text", async () => {
+      await handle.change(d => {
         d.text = "Hello world"
       })
 
       const rangeRef = handle.sub("text", cursor(6, 11))
-      rangeRef.change(() => "beautiful universe")
+      await rangeRef.change(() => "beautiful universe")
 
       expect(handle.doc().text).toBe("Hello beautiful universe")
     })
 
-    it("should throw when trying to change range on non-string value", () => {
-      handle.change(d => {
+    it("should throw when trying to change range on non-string value", async () => {
+      await handle.change(d => {
         d.items = [1, 2, 3]
       })
 
@@ -226,13 +226,13 @@ describe("Ref", () => {
       }).toThrow("cursor() can only be used on string values")
     })
 
-    it("should change root document directly", () => {
-      handle.change(d => {
+    it("should change root document directly", async () => {
+      await handle.change(d => {
         d.counter = 5
       })
 
       const rootRef = handle.sub()
-      rootRef.change((doc: any) => {
+      await rootRef.change((doc: any) => {
         doc.counter = 10
         doc.newField = "added"
       })
@@ -244,29 +244,29 @@ describe("Ref", () => {
   })
 
   describe("remove", () => {
-    it("should remove a property from an object", () => {
-      handle.change(d => {
+    it("should remove a property from an object", async () => {
+      await handle.change(d => {
         d.user = { name: "Alice", age: 30 }
       })
 
       const ageRef = handle.sub("user", "age")
       expect(ageRef.doc()).toBe(30)
 
-      ageRef.remove()
+      await ageRef.remove()
 
       expect(handle.doc().user).toEqual({ name: "Alice" })
       expect(handle.doc().user.age).toBeUndefined()
     })
 
-    it("should remove an item from an array", () => {
-      handle.change(d => {
+    it("should remove an item from an array", async () => {
+      await handle.change(d => {
         d.todos = [{ title: "First" }, { title: "Second" }, { title: "Third" }]
       })
 
       const secondRef = handle.sub("todos", 1)
       expect(secondRef.doc()).toEqual({ title: "Second" })
 
-      secondRef.remove()
+      await secondRef.remove()
 
       expect(handle.doc().todos).toEqual([
         { title: "First" },
@@ -274,30 +274,30 @@ describe("Ref", () => {
       ])
     })
 
-    it("should remove first item from array", () => {
-      handle.change(d => {
+    it("should remove first item from array", async () => {
+      await handle.change(d => {
         d.items = ["a", "b", "c"]
       })
 
       const firstRef = handle.sub("items", 0)
-      firstRef.remove()
+      await firstRef.remove()
 
       expect(handle.doc().items).toEqual(["b", "c"])
     })
 
-    it("should remove last item from array", () => {
-      handle.change(d => {
+    it("should remove last item from array", async () => {
+      await handle.change(d => {
         d.items = ["a", "b", "c"]
       })
 
       const lastRef = handle.sub("items", 2)
-      lastRef.remove()
+      await lastRef.remove()
 
       expect(handle.doc().items).toEqual(["a", "b"])
     })
 
-    it("should remove nested property", () => {
-      handle.change(d => {
+    it("should remove nested property", async () => {
+      await handle.change(d => {
         d.config = {
           settings: {
             theme: "dark",
@@ -307,20 +307,20 @@ describe("Ref", () => {
       })
 
       const themeRef = handle.sub("config", "settings", "theme")
-      themeRef.remove()
+      await themeRef.remove()
 
       expect(handle.doc().config.settings).toEqual({ fontSize: 14 })
     })
 
-    it("should remove item from nested array", () => {
-      handle.change(d => {
+    it("should remove item from nested array", async () => {
+      await handle.change(d => {
         d.board = {
           columns: [{ name: "Todo" }, { name: "Done" }],
         }
       })
 
       const columnRef = handle.sub("board", "columns", 0)
-      columnRef.remove()
+      await columnRef.remove()
 
       expect(handle.doc().board.columns).toEqual([{ name: "Done" }])
     })
@@ -331,8 +331,8 @@ describe("Ref", () => {
       expect(() => rootRef.remove()).toThrow("Cannot remove the root document")
     })
 
-    it("should throw when removing from a ref pinned to heads", () => {
-      handle.change(d => {
+    it("should throw when removing from a ref pinned to heads", async () => {
+      await handle.change(d => {
         d.value = 42
       })
 
@@ -344,47 +344,47 @@ describe("Ref", () => {
       expect(() => pinnedRef.remove()).toThrow("Cannot remove on")
     })
 
-    it("should remove text within a range", () => {
-      handle.change(d => {
+    it("should remove text within a range", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
       const rangeRef = handle.sub("text", cursor(0, 5))
       expect(rangeRef.doc()).toBe("Hello")
 
-      rangeRef.remove()
+      await rangeRef.remove()
 
       expect(handle.doc().text).toBe(" World")
     })
 
-    it("should remove text at end of string", () => {
-      handle.change(d => {
+    it("should remove text at end of string", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
       const rangeRef = handle.sub("text", cursor(6, 11))
       expect(rangeRef.doc()).toBe("World")
 
-      rangeRef.remove()
+      await rangeRef.remove()
 
       expect(handle.doc().text).toBe("Hello ")
     })
 
-    it("should remove text in middle of string", () => {
-      handle.change(d => {
+    it("should remove text in middle of string", async () => {
+      await handle.change(d => {
         d.text = "Hello Beautiful World"
       })
 
       const rangeRef = handle.sub("text", cursor(6, 16))
       expect(rangeRef.doc()).toBe("Beautiful ")
 
-      rangeRef.remove()
+      await rangeRef.remove()
 
       expect(handle.doc().text).toBe("Hello World")
     })
 
-    it("should remove item matched by pattern", () => {
-      handle.change(d => {
+    it("should remove item matched by pattern", async () => {
+      await handle.change(d => {
         d.users = [
           { id: "a", name: "Alice" },
           { id: "b", name: "Bob" },
@@ -393,7 +393,7 @@ describe("Ref", () => {
       })
 
       const bobRef = handle.sub("users", { id: "b" })
-      bobRef.remove()
+      await bobRef.remove()
 
       expect(handle.doc().users).toEqual([
         { id: "a", name: "Alice" },
@@ -401,14 +401,14 @@ describe("Ref", () => {
       ])
     })
 
-    it("should remove top-level key from document", () => {
-      handle.change(d => {
+    it("should remove top-level key from document", async () => {
+      await handle.change(d => {
         d.name = "Test"
         d.value = 42
       })
 
       const nameRef = handle.sub("name")
-      nameRef.remove()
+      await nameRef.remove()
 
       expect(handle.doc().name).toBeUndefined()
       expect(handle.doc().value).toBe(42)
@@ -416,8 +416,8 @@ describe("Ref", () => {
   })
 
   describe("url generation", () => {
-    it("should generate a basic URL", () => {
-      handle.change(d => {
+    it("should generate a basic URL", async () => {
+      await handle.change(d => {
         d.title = "Test"
       })
 
@@ -451,8 +451,8 @@ describe("Ref", () => {
       expect(url).toBe(`automerge:${handle.documentId}/user/profile/name`)
     })
 
-    it("should format numeric indices with @ prefix", () => {
-      handle.change(d => {
+    it("should format numeric indices with @ prefix", async () => {
+      await handle.change(d => {
         d.items = ["a", "b", "c"]
       })
 
@@ -463,8 +463,8 @@ describe("Ref", () => {
       expect(url).toBe(`automerge:${handle.documentId}/items/@1`)
     })
 
-    it("should format numeric indices in URL", () => {
-      handle.change(d => {
+    it("should format numeric indices in URL", async () => {
+      await handle.change(d => {
         d.todos = [{ title: "First" }, { title: "Second" }]
       })
 
@@ -475,8 +475,8 @@ describe("Ref", () => {
       expect(url).toBe(`automerge:${handle.documentId}/todos/@0`)
     })
 
-    it("should format deep paths with numeric indices", () => {
-      handle.change(d => {
+    it("should format deep paths with numeric indices", async () => {
+      await handle.change(d => {
         d.boards = [
           {
             columns: [{ name: "Todo" }, { name: "Done" }],
@@ -493,8 +493,8 @@ describe("Ref", () => {
       )
     })
 
-    it("should format cursor ranges with bracket notation", () => {
-      handle.change(d => {
+    it("should format cursor ranges with bracket notation", async () => {
+      await handle.change(d => {
         d.note = "Hello World"
       })
 
@@ -509,8 +509,8 @@ describe("Ref", () => {
       expect(url).toContain("[") // Bracket notation
     })
 
-    it("should format match clauses as URL-encoded JSON", () => {
-      handle.change(d => {
+    it("should format match clauses as URL-encoded JSON", async () => {
+      await handle.change(d => {
         d.items = [{ id: "a" }, { id: "b" }]
       })
 
@@ -525,8 +525,8 @@ describe("Ref", () => {
       )
     })
 
-    it("should handle complex nested structures", () => {
-      handle.change(d => {
+    it("should handle complex nested structures", async () => {
+      await handle.change(d => {
         d.app = {
           users: [
             {
@@ -548,8 +548,8 @@ describe("Ref", () => {
       expect(url).toMatch(/:[a-zA-Z0-9]+/) // Should have ObjectIds
     })
 
-    it("should generate consistent URLs for same path", () => {
-      handle.change(d => {
+    it("should generate consistent URLs for same path", async () => {
+      await handle.change(d => {
         d.todos = [{ title: "Task" }]
       })
 
@@ -559,8 +559,8 @@ describe("Ref", () => {
       expect(ref1.url).toBe(ref2.url)
     })
 
-    it("should generate different URLs for different paths", () => {
-      handle.change(d => {
+    it("should generate different URLs for different paths", async () => {
+      await handle.change(d => {
         d.todos = [{ title: "A" }, { title: "B" }]
       })
 
@@ -570,8 +570,8 @@ describe("Ref", () => {
       expect(ref1.url).not.toBe(ref2.url)
     })
 
-    it("should handle text range in nested path", () => {
-      handle.change(d => {
+    it("should handle text range in nested path", async () => {
+      await handle.change(d => {
         d.docs = [{ content: "Hello World" }]
       })
 
@@ -584,8 +584,8 @@ describe("Ref", () => {
       )
     })
 
-    it("should use @n format for indices in URL", () => {
-      handle.change(d => {
+    it("should use @n format for indices in URL", async () => {
+      await handle.change(d => {
         d.items = [{ name: "A" }, { name: "B" }]
       })
 
@@ -595,8 +595,8 @@ describe("Ref", () => {
       expect(ref.url).toBe(`automerge:${handle.documentId}/items/@0`)
     })
 
-    it("should handle primitives in arrays", () => {
-      handle.change(d => {
+    it("should handle primitives in arrays", async () => {
+      await handle.change(d => {
         d.numbers = [1, 2, 3]
       })
 
@@ -609,8 +609,8 @@ describe("Ref", () => {
   })
 
   describe("idempotency", () => {
-    it("should produce identical paths when parsing URL twice", () => {
-      handle.change(d => {
+    it("should produce identical paths when parsing URL twice", async () => {
+      await handle.change(d => {
         d.todos = [{ title: "First" }, { title: "Second" }]
       })
 
@@ -628,8 +628,8 @@ describe("Ref", () => {
       expect(ref2.equals(ref1)).toBe(true)
     })
 
-    it("should preserve cursor ranges through URL round-trip", () => {
-      handle.change(d => {
+    it("should preserve cursor ranges through URL round-trip", async () => {
+      await handle.change(d => {
         d.note = "Hello World"
       })
 
@@ -645,7 +645,7 @@ describe("Ref", () => {
       expect(ref2.doc()).toBe("Hello")
 
       // Insert text before the range
-      handle.change(d => {
+      await handle.change(d => {
         splice(d, ["note"], 0, 0, "XXX")
       })
 
@@ -654,8 +654,8 @@ describe("Ref", () => {
       expect(ref2.doc()).toBe("Hello")
     })
 
-    it("should handle multiple subFromUrl round-trips without drift", () => {
-      handle.change(d => {
+    it("should handle multiple subFromUrl round-trips without drift", async () => {
+      await handle.change(d => {
         d.data = [{ value: 42 }]
       })
 
@@ -705,8 +705,8 @@ describe("Ref", () => {
   })
 
   describe("equality", () => {
-    it("should consider refs equal if they have the same URL", () => {
-      handle.change(d => {
+    it("should consider refs equal if they have the same URL", async () => {
+      await handle.change(d => {
         d.todos = [{ title: "A" }, { title: "B" }]
       })
 
@@ -717,8 +717,8 @@ describe("Ref", () => {
       expect(ref1.url).toBe(ref2.url)
     })
 
-    it("should consider refs unequal if paths differ", () => {
-      handle.change(d => {
+    it("should consider refs unequal if paths differ", async () => {
+      await handle.change(d => {
         d.todos = [{ title: "A" }, { title: "B" }]
       })
 
@@ -737,8 +737,8 @@ describe("Ref", () => {
   })
 
   describe("doc access", () => {
-    it("should return the current document", () => {
-      handle.change(d => {
+    it("should return the current document", async () => {
+      await handle.change(d => {
         d.title = "Test"
       })
 
@@ -751,8 +751,8 @@ describe("Ref", () => {
   })
 
   describe("where clause resolution", () => {
-    it("should find items by where clause", () => {
-      handle.change(d => {
+    it("should find items by where clause", async () => {
+      await handle.change(d => {
         d.todos = [
           { id: "a", title: "First" },
           { id: "b", title: "Second" },
@@ -764,8 +764,8 @@ describe("Ref", () => {
       expect(ref.doc()).toEqual({ id: "b", title: "Second" })
     })
 
-    it("should return undefined if no match found", () => {
-      handle.change(d => {
+    it("should return undefined if no match found", async () => {
+      await handle.change(d => {
         d.todos = [{ id: "a", title: "First" }]
       })
 
@@ -773,8 +773,8 @@ describe("Ref", () => {
       expect(ref.doc()).toBeUndefined()
     })
 
-    it("should match multiple fields in where clause", () => {
-      handle.change(d => {
+    it("should match multiple fields in where clause", async () => {
+      await handle.change(d => {
         d.items = [
           { type: "task", status: "done", title: "A" },
           { type: "task", status: "pending", title: "B" },
@@ -788,8 +788,8 @@ describe("Ref", () => {
   })
 
   describe("ref behavior", () => {
-    it("should resolve numeric indices positionally", () => {
-      handle.change(d => {
+    it("should resolve numeric indices positionally", async () => {
+      await handle.change(d => {
         d.todos = [{ title: "A" }, { title: "B" }, { title: "C" }]
       })
 
@@ -803,8 +803,8 @@ describe("Ref", () => {
       expect(ref.doc()?.title).toBe("B")
     })
 
-    it("should track position changes for numeric indices", () => {
-      handle.change(d => {
+    it("should track position changes for numeric indices", async () => {
+      await handle.change(d => {
         d.todos = [{ title: "A" }, { title: "B" }, { title: "C" }]
       })
 
@@ -813,7 +813,7 @@ describe("Ref", () => {
       expect(ref.doc()).toBe("B")
 
       // Remove first item - position 1 now has "C"
-      handle.change(d => {
+      await handle.change(d => {
         d.todos.deleteAt(0)
       })
 
@@ -821,8 +821,8 @@ describe("Ref", () => {
       expect(ref.doc()).toBe("C")
     })
 
-    it("should use match patterns to find items", () => {
-      handle.change(d => {
+    it("should use match patterns to find items", async () => {
+      await handle.change(d => {
         d.items = [
           { id: "a", value: 1 },
           { id: "b", value: 2 },
@@ -839,8 +839,8 @@ describe("Ref", () => {
       expect((ref.path[1] as any).match).toEqual({ id: "b" })
     })
 
-    it("should keep match refs stable after reordering", () => {
-      handle.change(d => {
+    it("should keep match refs stable after reordering", async () => {
+      await handle.change(d => {
         d.items = [
           { id: "a", value: 1 },
           { id: "b", value: 2 },
@@ -853,7 +853,7 @@ describe("Ref", () => {
       expect(ref.doc()).toBe(2)
 
       // Move "b" to a different position by deleting first item
-      handle.change(d => {
+      await handle.change(d => {
         d.items.deleteAt(0) // Remove "a", now "b" is at index 0
       })
 
@@ -861,8 +861,8 @@ describe("Ref", () => {
       expect(ref.doc()).toBe(2)
     })
 
-    it("should use numeric indices for primitives", () => {
-      handle.change(d => {
+    it("should use numeric indices for primitives", async () => {
+      await handle.change(d => {
         d.numbers = [1, 2, 3]
       })
 
@@ -874,8 +874,8 @@ describe("Ref", () => {
       expect(ref.doc()).toBe(2)
     })
 
-    it("should create cursor-based ranges with cursor()", () => {
-      handle.change(d => {
+    it("should create cursor-based ranges with cursor()", async () => {
+      await handle.change(d => {
         d.note = "Hello World"
       })
 
@@ -890,8 +890,8 @@ describe("Ref", () => {
       expect(ref.doc()).toBe("Hello")
     })
 
-    it("should track cursor ranges through text edits", () => {
-      handle.change(d => {
+    it("should track cursor ranges through text edits", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
@@ -901,7 +901,7 @@ describe("Ref", () => {
       expect(cursorRef.doc()).toBe("Hello")
 
       // Insert at beginning
-      handle.change(d => {
+      await handle.change(d => {
         splice(d, ["text"], 0, 0, ">> ")
       })
 
@@ -911,57 +911,57 @@ describe("Ref", () => {
   })
 
   describe("change callback behavior", () => {
-    it("should pass current value to callback", () => {
-      handle.change(d => {
+    it("should pass current value to callback", async () => {
+      await handle.change(d => {
         d.counter = 5
       })
 
       const ref = handle.sub("counter")
 
       let receivedValue: number | undefined
-      ref.change((val: any) => {
+      await ref.change((val: any) => {
         receivedValue = val
       })
 
       expect(receivedValue).toBe(5)
     })
 
-    it("should not update if callback returns void", () => {
-      handle.change(d => {
+    it("should not update if callback returns void", async () => {
+      await handle.change(d => {
         d.data = { value: 10 }
       })
 
       const ref = handle.sub("data", "value")
 
-      ref.change(() => {
+      await ref.change(() => {
         // Return void - no update
       })
 
       expect(ref.doc()).toBe(10)
     })
 
-    it("should update when callback returns a value", () => {
-      handle.change(d => {
+    it("should update when callback returns a value", async () => {
+      await handle.change(d => {
         d.counter = 0
       })
 
       const ref = handle.sub("counter")
 
-      ref.change((val: any) => val + 10)
+      await ref.change((val: any) => val + 10)
       expect(ref.doc()).toBe(10)
 
-      ref.change((val: any) => val * 2)
+      await ref.change((val: any) => val * 2)
       expect(ref.doc()).toBe(20)
     })
 
-    it("should allow mutations on objects", () => {
-      handle.change(d => {
+    it("should allow mutations on objects", async () => {
+      await handle.change(d => {
         d.config = { enabled: false, count: 0 }
       })
 
       const ref = handle.sub("config")
 
-      ref.change((config: any) => {
+      await ref.change((config: any) => {
         config.enabled = true
         config.count = 5
         // Return void - mutations applied
@@ -970,8 +970,8 @@ describe("Ref", () => {
       expect(ref.doc()).toEqual({ enabled: true, count: 5 })
     })
 
-    it("should allow replacing entire objects via the shorthand value form", () => {
-      handle.change(d => {
+    it("should allow replacing entire objects via the shorthand value form", async () => {
+      await handle.change(d => {
         d.settings = { theme: "light" }
       })
 
@@ -980,13 +980,13 @@ describe("Ref", () => {
       // The shorthand (non-function) form is the explicit way to overwrite a
       // slot. A function callback that returns an object is ignored (mutate in
       // place instead), consistent with root `change()`.
-      ref.change({ theme: "dark", fontSize: 14 } as any)
+      await ref.change({ theme: "dark", fontSize: 14 } as any)
 
       expect(ref.doc()).toEqual({ theme: "dark", fontSize: 14 })
     })
 
-    it("should work with nested paths", () => {
-      handle.change(d => {
+    it("should work with nested paths", async () => {
+      await handle.change(d => {
         d.user = {
           profile: {
             name: "Alice",
@@ -997,20 +997,20 @@ describe("Ref", () => {
 
       const ageRef = handle.sub("user", "profile", "age")
 
-      ageRef.change((age: any) => age + 1)
+      await ageRef.change((age: any) => age + 1)
       expect(ageRef.doc()).toBe(26)
       expect(handle.doc().user.profile.age).toBe(26)
     })
 
-    it("should handle undefined values gracefully", () => {
-      handle.change(d => {
+    it("should handle undefined values gracefully", async () => {
+      await handle.change(d => {
         d.data = {}
       })
 
       const ref = handle.sub("data", "missing")
 
       let receivedValue: any
-      ref.change((val: any) => {
+      await ref.change((val: any) => {
         receivedValue = val
         return "now exists"
       })
@@ -1019,18 +1019,18 @@ describe("Ref", () => {
       expect(ref.doc()).toBe("now exists")
     })
 
-    it("should allow conditional updates", () => {
+    it("should allow conditional updates", async () => {
       type Counter = {
         counter: number
       }
-      handle.change(d => {
+      await handle.change(d => {
         d.counter = 5
       })
 
       const ref = (handle as DocHandle<Counter>).sub("counter")
 
       // Only update if > 10
-      ref.change(val => {
+      await ref.change(val => {
         if (val > 10) return 0
         // return 0
         // Return undefined = no change
@@ -1039,8 +1039,8 @@ describe("Ref", () => {
       expect(ref.doc()).toBe(5)
 
       // Update to trigger condition
-      ref.change(() => 15)
-      ref.change(val => {
+      await ref.change(() => 15)
+      await ref.change(val => {
         if (val > 10) return 0
       })
 
@@ -1049,15 +1049,15 @@ describe("Ref", () => {
   })
 
   describe("MutableText editor (boxed String)", () => {
-    beforeEach(() => {
-      handle.change(d => {
+    beforeEach(async () => {
+      await handle.change(d => {
         d.message = "Hello world"
       })
     })
 
-    it("behaves as a real String inside the callback", () => {
+    it("behaves as a real String inside the callback", async () => {
       const ref = handle.sub("message")
-      ref.change((t: any) => {
+      await ref.change((t: any) => {
         expect(t instanceof String).toBe(true)
         expect(t.length).toBe(11)
         expect(t[0]).toBe("H")
@@ -1069,9 +1069,9 @@ describe("Ref", () => {
       })
     })
 
-    it("does not expose splice/updateText as enumerable props", () => {
+    it("does not expose splice/updateText as enumerable props", async () => {
       const ref = handle.sub("message")
-      ref.change((t: any) => {
+      await ref.change((t: any) => {
         expect(Object.keys(t)).not.toContain("splice")
         expect(Object.keys(t)).not.toContain("updateText")
         expect(typeof t.splice).toBe("function")
@@ -1079,89 +1079,89 @@ describe("Ref", () => {
       })
     })
 
-    it("splices text in place via the editor", () => {
+    it("splices text in place via the editor", async () => {
       const ref = handle.sub("message")
-      ref.change((t: any) => {
+      await ref.change((t: any) => {
         t.splice(0, 5, "Goodbye")
       })
       expect(handle.doc().message).toBe("Goodbye world")
     })
 
-    it("updateText replaces the whole string via the editor", () => {
+    it("updateText replaces the whole string via the editor", async () => {
       const ref = handle.sub("message")
-      ref.change((t: any) => {
+      await ref.change((t: any) => {
         t.updateText("Totally new content")
       })
       expect(handle.doc().message).toBe("Totally new content")
     })
 
-    it("clamps out-of-range splice indices to the string length", () => {
+    it("clamps out-of-range splice indices to the string length", async () => {
       const ref = handle.sub("message")
-      ref.change((t: any) => {
+      await ref.change((t: any) => {
         t.splice(100, 50, "!")
       })
       expect(handle.doc().message).toBe("Hello world!")
     })
 
-    it("returning a primitive string replaces via updateText", () => {
+    it("returning a primitive string replaces via updateText", async () => {
       const ref = handle.sub("message")
-      ref.change((t: any) => t.toUpperCase())
+      await ref.change((t: any) => t.toUpperCase())
       expect(handle.doc().message).toBe("HELLO WORLD")
     })
   })
 
   describe("MutableText editor on a cursor range", () => {
-    beforeEach(() => {
-      handle.change(d => {
+    beforeEach(async () => {
+      await handle.change(d => {
         d.text = "Hello world"
       })
     })
 
-    it("receives a boxed String scoped to the substring", () => {
+    it("receives a boxed String scoped to the substring", async () => {
       const ref = handle.sub("text", cursor(0, 5))
-      ref.change((t: any) => {
+      await ref.change((t: any) => {
         expect(t instanceof String).toBe(true)
         expect(`${t}`).toBe("Hello")
         expect(t.length).toBe(5)
       })
     })
 
-    it("splice on a range is offset into the span", () => {
+    it("splice on a range is offset into the span", async () => {
       const ref = handle.sub("text", cursor(0, 5))
-      ref.change((t: any) => {
+      await ref.change((t: any) => {
         // index 0 within the range == index 0 of "Hello"
         t.splice(0, 5, "Hi")
       })
       expect(handle.doc().text).toBe("Hi world")
     })
 
-    it("updateText on a range replaces only that span", () => {
+    it("updateText on a range replaces only that span", async () => {
       const ref = handle.sub("text", cursor(6, 11))
-      ref.change((t: any) => {
+      await ref.change((t: any) => {
         t.updateText("there")
       })
       expect(handle.doc().text).toBe("Hello there")
     })
 
-    it("clamps range splice into its own span", () => {
+    it("clamps range splice into its own span", async () => {
       const ref = handle.sub("text", cursor(0, 5))
-      ref.change((t: any) => {
+      await ref.change((t: any) => {
         // deleteCount beyond the span is clamped to the span length
         t.splice(0, 999, "Hey")
       })
       expect(handle.doc().text).toBe("Hey world")
     })
 
-    it("returning a primitive string splices over the range", () => {
+    it("returning a primitive string splices over the range", async () => {
       const ref = handle.sub("text", cursor(0, 5))
-      ref.change((t: any) => `${t}!`)
+      await ref.change((t: any) => `${t}!`)
       expect(handle.doc().text).toBe("Hello! world")
     })
   })
 
   describe("on('change') event listening", () => {
     it("should fire when the referenced value changes", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.counter = 0
       })
 
@@ -1174,7 +1174,7 @@ describe("Ref", () => {
         })
       })
 
-      handle.change(d => {
+      await handle.change(d => {
         d.counter = 1
       })
 
@@ -1182,7 +1182,7 @@ describe("Ref", () => {
     })
 
     it("should NOT fire when unrelated values change", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.counter = 0
         d.other = "initial"
       })
@@ -1195,7 +1195,7 @@ describe("Ref", () => {
       })
 
       // Change unrelated value
-      handle.change(d => {
+      await handle.change(d => {
         d.other = "changed"
       })
 
@@ -1205,7 +1205,7 @@ describe("Ref", () => {
     })
 
     it("should fire when nested value changes", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.user = { profile: { name: "Alice" } }
       })
 
@@ -1218,7 +1218,7 @@ describe("Ref", () => {
         })
       })
 
-      handle.change(d => {
+      await handle.change(d => {
         d.user.profile.name = "Bob"
       })
 
@@ -1226,7 +1226,7 @@ describe("Ref", () => {
     })
 
     it("should NOT fire when parent's sibling changes", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.user = { profile: { name: "Alice", age: 30 } }
       })
 
@@ -1238,7 +1238,7 @@ describe("Ref", () => {
       })
 
       // Change sibling property
-      handle.change(d => {
+      await handle.change(d => {
         d.user.profile.age = 31
       })
 
@@ -1247,7 +1247,7 @@ describe("Ref", () => {
     })
 
     it("should fire for array element changes with ObjectId refs", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.todos = [
           { title: "First", done: false },
           { title: "Second", done: false },
@@ -1270,7 +1270,7 @@ describe("Ref", () => {
         })
       })
 
-      handle.change(d => {
+      await handle.change(d => {
         d.todos[0].done = true
       })
 
@@ -1278,7 +1278,7 @@ describe("Ref", () => {
     })
 
     it("should fire for refs at the correct position", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.items = ["a", "b", "c"]
       })
 
@@ -1292,7 +1292,7 @@ describe("Ref", () => {
       })
 
       // Change position 1
-      handle.change(d => {
+      await handle.change(d => {
         d.items[1] = "modified"
       })
 
@@ -1300,7 +1300,7 @@ describe("Ref", () => {
     })
 
     it("should provide patches in callback, scoped relative to the ref", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.data = { value: 10 }
       })
 
@@ -1310,7 +1310,7 @@ describe("Ref", () => {
       const ref = handle.sub("data")
 
       const changePromise = new Promise<void>(resolve => {
-        ref.on("change", ({ doc, patches, scopeReplaced }) => {
+        ref.on("change", ({ patches, scopeReplaced }) => {
           expect(scopeReplaced).toBe(false)
           expect(Array.isArray(patches)).toBe(true)
           expect(patches.length).toBeGreaterThan(0)
@@ -1319,7 +1319,7 @@ describe("Ref", () => {
         })
       })
 
-      handle.change(d => {
+      await handle.change(d => {
         d.data.value = 20
       })
 
@@ -1327,7 +1327,7 @@ describe("Ref", () => {
     })
 
     it("should signal scopeReplaced when the ref's own value is replaced", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.data = { value: 10 }
       })
 
@@ -1345,7 +1345,7 @@ describe("Ref", () => {
         })
       })
 
-      handle.change(d => {
+      await handle.change(d => {
         d.data.value = 20
       })
 
@@ -1353,7 +1353,7 @@ describe("Ref", () => {
     })
 
     it("should allow unsubscribing from changes", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.counter = 0
       })
 
@@ -1366,7 +1366,7 @@ describe("Ref", () => {
       ref.on("change", callback)
 
       // Make one change
-      handle.change(d => {
+      await handle.change(d => {
         d.counter = 1
       })
 
@@ -1377,7 +1377,7 @@ describe("Ref", () => {
       ref.off("change", callback)
 
       // Make another change
-      handle.change(d => {
+      await handle.change(d => {
         d.counter = 2
       })
 
@@ -1387,7 +1387,7 @@ describe("Ref", () => {
     })
 
     it("should fire for text range changes", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.note = "Hello World"
       })
 
@@ -1402,7 +1402,7 @@ describe("Ref", () => {
       })
 
       // Insert text before the range
-      handle.change(d => {
+      await handle.change(d => {
         splice(d, ["note"], 0, 0, ">>> ")
       })
 
@@ -1410,7 +1410,7 @@ describe("Ref", () => {
     })
 
     it("should fire for where clause refs when matched item changes", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.items = [
           { id: "a", value: 1 },
           { id: "b", value: 2 },
@@ -1427,7 +1427,7 @@ describe("Ref", () => {
         })
       })
 
-      handle.change(d => {
+      await handle.change(d => {
         d.items[1].value = 20
       })
 
@@ -1437,7 +1437,7 @@ describe("Ref", () => {
 
   describe("on('change') event filtering - subtree changes", () => {
     it("should fire when direct child changes", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.user = { name: "Alice", age: 30, address: { city: "NYC" } }
       })
 
@@ -1449,7 +1449,7 @@ describe("Ref", () => {
       })
 
       // Change direct child property
-      handle.change(d => {
+      await handle.change(d => {
         d.user.name = "Bob"
       })
 
@@ -1458,7 +1458,7 @@ describe("Ref", () => {
     })
 
     it("should fire when deeply nested descendant changes", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.user = {
           profile: {
             personal: {
@@ -1478,7 +1478,7 @@ describe("Ref", () => {
       })
 
       // Change deeply nested property
-      handle.change(d => {
+      await handle.change(d => {
         d.user.profile.personal.contact.email = "bob@example.com"
       })
 
@@ -1487,7 +1487,7 @@ describe("Ref", () => {
     })
 
     it("should NOT fire when sibling property changes", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.data = {
           settings: { theme: "light" },
           preferences: { lang: "en" },
@@ -1502,7 +1502,7 @@ describe("Ref", () => {
       })
 
       // Change sibling property
-      handle.change(d => {
+      await handle.change(d => {
         d.data.preferences.lang = "fr"
       })
 
@@ -1511,7 +1511,7 @@ describe("Ref", () => {
     })
 
     it("should fire when parent changes (replaces subtree)", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.user = { profile: { name: "Alice" } }
       })
 
@@ -1523,7 +1523,7 @@ describe("Ref", () => {
       })
 
       // Replace parent object
-      handle.change(d => {
+      await handle.change(d => {
         d.user.profile = { name: "Bob" }
       })
 
@@ -1532,7 +1532,7 @@ describe("Ref", () => {
     })
 
     it("should fire for multiple changes in subtree", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.user = { name: "Alice", age: 30, email: "alice@example.com" }
       })
 
@@ -1544,7 +1544,7 @@ describe("Ref", () => {
       })
 
       // Change multiple properties in subtree
-      handle.change(d => {
+      await handle.change(d => {
         d.user.name = "Bob"
         d.user.age = 31
         d.user.email = "bob@example.com"
@@ -1556,7 +1556,7 @@ describe("Ref", () => {
     })
 
     it("should maintain filtering after document changes", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.config = { theme: "light", lang: "en" }
         d.other = "value"
       })
@@ -1569,28 +1569,28 @@ describe("Ref", () => {
       })
 
       // Make several changes, only some affect the ref
-      handle.change(d => {
+      await handle.change(d => {
         d.config.theme = "dark" // Should fire
       })
 
       await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(1)
 
-      handle.change(d => {
+      await handle.change(d => {
         d.other = "changed" // Should NOT fire
       })
 
       await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(1) // Still 1
 
-      handle.change(d => {
+      await handle.change(d => {
         d.config.lang = "fr" // Should NOT fire (sibling)
       })
 
       await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(1) // Still 1
 
-      handle.change(d => {
+      await handle.change(d => {
         d.config.theme = "blue" // Should fire
       })
 
@@ -1599,7 +1599,7 @@ describe("Ref", () => {
     })
 
     it("should fire for array element in subtree", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.data = {
           items: [
             { id: 1, name: "A" },
@@ -1617,7 +1617,7 @@ describe("Ref", () => {
       })
 
       // Change array element (part of subtree)
-      handle.change(d => {
+      await handle.change(d => {
         d.data.items[0].name = "AA"
       })
 
@@ -1626,7 +1626,7 @@ describe("Ref", () => {
     })
 
     it("should NOT fire when unrelated array changes", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.todos = [{ title: "A" }, { title: "B" }]
         d.notes = [{ content: "X" }, { content: "Y" }]
       })
@@ -1639,7 +1639,7 @@ describe("Ref", () => {
       })
 
       // Change unrelated array
-      handle.change(d => {
+      await handle.change(d => {
         d.notes[0].content = "XX"
       })
 
@@ -1648,7 +1648,7 @@ describe("Ref", () => {
     })
 
     it("should fire when adding property to object in subtree", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.config = { theme: "light" }
       })
 
@@ -1660,7 +1660,7 @@ describe("Ref", () => {
       })
 
       // Add new property
-      handle.change(d => {
+      await handle.change(d => {
         d.config.fontSize = 14
       })
 
@@ -1669,7 +1669,7 @@ describe("Ref", () => {
     })
 
     it("should fire when deleting property in subtree", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.user = { name: "Alice", age: 30, temp: "data" }
       })
 
@@ -1681,7 +1681,7 @@ describe("Ref", () => {
       })
 
       // Delete property
-      handle.change(d => {
+      await handle.change(d => {
         delete d.user.temp
       })
 
@@ -1690,7 +1690,7 @@ describe("Ref", () => {
     })
 
     it("should work with stabilized ObjectId refs", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.items = [
           { id: "a", value: 1, meta: { tag: "x" } },
           { id: "b", value: 2, meta: { tag: "y" } },
@@ -1706,7 +1706,7 @@ describe("Ref", () => {
       })
 
       // Change property in the referenced item
-      handle.change(d => {
+      await handle.change(d => {
         d.items[0].value = 100
       })
 
@@ -1714,7 +1714,7 @@ describe("Ref", () => {
       expect(callCount).toBe(1)
 
       // Change different item (should NOT fire)
-      handle.change(d => {
+      await handle.change(d => {
         d.items[1].value = 200
       })
 
@@ -1723,7 +1723,7 @@ describe("Ref", () => {
     })
 
     it("should work with deep paths and ObjectIds", async () => {
-      handle.change(d => {
+      await handle.change(d => {
         d.boards = [
           {
             id: "board1",
@@ -1744,7 +1744,7 @@ describe("Ref", () => {
       })
 
       // Change the referenced column
-      handle.change(d => {
+      await handle.change(d => {
         d.boards[0].columns[1].count = 4
       })
 
@@ -1752,7 +1752,7 @@ describe("Ref", () => {
       expect(callCount).toBe(1)
 
       // Change different column (should NOT fire)
-      handle.change(d => {
+      await handle.change(d => {
         d.boards[0].columns[0].count = 6
       })
 
@@ -1760,7 +1760,7 @@ describe("Ref", () => {
       expect(callCount).toBe(1) // Still 1
 
       // Replace the entire columns array (parent, should fire)
-      handle.change(d => {
+      await handle.change(d => {
         d.boards[0].columns = [
           { name: "Todo", count: 6 },
           { name: "Done", count: 4 },
@@ -1773,13 +1773,13 @@ describe("Ref", () => {
   })
 
   describe("viewAt", () => {
-    it("should create a new ref with different heads", () => {
-      handle.change(d => {
+    it("should create a new ref with different heads", async () => {
+      await handle.change(d => {
         d.value = 1
       })
       const heads1 = Automerge.getHeads(handle.doc())
 
-      handle.change(d => {
+      await handle.change(d => {
         d.value = 2
       })
 
@@ -1793,13 +1793,13 @@ describe("Ref", () => {
       expect(currentRef.doc()).toBe(2)
     })
 
-    it("should work with nested paths", () => {
-      handle.change(d => {
+    it("should work with nested paths", async () => {
+      await handle.change(d => {
         d.user = { name: "Alice" }
       })
       const heads1 = Automerge.getHeads(handle.doc())
 
-      handle.change(d => {
+      await handle.change(d => {
         d.user.name = "Bob"
       })
 
@@ -1810,8 +1810,8 @@ describe("Ref", () => {
       expect(pastRef.doc()).toBe("Alice")
     })
 
-    it("should return new Ref instance", () => {
-      handle.change(d => {
+    it("should return new Ref instance", async () => {
+      await handle.change(d => {
         d.value = 1
       })
       const heads = Automerge.getHeads(handle.doc())
@@ -1825,8 +1825,8 @@ describe("Ref", () => {
       expect(pastRef.documentId).toBe(currentRef.documentId)
     })
 
-    it("should preserve path", () => {
-      handle.change(d => {
+    it("should preserve path", async () => {
+      await handle.change(d => {
         d.nested = { deep: { value: 42 } }
       })
       const heads = Automerge.getHeads(handle.doc())
@@ -1837,23 +1837,21 @@ describe("Ref", () => {
       expect(viewRef.path).toEqual(originalRef.path)
     })
 
-    it("should not allow changes on time-travel refs", () => {
-      handle.change(d => {
+    it("should not allow changes on time-travel refs", async () => {
+      await handle.change(d => {
         d.value = 1
       })
       const heads1 = Automerge.getHeads(handle.doc())
 
       const pastRef = handle.sub("value").view(encodeHeads(heads1))
 
-      expect(() => {
-        pastRef.change(() => 2)
-      }).toThrow("Cannot change on")
+      expect(() => pastRef.change(() => 2)).toThrow("Cannot change on")
     })
   })
 
   describe("contains", () => {
-    it("should return true when ref contains another ref", () => {
-      handle.change(d => {
+    it("should return true when ref contains another ref", async () => {
+      await handle.change(d => {
         d.todos = [{ title: "Task", done: false }]
       })
 
@@ -1863,8 +1861,8 @@ describe("Ref", () => {
       expect(todoRef.contains(titleRef)).toBe(true)
     })
 
-    it("should return false when ref does not contain another", () => {
-      handle.change(d => {
+    it("should return false when ref does not contain another", async () => {
+      await handle.change(d => {
         d.todos = [{ title: "Task", done: false }]
       })
 
@@ -1874,8 +1872,8 @@ describe("Ref", () => {
       expect(titleRef.contains(todoRef)).toBe(false)
     })
 
-    it("should return false for refs with same length path", () => {
-      handle.change(d => {
+    it("should return false for refs with same length path", async () => {
+      await handle.change(d => {
         d.user = { name: "Alice", email: "alice@example.com" }
       })
 
@@ -1888,10 +1886,10 @@ describe("Ref", () => {
 
     it("should return false for different documents", async () => {
       const handle2 = await repo.create()
-      handle.change(d => {
+      await handle.change(d => {
         d.value = 1
       })
-      handle2.change((d: any) => {
+      await handle2.change((d: any) => {
         d.value = 1
       })
 
@@ -1901,13 +1899,13 @@ describe("Ref", () => {
       expect(ref1.contains(ref2)).toBe(false)
     })
 
-    it("should return false for different heads", () => {
-      handle.change(d => {
+    it("should return false for different heads", async () => {
+      await handle.change(d => {
         d.value = 1
       })
       const heads1 = Automerge.getHeads(handle.doc())
 
-      handle.change(d => {
+      await handle.change(d => {
         d.value = 2
       })
       const heads2 = Automerge.getHeads(handle.doc())
@@ -1918,8 +1916,8 @@ describe("Ref", () => {
       expect(ref1.contains(ref2)).toBe(false)
     })
 
-    it("should work with stable refs (ObjectIds)", () => {
-      handle.change(d => {
+    it("should work with stable refs (ObjectIds)", async () => {
+      await handle.change(d => {
         d.items = [{ value: 1 }, { value: 2 }]
       })
 
@@ -1929,8 +1927,8 @@ describe("Ref", () => {
       expect(itemRef.contains(valueRef)).toBe(true)
     })
 
-    it("should work with id patterns", () => {
-      handle.change(d => {
+    it("should work with id patterns", async () => {
+      await handle.change(d => {
         d.users = [{ id: "alice", name: "Alice" }]
       })
 
@@ -1940,8 +1938,8 @@ describe("Ref", () => {
       expect(userRef.contains(nameRef)).toBe(true)
     })
 
-    it("should return true for root containing any path", () => {
-      handle.change(d => {
+    it("should return true for root containing any path", async () => {
+      await handle.change(d => {
         d.nested = { deep: { value: 42 } }
       })
 
@@ -1953,8 +1951,8 @@ describe("Ref", () => {
   })
 
   describe("overlaps", () => {
-    it("should return true for overlapping ranges", () => {
-      handle.change(d => {
+    it("should return true for overlapping ranges", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
@@ -1965,8 +1963,8 @@ describe("Ref", () => {
       expect(range2.overlaps(range1)).toBe(true)
     })
 
-    it("should return false for non-overlapping ranges", () => {
-      handle.change(d => {
+    it("should return false for non-overlapping ranges", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
@@ -1977,8 +1975,8 @@ describe("Ref", () => {
       expect(range2.overlaps(range1)).toBe(false)
     })
 
-    it("should return false for adjacent ranges that touch", () => {
-      handle.change(d => {
+    it("should return false for adjacent ranges that touch", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
@@ -1988,8 +1986,8 @@ describe("Ref", () => {
       expect(range1.overlaps(range2)).toBe(false)
     })
 
-    it("should return true when one range contains another", () => {
-      handle.change(d => {
+    it("should return true when one range contains another", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
@@ -2000,8 +1998,8 @@ describe("Ref", () => {
       expect(range2.overlaps(range1)).toBe(true)
     })
 
-    it("should return false for refs without ranges", () => {
-      handle.change(d => {
+    it("should return false for refs without ranges", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
@@ -2011,8 +2009,8 @@ describe("Ref", () => {
       expect(ref1.overlaps(ref2)).toBe(false)
     })
 
-    it("should return false when only one ref has a range", () => {
-      handle.change(d => {
+    it("should return false when only one ref has a range", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
@@ -2023,8 +2021,8 @@ describe("Ref", () => {
       expect(rangeRef.overlaps(textRef)).toBe(false)
     })
 
-    it("should return false for ranges on different paths", () => {
-      handle.change(d => {
+    it("should return false for ranges on different paths", async () => {
+      await handle.change(d => {
         d.text1 = "Hello"
         d.text2 = "World"
       })
@@ -2037,10 +2035,10 @@ describe("Ref", () => {
 
     it("should return false for different documents", async () => {
       const handle2 = await repo.create()
-      handle.change(d => {
+      await handle.change(d => {
         d.text = "Hello"
       })
-      handle2.change((d: any) => {
+      await handle2.change((d: any) => {
         d.text = "World"
       })
 
@@ -2050,8 +2048,8 @@ describe("Ref", () => {
       expect(range1.overlaps(range2)).toBe(false)
     })
 
-    it("should work with cursor ranges", () => {
-      handle.change(d => {
+    it("should work with cursor ranges", async () => {
+      await handle.change(d => {
         d.text = "Hello World"
       })
 
@@ -2062,8 +2060,8 @@ describe("Ref", () => {
       expect(range1.overlaps(range2)).toBe(true)
     })
 
-    it("should handle ranges at start and end of text", () => {
-      handle.change(d => {
+    it("should handle ranges at start and end of text", async () => {
+      await handle.change(d => {
         d.text = "Hello"
       })
 
@@ -2075,8 +2073,8 @@ describe("Ref", () => {
   })
 
   describe("O(D) traversal architecture", () => {
-    it("should resolve deeply nested paths efficiently", () => {
-      handle.change(d => {
+    it("should resolve deeply nested paths efficiently", async () => {
+      await handle.change(d => {
         d.a = { b: { c: { d: { e: { f: { g: { h: "deep" } } } } } } }
       })
 
@@ -2084,12 +2082,12 @@ describe("Ref", () => {
       expect(ref.doc()).toBe("deep")
 
       // Update deep value
-      ref.change(() => "updated")
+      await ref.change(() => "updated")
       expect(ref.doc()).toBe("updated")
     })
 
-    it("should handle mixed segments", () => {
-      handle.change(d => {
+    it("should handle mixed segments", async () => {
+      await handle.change(d => {
         d.items = [
           { id: "a", data: { name: "First" } },
           { id: "b", data: { name: "Second" } },
@@ -2101,7 +2099,7 @@ describe("Ref", () => {
       expect(ref.doc()).toBe("Second")
 
       // Remove first item - second item moves to index 0
-      handle.change(d => {
+      await handle.change(d => {
         d.items.shift()
       })
 
@@ -2109,8 +2107,8 @@ describe("Ref", () => {
       expect(ref.doc()).toBeUndefined()
     })
 
-    it("should handle unresolvable segments gracefully", () => {
-      handle.change(d => {
+    it("should handle unresolvable segments gracefully", async () => {
+      await handle.change(d => {
         d.items = [{ name: "First" }, { name: "Second" }]
       })
 
@@ -2125,8 +2123,8 @@ describe("Ref", () => {
       expect(ref.path[2].prop).toBe("value") // Key props are always resolved
     })
 
-    it("should update props when document changes externally", () => {
-      handle.change(d => {
+    it("should update props when document changes externally", async () => {
+      await handle.change(d => {
         d.items = [
           { id: "a", value: 1 },
           { id: "b", value: 2 },
@@ -2140,7 +2138,7 @@ describe("Ref", () => {
       expect(ref.path[1].prop).toBe(1) // index 1
 
       // Remove first item - second item moves to index 0
-      handle.change(d => {
+      await handle.change(d => {
         d.items.shift()
       })
 
@@ -2148,8 +2146,8 @@ describe("Ref", () => {
       expect(ref.path[1].prop).toBe(0) // Now at index 0
     })
 
-    it("should use match patterns to find items dynamically", () => {
-      handle.change(d => {
+    it("should use match patterns to find items dynamically", async () => {
+      await handle.change(d => {
         d.users = [
           { name: "Alice", active: true },
           { name: "Bob", active: true },
@@ -2163,7 +2161,7 @@ describe("Ref", () => {
       expect(ref.path[1][KIND]).toBe("match")
 
       // If we change the property, the ref re-evaluates to find new match
-      handle.change(d => {
+      await handle.change(d => {
         d.users[0].active = false
       })
 
@@ -2171,21 +2169,21 @@ describe("Ref", () => {
       expect(ref.doc()).toBe("Bob")
 
       // If no more matches, returns undefined
-      handle.change(d => {
+      await handle.change(d => {
         d.users[0].active = false // Bob (now at index 0 after shift) also set to false
       })
 
       // But wait - Bob is still at index 1, Alice is at index 0
       // Let's set Bob to false as well
-      handle.change(d => {
+      await handle.change(d => {
         d.users[1].active = false
       })
 
       expect(ref.doc()).toBeUndefined()
     })
 
-    it("should handle empty arrays and objects", () => {
-      handle.change(d => {
+    it("should handle empty arrays and objects", async () => {
+      await handle.change(d => {
         d.empty = []
         d.emptyObj = {}
       })
@@ -2197,8 +2195,8 @@ describe("Ref", () => {
       expect(objRef.doc()).toBeUndefined()
     })
 
-    it("should handle null values in path", () => {
-      handle.change(d => {
+    it("should handle null values in path", async () => {
+      await handle.change(d => {
         d.nullValue = null
         d.nested = { exists: "value" }
       })
@@ -2211,8 +2209,8 @@ describe("Ref", () => {
       expect(missingRef.doc()).toBeUndefined()
     })
 
-    it("should handle ranges at various depths", () => {
-      handle.change(d => {
+    it("should handle ranges at various depths", async () => {
+      await handle.change(d => {
         d.texts = {
           first: "Hello World",
           second: "Goodbye Moon",
@@ -2226,8 +2224,8 @@ describe("Ref", () => {
       expect(ref2.doc()).toBe("Moon")
     })
 
-    it("should handle all segment types in one path", () => {
-      handle.change(d => {
+    it("should handle all segment types in one path", async () => {
+      await handle.change(d => {
         d.root = {
           items: [
             { type: "text", content: "Hello World" },
@@ -2250,50 +2248,50 @@ describe("Ref", () => {
   })
 
   describe("change shorthand", () => {
-    it("should accept direct primitive value for strings", () => {
-      handle.change(d => {
+    it("should accept direct primitive value for strings", async () => {
+      await handle.change(d => {
         d.theme = "light"
       })
 
       const themeRef = handle.sub("theme")
-      themeRef.change("dark")
+      await themeRef.change("dark")
       expect(themeRef.doc()).toBe("dark")
     })
 
-    it("should accept direct primitive value for numbers", () => {
-      handle.change(d => {
+    it("should accept direct primitive value for numbers", async () => {
+      await handle.change(d => {
         d.counter = 0
       })
 
       const counterRef = handle.sub("counter")
-      counterRef.change(42)
+      await counterRef.change(42)
       expect(counterRef.doc()).toBe(42)
     })
 
-    it("should accept direct primitive value for booleans", () => {
-      handle.change(d => {
+    it("should accept direct primitive value for booleans", async () => {
+      await handle.change(d => {
         d.enabled = false
       })
 
       const enabledRef = handle.sub("enabled")
-      enabledRef.change(true)
+      await enabledRef.change(true)
       expect(enabledRef.doc()).toBe(true)
     })
 
-    it("should still accept function form", () => {
-      handle.change(d => {
+    it("should still accept function form", async () => {
+      await handle.change(d => {
         d.counter = 10
       })
 
       const counterRef = handle.sub("counter")
-      counterRef.change((n: any) => n * 2)
+      await counterRef.change((n: any) => n * 2)
       expect(counterRef.doc()).toBe(20)
     })
   })
 
   describe("ref caching", () => {
-    it("should return same ref instance for same path", () => {
-      handle.change(d => {
+    it("should return same ref instance for same path", async () => {
+      await handle.change(d => {
         d.value = 42
       })
 
@@ -2303,8 +2301,8 @@ describe("Ref", () => {
       expect(ref1).toBe(ref2)
     })
 
-    it("should return different refs for different paths", () => {
-      handle.change(d => {
+    it("should return different refs for different paths", async () => {
+      await handle.change(d => {
         d.a = 1
         d.b = 2
       })
@@ -2317,10 +2315,10 @@ describe("Ref", () => {
 
     it("should return different refs for different handles", async () => {
       const handle2 = await repo.create()
-      handle.change(d => {
+      await handle.change(d => {
         d.value = 1
       })
-      handle2.change((d: any) => {
+      await handle2.change((d: any) => {
         d.value = 2
       })
 
@@ -2330,8 +2328,8 @@ describe("Ref", () => {
       expect(ref1).not.toBe(ref2)
     })
 
-    it("should cache refs with nested paths", () => {
-      handle.change(d => {
+    it("should cache refs with nested paths", async () => {
+      await handle.change(d => {
         d.user = { profile: { name: "Alice" } }
       })
 
@@ -2341,8 +2339,8 @@ describe("Ref", () => {
       expect(ref1).toBe(ref2)
     })
 
-    it("should cache refs with numeric indices", () => {
-      handle.change(d => {
+    it("should cache refs with numeric indices", async () => {
+      await handle.change(d => {
         d.items = ["a", "b", "c"]
       })
 
@@ -2352,8 +2350,8 @@ describe("Ref", () => {
       expect(ref1).toBe(ref2)
     })
 
-    it("should cache refs with pattern matches", () => {
-      handle.change(d => {
+    it("should cache refs with pattern matches", async () => {
+      await handle.change(d => {
         d.users = [{ id: "alice", name: "Alice" }]
       })
 
