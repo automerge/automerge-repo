@@ -61,6 +61,23 @@ import type {
   RepoId,
 } from "./types.js"
 
+const BACKEND = "pass a backend that owns storage and sync instead"
+const POLICY = "configure sync policy on the backend instead"
+const DROPPED = "it has no replacement"
+/** v2 Repo options, each with what replaces it. */
+const V2_OPTIONS: Record<string, string> = {
+  network: BACKEND,
+  storage: BACKEND,
+  sharePolicy: POLICY,
+  shareConfig: POLICY,
+  denylist: POLICY,
+  peerId: "use id instead",
+  isEphemeral: DROPPED,
+  enableRemoteHeadsGossiping: DROPPED,
+  saveDebounceRate: DROPPED,
+  idFactory: DROPPED,
+}
+
 /**
  * Owns Automerge documents; its backend owns their storage and sync. `X` is
  * what the backend's extensions add to every handle; it is taken from the
@@ -83,8 +100,14 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   constructor({
     backend,
     id = crypto.randomUUID() as RepoId,
+    ...rest
   }: RepoConfig<X> = {}) {
     super()
+    for (const key of Object.keys(rest))
+      if (Object.hasOwn(V2_OPTIONS, key))
+        throw new TypeError(
+          `RepoConfig.${key} was removed in v3: ${V2_OPTIONS[key]}. See "Changes from v2" in the @automerge/automerge-repo README.`
+        )
     if (typeof id !== "string" || !id)
       throw new TypeError("id must be a nonempty string")
     this.#backend = backend ?? new MemoryBackend()
