@@ -559,7 +559,7 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
   }
 
   /** Best-effort teardown. Use flush() first when persistence failures must reject.
-   * May reject when storing or closing fails, so await it and handle rejection. */
+   * Logs storing and closing failures and resolves. */
   shutdown(): Promise<void> {
     if (this.#shutdown) return this.#shutdown
     this.#closed = true
