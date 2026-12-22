@@ -400,6 +400,7 @@ describe("Repo persistence", () => {
       })
       const r = repo(backend)
       const handle = await r.create<Doc>({ count: 0 })
+      const idle = await r.create<Doc>({ count: 0 })
       gates.push(blocked, later)
       const spy = vi.spyOn(backend, "store")
       const barrier = vi.spyOn(backend, "flush")
@@ -416,7 +417,8 @@ describe("Repo persistence", () => {
       void flushing.then(() => {
         settled = true
       })
-      await new Promise(resolve => setTimeout(resolve, 0))
+      // An idle document's flush settles; this one must still be waiting.
+      await r.flush([idle.documentId])
       expect(settled).toBe(false)
       blocked.resolve()
       await first
@@ -534,6 +536,7 @@ describe("Repo persistence", () => {
       })
       const r = repo(backend)
       const handle = await r.create<Doc>({ count: 0 })
+      const idle = await r.create<Doc>({ count: 0 })
       held = treeId(handle)
       const deleted = vi.spyOn(backend, "deleteLocal")
       const removed = vi.fn()
@@ -556,7 +559,8 @@ describe("Repo persistence", () => {
       void deletion.then(() => {
         settled = true
       })
-      await new Promise(resolve => setTimeout(resolve, 0))
+      // An idle document's flush settles; the deletion must still be waiting.
+      await r.flush([idle.documentId])
       expect(settled).toBe(false)
       blocked.resolve()
       await write
