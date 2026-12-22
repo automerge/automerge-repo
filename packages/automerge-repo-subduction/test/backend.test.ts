@@ -1377,6 +1377,25 @@ describe("real local Subduction", () => {
     expect(storage.closeCount).toBe(1)
   })
 
+  it("finishes cleanup and rejects the shared promise when native close throws synchronously", async () => {
+    const backend = create()
+    const native = nodeOf(backend)
+    const failure = new Error("native close threw")
+    vi.spyOn(native, "close").mockImplementationOnce(() => {
+      throw failure
+    })
+    const freed = vi.spyOn(native, "free")
+
+    const closing = backend.close()
+    await expect(closing).rejects.toMatchObject({
+      message: "Backend close failed",
+      errors: [failure],
+    })
+    expect(backend.close()).toBe(closing)
+    expect(freed).toHaveBeenCalledOnce()
+    expect(storage.closeCount).toBe(1)
+  })
+
   it("pins initial batches and allows immediate return during blocked acquisition", async () => {
     const backend = create()
     await backend.store(tree, [record(1)])

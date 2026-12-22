@@ -605,7 +605,7 @@ export class SubductionBackend implements SedimentreeBackend {
     const removals = Array.from(this.#network.keys(), adapter =>
       this.removeNetworkAdapter(adapter)
     )
-    const closing = this.#engine.close()
+    const closing = (async () => this.#engine.close())()
     void (async () => {
       const errors = await failures([closing, ...removals])
       // Close storage last, and even if an earlier step failed.
