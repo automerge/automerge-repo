@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import type { KeyhiveBackendOptions } from "../src/index.js"
 import { syncRule } from "@automerge/automerge-repo-subduction"
 import { PairedTransport } from "../../automerge-repo-subduction/test/transport.js"
-import { connect, createPeer } from "./helpers.js"
+import { connect, createPeer, settle } from "./helpers.js"
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -187,17 +187,6 @@ it("does not decrypt a record again when the inner session delivers it again", a
   await sleep(500)
   expect(decrypt).not.toHaveBeenCalled()
 }, 15000)
-
-/** Wait until the rounds `spy` saw have finished and no new one started. */
-async function settle(spy: {
-  mock: { calls: unknown[]; results: { value: unknown }[] }
-}) {
-  let started
-  do {
-    started = spy.mock.calls.length
-    await Promise.allSettled(spy.mock.results.map(({ value }) => value))
-  } while (spy.mock.calls.length !== started)
-}
 
 it("re-syncs after a keyhive change only documents that became readable", async () => {
   const { alice, bob, repo, bobRepo } = await linkedPeers({

@@ -3,7 +3,13 @@ import { sedimentreeId } from "@automerge/automerge-repo/sedimentree"
 import { DocumentId, Power } from "@keyhive/keyhive/slim"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { uint8ArrayToHex } from "../src/utilities.js"
-import { connect, createPeer, groupWith, readerWithoutKeys } from "./helpers.js"
+import {
+  connect,
+  createPeer,
+  groupWith,
+  readerWithoutKeys,
+  syncKeyhiveUntilQuiet,
+} from "./helpers.js"
 
 interface Note {
   text: string
@@ -168,7 +174,7 @@ describe("content that arrives before its key", () => {
 
     await vi.waitFor(() => expect(peers.bobPending()).toBeGreaterThan(0))
     // Long enough for several keyhive sync rounds to have run.
-    await new Promise(resolve => setTimeout(resolve, 5000))
+    await syncKeyhiveUntilQuiet([peers.alice, peers.bob])
     expect(await peers.bob.keyhive.hasDocument(peers.docId)).toBe(false)
   }, 15000)
 

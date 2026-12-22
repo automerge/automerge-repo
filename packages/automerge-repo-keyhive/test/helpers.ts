@@ -14,13 +14,14 @@ import {
   type GroupId,
   type Keyhive,
 } from "@keyhive/keyhive/slim"
-import { vi } from "vitest"
+import { expect, vi } from "vitest"
 import { DummySubductionStorageAdapter } from "../../automerge-repo-subduction/src/helpers/DummySubductionStorageAdapter.js"
 import {
   PairedTransport,
   connectBackends,
 } from "../../automerge-repo-subduction/test/transport.js"
 import { innerBackend } from "../src/KeyhiveBackend.js"
+import { KeyhiveSession } from "../src/KeyhiveSession.js"
 import type { LocalKeyhive } from "../src/LocalKeyhive.js"
 import {
   KeyhiveBackend,
@@ -138,4 +139,47 @@ export async function unseenCommit(
  */
 export function readerWithoutKeys(keyhive: Keyhive) {
   vi.spyOn(keyhive, "accessForDoc").mockImplementation(async () => Power.read())
+}
+
+/** Wait until the rounds `spy` saw have finished and no new one started. */
+export async function settle(spy: {
+  mock: { calls: unknown[]; results: { value: unknown }[] }
+}) {
+  let started
+  do {
+    started = spy.mock.calls.length
+    await Promise.allSettled(spy.mock.results.map(({ value }) => value))
+  } while (spy.mock.calls.length !== started)
+}
+
+/**
+ * Run full keyhive sync rounds between `peers` until a round gives none of
+ * them new keyhive state, then wait for the retries of pending records that
+ * the rounds started.
+ */
+export async function syncKeyhiveUntilQuiet(peers: TestPeer[]) {
+  const rounds = peers.map(peer =>
+    vi.spyOn(peer.inner.subduction, "fullSyncKeyhiveWithPeer")
+  )
+  // Keyhive state from a peer that changes anything starts a retry.
+  const retries = vi.spyOn(KeyhiveSession.prototype, "retry")
+  try {
+    let retried
+    do {
+      retried = retries.mock.calls.length
+      const started = rounds.map(round => round.mock.calls.length)
+      for (const peer of peers) peer.backend.syncKeyhive()
+      await vi.waitFor(
+        () =>
+          rounds.forEach((round, i) =>
+            expect(round.mock.calls.length).toBeGreaterThan(started[i])
+          ),
+        { timeout: 10000 }
+      )
+      for (const round of rounds) await settle(round)
+      await settle(retries)
+    } while (retries.mock.calls.length !== retried)
+  } finally {
+    retries.mockRestore()
+  }
 }
