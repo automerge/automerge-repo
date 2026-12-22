@@ -3,7 +3,7 @@ import {
   type AutomergeUrl,
   type DocHandle,
 } from "@automerge/automerge-repo"
-import { render, renderHook, testEffect } from "@solidjs/testing-library"
+import { renderHook, testEffect } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import { RepoContext } from "../src/context.js"
 import {
@@ -60,10 +60,11 @@ describe("createDocumentProjection", () => {
       createEffect((run: number = 0) => {
         if (run == 0) {
           expect(doc()?.key).toBe("value")
-          handle.change(doc => (doc.key = "hello world!"))
+          // Effects are synchronous and cannot await the change.
+          void handle.change(doc => (doc.key = "hello world!"))
         } else if (run == 1) {
           expect(doc()?.key).toBe("hello world!")
-          handle.change(doc => (doc.key = "friday night!"))
+          void handle.change(doc => (doc.key = "friday night!"))
         } else if (run == 2) {
           expect(doc()?.key).toBe("friday night!")
           done()
@@ -107,10 +108,10 @@ describe("createDocumentProjection", () => {
       createEffect((run: number = 0) => {
         if (run == 0) {
           expect(one()?.array).toEqual([1, 2, 3])
-          handle.change(doc => doc.array.push(4))
+          void handle.change(doc => doc.array.push(4))
         } else if (run == 1) {
           expect(one()?.array).toEqual([1, 2, 3, 4])
-          handle.change(doc => doc.array.push(5))
+          void handle.change(doc => doc.array.push(5))
         } else if (run == 2) {
           expect(one()?.array).toEqual([1, 2, 3, 4, 5])
           done()
@@ -149,10 +150,10 @@ describe("createDocumentProjection", () => {
           setURL(startingUrl)
         } else if (run == 1) {
           expect(doc()?.key).toBe("value")
-          handle()?.change(doc => (doc.key = "hello world!"))
+          void handle()?.change(doc => (doc.key = "hello world!"))
         } else if (run == 2) {
           expect(doc()?.key).toBe("hello world!")
-          handle()?.change(doc => (doc.key = "friday night!"))
+          void handle()?.change(doc => (doc.key = "friday night!"))
         } else if (run == 3) {
           expect(doc()?.key).toBe("friday night!")
           done()
@@ -187,13 +188,13 @@ describe("createDocumentProjection", () => {
           setURL(first.url)
         } else if (run == 1) {
           expect(doc()?.key).toBe("value")
-          handle()?.change(doc => (doc.key = "hello world!"))
+          void handle()?.change(doc => (doc.key = "hello world!"))
         } else if (run == 2) {
           expect(doc()?.key).toBe("hello world!")
           setURL(second.url)
         } else if (run == 3) {
           expect(doc()?.key).toBe("value")
-          handle()?.change(doc => (doc.key = "friday night!"))
+          void handle()?.change(doc => (doc.key = "friday night!"))
         } else if (run == 4) {
           expect(doc()?.key).toBe("friday night!")
           done()
@@ -278,10 +279,10 @@ describe("createDocumentProjection", () => {
     })
 
     return testEffect(async done => {
-      h2.change(doc => (doc.key = "document-2"))
+      await h2.change(doc => (doc.key = "document-2"))
       expect(result()).toEqual(["value", "value"])
 
-      h1.change(doc => (doc.key = "hello"))
+      await h1.change(doc => (doc.key = "hello"))
       await new Promise(resolve => setTimeout(resolve, 0))
       expect(result()).toEqual(["hello", "hello"])
 
@@ -292,7 +293,7 @@ describe("createDocumentProjection", () => {
       expect(result()).toEqual(["hello", "hello"])
 
       setChangingHandle(h2)
-      h2.change(doc => (doc.key = "world"))
+      await h2.change(doc => (doc.key = "world"))
       await new Promise(resolve => setTimeout(resolve, 0))
       expect(result()).toEqual(["hello", "world"])
       done()
@@ -338,7 +339,9 @@ describe("createDocumentProjection", () => {
         initialProps: [() => handle],
       }
     )
-    testEffect(() => {
+    // No `done` callback, so this promise never settles: register the
+    // effect and move on.
+    void testEffect(() => {
       createEffect(() => {
         fn(doc()?.projects[1].title)
       })
@@ -347,17 +350,17 @@ describe("createDocumentProjection", () => {
       createEffect((run: number = 0) => {
         if (run == 0) {
           expect(doc()?.array[3]).toBeUndefined()
-          handle.change(doc => (doc.array[2] = 22))
-          handle.change(doc => (doc.key = "hello world!"))
-          handle.change(doc => (doc.array[1] = 11))
-          handle.change(doc => (doc.array[3] = 145))
+          void handle.change(doc => (doc.array[2] = 22))
+          void handle.change(doc => (doc.key = "hello world!"))
+          void handle.change(doc => (doc.array[1] = 11))
+          void handle.change(doc => (doc.array[3] = 145))
         } else if (run == 1) {
           expect(doc()?.array[3]).toBe(145)
-          handle.change(doc => (doc.projects[0].title = "hello world!"))
-          handle.change(
+          void handle.change(doc => (doc.projects[0].title = "hello world!"))
+          void handle.change(
             doc => (doc.projects[0].items[0].title = "hello world!")
           )
-          handle.change(doc => (doc.array[3] = 147))
+          void handle.change(doc => (doc.array[3] = 147))
         } else if (run == 2) {
           expect(doc()?.array[3]).toBe(147)
           done()

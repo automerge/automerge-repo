@@ -63,10 +63,11 @@ describe("useDocSignal", () => {
       createEffect((run: number = 0) => {
         if (run == 0) {
           expect(doc()?.key).toBe("value")
-          handle()?.change(doc => (doc.key = "hello world!"))
+          // Effects are synchronous and cannot await the change.
+          void handle()?.change(doc => (doc.key = "hello world!"))
         } else if (run == 1) {
           expect(doc()?.key).toBe("hello world!")
-          handle()?.change(doc => (doc.key = "friday night!"))
+          void handle()?.change(doc => (doc.key = "friday night!"))
         } else if (run == 2) {
           expect(doc()?.key).toBe("friday night!")
           done()
@@ -102,7 +103,7 @@ describe("useDocSignal", () => {
       createEffect((run: number = 0) => {
         if (run == 0) {
           expect(doc()?.array).toEqual([1, 2, 3])
-          handle()?.change(doc => doc.array.push(4))
+          void handle()?.change(doc => doc.array.push(4))
         } else if (run == 1) {
           expect(doc()?.array).toEqual([1, 2, 3, 4])
           done()
@@ -121,7 +122,7 @@ describe("useDocSignal", () => {
       createEffect((run: number = 0) => {
         if (run == 0) {
           expect(doc()?.nested.title).toBe("hello")
-          handle()?.change(doc => (doc.nested.title = "world"))
+          void handle()?.change(doc => (doc.nested.title = "world"))
         } else if (run == 1) {
           expect(doc()?.nested.title).toBe("world")
           done()
@@ -150,7 +151,7 @@ describe("useDocSignal", () => {
           setURL(first.url)
         } else if (run == 1) {
           expect(doc()?.key).toBe("value")
-          handle()?.change(doc => (doc.key = "hello world!"))
+          void handle()?.change(doc => (doc.key = "hello world!"))
         } else if (run == 2) {
           expect(doc()?.key).toBe("hello world!")
           setURL(second.url)
@@ -223,14 +224,14 @@ describe("useDocSignal", () => {
           expect(doc()?.key).toBe("value")
           expect(doc()?.array).toEqual([1, 2, 3])
           // Change only the array — should still trigger the signal
-          handle()?.change(doc => doc.array.push(4))
+          void handle()?.change(doc => doc.array.push(4))
         } else if (run == 1) {
           // The whole doc is refreshed, so we see the array change
           expect(doc()?.array).toEqual([1, 2, 3, 4])
           // key remains unchanged
           expect(doc()?.key).toBe("value")
           // Now change only the key
-          handle()?.change(doc => (doc.key = "updated"))
+          void handle()?.change(doc => (doc.key = "updated"))
         } else if (run == 2) {
           expect(doc()?.key).toBe("updated")
           expect(doc()?.array).toEqual([1, 2, 3, 4])
@@ -295,7 +296,7 @@ describe("useDocSignal", () => {
         } else if (run == 1) {
           expect(doc()?.key).toBe("value")
           // Change h2
-          handle()?.change(doc => (doc.key = "from h2"))
+          void handle()?.change(doc => (doc.key = "from h2"))
         } else if (run == 2) {
           expect(doc()?.key).toBe("from h2")
           done()
