@@ -71,6 +71,23 @@ describe("backend-driven Repo", () => {
     expect(() => new Repo({ id: "" as RepoId })).toThrow(TypeError)
   })
 
+  it.each([
+    "network",
+    "storage",
+    "sharePolicy",
+    "shareConfig",
+    "denylist",
+    "peerId",
+    "isEphemeral",
+    "enableRemoteHeadsGossiping",
+    "saveDebounceRate",
+    "idFactory",
+  ])("rejects the v2 option %s", key => {
+    const config = { [key]: {} } as RepoConfig
+    expect(() => new Repo(config)).toThrow(TypeError)
+    expect(() => new Repo(config)).toThrow(`RepoConfig.${key} `)
+  })
+
   it("creates documents under the backend's minted 32-byte ID", async () => {
     const backend = new MemoryBackend()
     const r = repo(backend)
