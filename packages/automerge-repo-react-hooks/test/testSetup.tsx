@@ -92,20 +92,22 @@ export function setupDelayedRepo(latency = 10) {
       subscribe: callback => query.subscribe(state => callback(hide(state))),
     } as DocumentQuery<unknown>
   })
-  vi.spyOn(repoFinder, "find").mockImplementation(async (id, options) => {
-    const local = localQuery(id)
-    if (local.state().status === "ready") return localFind(id, options)
-    await pause(latency)
-    options?.signal?.throwIfAborted()
-    const handle = await repoCreator.find(id, options)
-    loaded.add(String(id))
-    return handle
-  })
+  const find = vi
+    .spyOn(repoFinder, "find")
+    .mockImplementation(async (id, options) => {
+      const local = localQuery(id)
+      if (local.state().status === "ready") return localFind(id, options)
+      await pause(latency)
+      options?.signal?.throwIfAborted()
+      const handle = await repoCreator.find(id, options)
+      loaded.add(String(id))
+      return handle
+    })
 
   const wrapper = ({ children }: PropsWithChildren) => (
     <RepoContext.Provider value={repoFinder}>{children}</RepoContext.Provider>
   )
-  return { repoCreator, repoFinder, wrapper }
+  return { repoCreator, repoFinder, find, wrapper }
 }
 
 /** One document in two Repos, each with its own handle for it, and a
