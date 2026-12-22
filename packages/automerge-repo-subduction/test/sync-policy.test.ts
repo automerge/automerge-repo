@@ -25,13 +25,12 @@ import {
 import { DummySubductionStorageAdapter } from "../src/helpers/DummySubductionStorageAdapter.js"
 import { RepoTransport } from "./repoTransport.js"
 import { connectBackends, type TestSigner } from "./transport.js"
-import { nodeOf } from "./native.js"
+import { nodeOf, waitForIdle } from "./native.js"
 import { deferred } from "./storage.js"
 
 type State = { count: number }
 const wait = { timeout: 8000, interval: 20 }
 const deny: SyncRule = { access: false, announce: false }
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /** Fixed actor and time keep hashes stable and clear of boundaries ("00…"). */
 const fixture = (actor: string, count: number) =>
@@ -114,6 +113,12 @@ describe("SubductionBackend sync policy", () => {
     await vi.waitFor(() => expect(handle.doc()).toEqual(state), wait)
   }
 
+  /** A sync round `from` starts with `to`. When it returns, `to` has handled
+   * what `from` sent before it. */
+  async function round(from: Peer, to: Peer, id: SedimentreeId) {
+    await nodeOf(from.backend).syncWithPeer(to.backend.peerId, id)
+  }
+
   afterEach(async () => {
     vi.restoreAllMocks()
     await Promise.allSettled(wires.splice(0).map(wire => wire.disconnect()))
@@ -146,7 +151,7 @@ describe("SubductionBackend sync policy", () => {
       d.count = 2
     })
     await b.repo.flush()
-    await pause(300)
+    await round(b, a, treeOf(source.url))
     expect(await nodeOf(a.backend).getHeads(treeOf(source.url))).toBeFalsy()
   }, 20000)
 
@@ -167,7 +172,7 @@ describe("SubductionBackend sync policy", () => {
     })
     await b.repo.flush()
     await a.repo.flush()
-    await pause(300)
+    await round(b, a, id)
     expect(source.doc()).toEqual({ count: 2 })
     expect(receiver.doc()).toEqual({ count: 1 })
     // No further write: the grant alone starts a round.
@@ -252,8 +257,11 @@ describe("SubductionBackend sync policy", () => {
 
   it("applies an asynchronous policy, and catches up when its signal changes", async () => {
     const signals = new Map<string, ReturnType<typeof syncRule>>()
+    const asked = deferred(),
+      answer = deferred()
     const a = peer(async (doc, peerId) => {
-      await pause(5)
+      asked.resolve()
+      await answer.promise
       const signal = syncRule(deny)
       signals.set(`${doc}/${peerId}`, signal)
       return signal
@@ -264,7 +272,11 @@ describe("SubductionBackend sync policy", () => {
     await connect(a, b)
     const id = treeOf(source.url)
     const watching = a.backend.open(id)
-    await pause(300)
+    const events = watching.events[Symbol.asyncIterator]()
+    await asked.promise
+    answer.resolve()
+    expect((await events.next()).value).toEqual({ type: "local-load-complete" })
+    await waitForIdle(events)
     expect(await nodeOf(a.backend).getHeads(id)).toBeFalsy()
     signals.get(`${id}/${b.backend.peerId}`)!.set(syncAll)
     await vi.waitFor(
@@ -292,7 +304,7 @@ describe("SubductionBackend sync policy", () => {
       d.count = 1
     })
     await a.repo.flush()
-    await pause(100)
+    await round(b, a, id)
     expect(remote.doc()).toEqual({ count: 0 })
     a.rules.set(id, b.backend.peerId, { access: true })
     await ready(remote, { count: 1 })
@@ -312,7 +324,7 @@ describe("SubductionBackend sync policy", () => {
     a.rules.set(id, b.backend.peerId, { access: false })
     local.broadcast("denied")
     remote.broadcast("denied")
-    await pause(200)
+    await round(b, a, id)
     a.rules.set(id, b.backend.peerId, { access: true })
     local.broadcast("allowed")
     remote.broadcast("allowed")
@@ -328,8 +340,10 @@ describe("SubductionBackend sync policy", () => {
 
   it("does not start rounds with a peer it does not announce to", async () => {
     const a = peer(),
-      b = peer()
+      b = peer(),
+      c = peer()
     const [outgoing] = await connect(a, b)
+    await connect(a, c)
     const send = vi.spyOn(outgoing, "sendBytes")
     // SUM framing: 4-byte schema, 4-byte length, then the request tag.
     const requests = () =>
@@ -354,7 +368,12 @@ describe("SubductionBackend sync policy", () => {
     a.rules.set(id, b.backend.peerId, { announce: false })
     await a.backend.create(extractRecords(first), { documentId: id })
     await a.backend.flush()
-    await pause(100)
+    // The same publication reaches a peer it does announce to.
+    await vi.waitFor(
+      async () =>
+        expect(await nodeOf(c.backend).getHeads(id)).toEqual(A.getHeads(first)),
+      wait
+    )
     expect(requests()).toHaveLength(0)
     expect(await nodeOf(b.backend).getHeads(id)).toBeFalsy()
     a.rules.set(id, b.backend.peerId, { announce: true })
