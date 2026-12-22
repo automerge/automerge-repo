@@ -1,14 +1,38 @@
 import { configDefaults, defineConfig, mergeConfig } from "vitest/config"
-import rootConfig from "../../vitest.config"
+import { sharedConfig } from "../../vitest.config"
 
 export default mergeConfig(
-  rootConfig,
+  sharedConfig,
   defineConfig({
     test: {
-      exclude: [
-        ...configDefaults.exclude,
-        "test/sedimentree/**",
-        "test/sedimentree-automerge/**",
+      projects: [
+        {
+          extends: true,
+          test: {
+            name: "core",
+            exclude: [
+              ...configDefaults.exclude,
+              "test/sedimentree/**",
+              "test/sedimentree-automerge/**",
+            ],
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: "sedimentree",
+            environment: "node",
+            include: ["test/sedimentree/**/*.test.ts"],
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: "sedimentree-automerge",
+            environment: "node",
+            include: ["test/sedimentree-automerge/**/*.test.ts"],
+          },
+        },
       ],
     },
   })

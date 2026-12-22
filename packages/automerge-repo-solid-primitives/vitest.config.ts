@@ -1,16 +1,19 @@
 import { defineConfig, mergeConfig } from "vitest/config"
-import rootConfig from "../../vitest.config"
+import { sharedConfig } from "../../vitest.config"
 import solid from "vite-plugin-solid"
 
 export default mergeConfig(
-  rootConfig,
+  sharedConfig,
   defineConfig({
     plugins: [solid()],
     test: {
       // environment inherited from the root config (happy-dom)
+      // Naming jest-dom here stops vite-plugin-solid from adding its `vitest`
+      // entry, which imports a second copy of vitest when run from the root.
+      setupFiles: ["@testing-library/jest-dom"],
       deps: {
         optimizer: {
-          web: {
+          client: {
             enabled: true,
           },
         },

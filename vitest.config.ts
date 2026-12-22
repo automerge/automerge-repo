@@ -1,29 +1,9 @@
 import { defineConfig } from "vitest/config"
 import path from "path"
 
-export default defineConfig({
+const rootConfig = defineConfig({
   test: {
-    projects: [
-      "packages/*",
-      {
-        extends: true,
-        test: {
-          name: "repo-sedimentree",
-          environment: "node",
-          include: ["packages/automerge-repo/test/sedimentree/**/*.test.ts"],
-        },
-      },
-      {
-        extends: true,
-        test: {
-          name: "repo-sedimentree-automerge",
-          environment: "node",
-          include: [
-            "packages/automerge-repo/test/sedimentree-automerge/**/*.test.ts",
-          ],
-        },
-      },
-    ],
+    projects: ["packages/*"],
     globals: true,
     setupFiles: [path.join(__dirname, "./testSetup.ts")],
 
@@ -44,3 +24,11 @@ export default defineConfig({
     },
   },
 })
+
+// Package configs merge this instead of the default export, so they don't
+// inherit `projects`, whose paths only resolve from the repo root.
+export const sharedConfig = defineConfig({
+  test: { ...rootConfig.test, projects: undefined },
+})
+
+export default rootConfig
