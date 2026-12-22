@@ -8,9 +8,12 @@ export default mergeConfig(
     plugins: [solid()],
     test: {
       // environment inherited from the root config (happy-dom)
+      // Naming jest-dom here stops vite-plugin-solid from adding its `vitest`
+      // entry, which imports a second copy of vitest when run from the root.
+      setupFiles: ["@testing-library/jest-dom"],
       deps: {
         optimizer: {
-          web: {
+          client: {
             enabled: true,
           },
         },
