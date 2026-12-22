@@ -50,11 +50,9 @@ catalog:
   vitest: ^4.1.10
   ws: ^8.21.3
 
-# For the two places that cannot take TypeScript 7: the root, because typedoc
-# caps at 6.0.x and resolves typescript as a peer from there, and svelte-store,
-# because @sveltejs/package emits declarations through svelte2tsx's emitDts,
-# which requires TS6. react-hooks and solid-primitives take 7 via
-# unplugin-dts's @typescript/typescript6 fallback.
+# For the one place that cannot take TypeScript 7: the root, because typedoc
+# caps at 6.0.x and resolves typescript as a peer from there. react-hooks and
+# solid-primitives take 7 via unplugin-dts's @typescript/typescript6 fallback.
 catalogs:
   ts6:
     typescript: ^6.0.3
