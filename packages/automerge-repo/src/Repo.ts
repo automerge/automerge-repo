@@ -580,8 +580,14 @@ export class Repo<X extends HandleExtensionSpec = {}> extends EventEmitter<
           documents.map(document => document.compactNow())
         ))
       )
-      results.push(...(await Promise.allSettled([backend.flush()])))
-      results.push(...(await Promise.allSettled([backend.close()])))
+      results.push(
+        ...(await Promise.allSettled([(async () => backend.flush())()]))
+      )
+      results.push(
+        ...(await Promise.allSettled([(async () => backend.close())()]))
+      )
+      // A failed backend close can leave sessions open.
+      await Promise.allSettled(documents.map(document => document.release()))
       await Promise.allSettled(documents.map(document => document.settled()))
       for (const error of collectErrors(results))
         this.#log.error("error during Repo shutdown", error)

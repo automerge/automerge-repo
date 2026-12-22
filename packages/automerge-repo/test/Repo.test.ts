@@ -29,6 +29,18 @@ import type {
 
 const backendIdOf = (id: DocumentId) => sedimentreeId(documentIdToBinary(id)!)
 
+/** How `promise` settles within a bounded number of macrotask turns. */
+async function outcome(promise: Promise<unknown>) {
+  let result: "resolved" | "rejected" | "pending" = "pending"
+  promise.then(
+    () => (result = "resolved"),
+    () => (result = "rejected")
+  )
+  for (let i = 0; i < 50 && result === "pending"; i++)
+    await new Promise(resolve => setImmediate(resolve))
+  return result
+}
+
 function gate() {
   let resolve!: () => void
   const promise = new Promise<void>(r => {
@@ -274,6 +286,29 @@ describe("backend-driven Repo", () => {
     ).toThrow("closed")
     await expect(r.create()).rejects.toThrow("shut down")
     expect(r.shutdown()).toBe(r.shutdown())
+  })
+
+  it.each(["flush", "close"] as const)(
+    "shutdown resolves when backend.%s throws synchronously",
+    async method => {
+      const backend = new MemoryBackend()
+      const r = new Repo({ backend })
+      await r.create({ count: 0 })
+      vi.spyOn(backend, method).mockImplementation(() => {
+        throw new Error(`${method} failed`)
+      })
+      const close = vi.spyOn(backend, "close")
+      expect(await outcome(r.shutdown())).toBe("resolved")
+      expect(close).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it("shutdown resolves when backend.close rejects before ending sessions", async () => {
+    const backend = new MemoryBackend()
+    const r = new Repo({ backend })
+    await r.create({ count: 0 })
+    vi.spyOn(backend, "close").mockRejectedValue(new Error("close failed"))
+    expect(await outcome(r.shutdown())).toBe("resolved")
   })
 
   it("awaits backend creation without promising remote delivery", async () => {
