@@ -3,9 +3,10 @@ import { sedimentreeId } from "@automerge/automerge-repo/sedimentree"
 import { Power } from "@keyhive/keyhive/slim"
 import { afterEach, expect, it, vi } from "vitest"
 import type { KeyhiveBackendOptions } from "../src/index.js"
+import { uint8ArrayToHex } from "../src/utilities.js"
 import { syncRule } from "@automerge/automerge-repo-subduction"
 import { PairedTransport } from "../../automerge-repo-subduction/test/transport.js"
-import { connect, createPeer } from "./helpers.js"
+import { connect, createPeer, settle } from "./helpers.js"
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -27,8 +28,6 @@ async function linkedPeers(options?: Partial<KeyhiveBackendOptions>) {
   )
   return { alice, bob, repo, bobRepo }
 }
-
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 it("keeps a document received from a peer after a crash", async () => {
   const { bob, repo, bobRepo } = await linkedPeers()
@@ -75,20 +74,29 @@ it("runs one keyhive round at a time with each peer", async () => {
   const round = subduction.syncKeyhiveWithPeer.bind(subduction)
   let running = 0
   let most = 0
+  let release!: () => void
+  const held = new Promise<void>(resolve => (release = resolve))
   const rounds = vi
     .spyOn(subduction, "syncKeyhiveWithPeer")
     .mockImplementation(async peer => {
       most = Math.max(most, ++running)
       try {
-        await sleep(400)
+        await held
         return await round(peer)
       } finally {
         running--
       }
     })
+  const ticks = vi.spyOn(subduction, "getConnectedPeerIds")
 
-  await sleep(1500)
-  expect(rounds.mock.calls.length).toBeGreaterThan(1)
+  await vi.waitFor(() => expect(rounds).toHaveBeenCalled())
+  // Ticks run one at a time, so two of them finish while the round is held.
+  const started = ticks.mock.calls.length
+  await vi.waitFor(() =>
+    expect(ticks.mock.calls.length).toBeGreaterThan(started + 2)
+  )
+  release()
+  await vi.waitFor(() => expect(rounds.mock.calls.length).toBeGreaterThan(1))
   expect(most).toBe(1)
 }, 15000)
 
@@ -108,18 +116,33 @@ it("keeps syncing keyhive with other peers while one peer's round does not finis
     return round(peer)
   })
 
-  await sleep(1000)
-  expect(others).toBeGreaterThan(1)
+  await vi.waitFor(() => expect(others).toBeGreaterThan(1), { timeout: 5000 })
 }, 15000)
 
 it("runs no sedimentree rounds while keyhive state is unchanged", async () => {
   const { alice, repo } = await linkedPeers({ syncIntervalMs: 200 })
+  const keyhiveRounds = vi.spyOn(alice.inner.subduction, "syncKeyhiveWithPeer")
+  const rounds = vi.spyOn(alice.inner.subduction, "syncWithAllPeers")
+  const keyhiveRoundsRun = async (n: number) => {
+    const target = keyhiveRounds.mock.calls.length + n
+    await vi.waitFor(
+      () =>
+        expect(keyhiveRounds.mock.calls.length).toBeGreaterThanOrEqual(target),
+      { timeout: 5000 }
+    )
+    await settle(keyhiveRounds)
+  }
   await repo.create({ text: "quiet" })
   // Long enough for the rounds that creating the document starts to finish.
-  await sleep(1500)
-  const rounds = vi.spyOn(alice.inner.subduction, "syncWithAllPeers")
+  let resynced
+  do {
+    resynced = rounds.mock.calls.length
+    await keyhiveRoundsRun(1)
+    await settle(rounds)
+  } while (rounds.mock.calls.length !== resynced)
+  rounds.mockClear()
 
-  await sleep(700)
+  await keyhiveRoundsRun(3)
   expect(rounds).not.toHaveBeenCalled()
 }, 15000)
 
@@ -160,7 +183,7 @@ function replayable<E extends { type: string }>(events: AsyncIterable<E>) {
 }
 
 it("does not decrypt a record again when the inner session delivers it again", async () => {
-  const { bob, repo, bobRepo } = await linkedPeers()
+  const { alice, bob, repo, bobRepo } = await linkedPeers()
   const replays: (() => number)[] = []
   const open = bob.inner.open.bind(bob.inner)
   vi.spyOn(bob.inner, "open").mockImplementation(id => {
@@ -180,24 +203,28 @@ it("does not decrypt a record again when the inner session delivers it again", a
     signal: AbortSignal.timeout(10000),
   })
   await vi.waitFor(() => expect(found.doc()).toEqual({ n: 5 }))
-  const decrypt = vi.spyOn(bob.keyhive, "tryCausalDecrypt")
+  const tried: string[] = []
+  const decrypt = bob.keyhive.tryCausalDecrypt.bind(bob.keyhive)
+  vi.spyOn(bob.keyhive, "tryCausalDecrypt").mockImplementation(
+    (doc, encrypted, load) => {
+      tried.push(uint8ArrayToHex(encrypted.contentRef()))
+      return decrypt(doc, encrypted, load)
+    }
+  )
+  const written: string[] = []
+  const encrypt = alice.keyhive.tryEncrypt.bind(alice.keyhive)
+  vi.spyOn(alice.keyhive, "tryEncrypt").mockImplementation((...args) => {
+    written.push(uint8ArrayToHex(args[1].toBytes()))
+    return encrypt(...args)
+  })
 
   const replayed = replays.reduce((n, replay) => n + replay(), 0)
   expect(replayed).toBeGreaterThan(0)
-  await sleep(500)
-  expect(decrypt).not.toHaveBeenCalled()
+  // The session handles a new record after the ones delivered again.
+  await handle.change(doc => void (doc.n = 6))
+  await vi.waitFor(() => expect(found.doc()).toEqual({ n: 6 }))
+  expect(tried.filter(ref => !written.includes(ref))).toEqual([])
 }, 15000)
-
-/** Wait until the rounds `spy` saw have finished and no new one started. */
-async function settle(spy: {
-  mock: { calls: unknown[]; results: { value: unknown }[] }
-}) {
-  let started
-  do {
-    started = spy.mock.calls.length
-    await Promise.allSettled(spy.mock.results.map(({ value }) => value))
-  } while (spy.mock.calls.length !== started)
-}
 
 it("re-syncs after a keyhive change only documents that became readable", async () => {
   const { alice, bob, repo, bobRepo } = await linkedPeers({

@@ -14,6 +14,7 @@ import {
   createPeer,
   groupWith,
   readerWithoutKeys,
+  syncKeyhiveUntilQuiet,
   whenReady,
   type TestPeer,
 } from "./helpers.js"
@@ -200,7 +201,10 @@ describe.skipIf(!binary)("through a Subduction sync server", () => {
         Power.read()
       )
     // Long enough for the document and the membership to reach the server.
-    await new Promise(resolve => setTimeout(resolve, 8000))
+    await syncKeyhiveUntilQuiet([alice])
+    await alice.inner.syncDocument(
+      sedimentreeId(parseAutomergeUrl(handle.url).binaryDocumentId)
+    )
     await aliceRepo.shutdown()
 
     const bobRepo = await joinServer(bob, server)
@@ -354,7 +358,7 @@ describe.skipIf(!binary)("through a Subduction sync server", () => {
     // whether the server passes the edit to Bob first is a matter of timing.
     // Either way, Bob must not read it. Long enough for several keyhive sync
     // rounds to have run.
-    await new Promise(resolve => setTimeout(resolve, 5000))
+    await syncKeyhiveUntilQuiet([alice, bob])
     expect(atBob.doc()).toEqual({ text: "before" })
   }, 60000)
 })
