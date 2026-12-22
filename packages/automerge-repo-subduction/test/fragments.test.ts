@@ -284,8 +284,17 @@ describe("local Subduction fragments", () => {
       )
     ).toEqual([])
     storage.beforeSave = undefined
+    // The observer's next records are a later, unrelated store.
+    await backend.store(tree, [loose(9)])
+    expect(await next(watching.iterator)).toMatchObject({
+      type: "records",
+      phase: "live",
+      records: [loose(9)],
+    })
     await backend.store(tree, records)
-    expect((await initial(backend)).records).toEqual(records)
+    const stored = (await initial(backend)).records
+    expect(stored).toHaveLength(3)
+    expect(stored).toEqual(expect.arrayContaining([loose(9), ...records]))
   })
 
   it.each([1, 2, 3])(

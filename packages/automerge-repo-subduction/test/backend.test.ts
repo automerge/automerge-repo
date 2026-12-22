@@ -907,6 +907,14 @@ describe("real local Subduction", () => {
     // Native recovers by rescanning: nothing of the failed batch surfaces.
     expect((await initial(backend.open(tree))).records).toEqual([])
     storage.beforeSave = undefined
+    // The observer's next records are a later, unrelated store.
+    const unrelated = record(20)
+    await backend.store(tree, [unrelated])
+    expect(await next(iterator)).toMatchObject({
+      type: "records",
+      phase: "live",
+      records: [unrelated],
+    })
     const save = vi.spyOn(storage, "saveBatch")
     await backend.store(tree, records)
     // Stage the records in one batch before publishing the registration.
@@ -919,7 +927,10 @@ describe("real local Subduction", () => {
       savedKeys(save).filter(key => key.includes("/commits/"))
     ).toHaveLength(20)
     const reloaded = await initial(backend.open(tree))
-    expect(reloaded.records).toEqual(records)
+    expect(reloaded.records).toHaveLength(11)
+    expect(reloaded.records).toEqual(
+      expect.arrayContaining([unrelated, ...records])
+    )
   })
 
   it("stores with constant storage work and no history rereads after the initial scan", async () => {
