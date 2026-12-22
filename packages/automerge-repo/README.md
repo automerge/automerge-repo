@@ -141,8 +141,8 @@ In v2, `peerId` identified both the Repo and its network peer. v3 splits them:
 
 - `delete(id)`: deletes the local copy. _Not deleted on other peers._
 - `flush(ids?)`: waits until pending writes are stored. Rejects on write failures.
-- `shutdown()`: stores pending writes and closes. May reject when storing or closing fails,
-  so await it and handle rejection.
+- `shutdown()`: stores pending writes and closes. Logs storing and closing failures
+  rather than rejecting. Call `flush()` first to check for failed writes.
 
 `id` may be a document ID or an Automerge URL, including heads or a path.
 
@@ -156,6 +156,30 @@ repo.on("document", ({ handle }) => {})
 - `delete-document` `{ documentId }`: a document was deleted locally.
 - `unavailable-document` `{ documentId }`: a document was not found locally or on
   connected peers. It may still arrive later.
+
+### Storage failures
+
+A document stops taking local edits after its first failed write. Other
+documents are unaffected.
+
+- The `change()` whose write fails rejects. Its edit stays in the in-memory
+  document but is not stored, and the Subduction backend does not send it to
+  peers, since it forwards records only once they are stored.
+- Local edits made after the failure is reported reject with the same error,
+  unapplied.
+- The handle stays loaded and readable, and changes from peers still apply.
+- `flush()` rejects with an `AggregateError` that includes the failure, every
+  time. A failed write is never retried, whatever its `retryable` flag.
+- Compaction writes fragments the same way, so a failed compaction stops the
+  document too. A scheduled compaction logs its failure; `flush()` reports it.
+- Apart from scheduled compaction, Repo does not log a failed write, and it
+  does not cause an unhandled rejection. Await `change()` or call `flush()` to
+  see it.
+
+To keep the unsaved edits, export the document with `repo.export(id)`. Once
+storage works again, import it into a new Repo with
+`repo.import(binary, { docId })`, which merges and stores what is missing.
+Importing into the same Repo rejects with the original failure.
 
 ## DocHandle
 
