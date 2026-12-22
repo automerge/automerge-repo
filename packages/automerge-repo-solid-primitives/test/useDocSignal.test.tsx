@@ -253,8 +253,9 @@ describe("useDocSignal", () => {
       nested: { title: "slow" },
     })
     const originalFind = repo.find.bind(repo)
+    const lookup = Promise.withResolvers<void>()
     repo.find = vi.fn().mockImplementation(async (...args) => {
-      await new Promise(resolve => setTimeout(resolve, 100))
+      await lookup.promise
       // @ts-expect-error i'm ok i promise
       return await originalFind(...args)
     })
@@ -267,6 +268,7 @@ describe("useDocSignal", () => {
       createEffect((run: number = 0) => {
         if (run == 0) {
           expect(doc()?.key).toBeUndefined()
+          lookup.resolve()
         } else if (run == 1) {
           expect(doc()?.key).toBe("slow")
           done()

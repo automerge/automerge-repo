@@ -525,8 +525,9 @@ describe("useDocuments", () => {
       await waitFor(() => expect(onState).toHaveBeenLastCalledWith("second"))
       // Settles: no render loop from a handle map that changes every render.
       const renders = onState.mock.calls.length
-      await act(() => new Promise(resolve => setTimeout(resolve, 50)))
-      expect(onState.mock.calls.length).toBe(renders)
+      await act(() => copy.change(doc => (doc.foo = "third")))
+      expect(onState).toHaveBeenLastCalledWith("third")
+      expect(onState.mock.calls.length).toBe(renders + 1)
     })
   })
 })
