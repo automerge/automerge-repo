@@ -46,6 +46,7 @@ After the first successful handshake, the client expects the same peer ID on
 reconnect. To let clients reconnect after a server restart, persist the server's
 signing key and supply the same signer to its backend. The default in-memory
 signer gives the server a new identity on each restart.
+See [Persistent identity](../automerge-repo-subduction/README.md#persistent-identity).
 
 ## Accept connections
 
