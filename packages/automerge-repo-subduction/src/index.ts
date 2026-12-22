@@ -79,6 +79,13 @@ export interface SubductionBackendOptions {
    * or loadAndWatch attempts; bound Repo lookups with an AbortSignal. */
   syncTimeoutMilliseconds?: number
   /**
+   * How many trees the native engine keeps in memory; unset or 0 means
+   * Subduction's default of 1024 (validated by Subduction). The least
+   * recently used tree beyond the bound is dropped and rebuilt from storage
+   * on its next use. The bound is enforced per shard, so it is approximate.
+   */
+  maxResidentTrees?: number
+  /**
    * Mints the 32-byte ID for `create()` without a supplied ID; defaults to
    * {@link mintDocumentId}. On a keyhive-enabled server, a minted ID must be
    * the verifying key of a keyhive document that server knows (e.g. from
@@ -232,6 +239,7 @@ export class SubductionBackend implements SedimentreeBackend {
         ? (id, peer) => syncPolicy(id as SedimentreeId, peer)
         : undefined,
       defaultTimeoutMilliseconds: options.syncTimeoutMilliseconds,
+      maxResidentTrees: options.maxResidentTrees,
       keyhive: options.keyhive,
       onKeyhiveOutcome: (peer, ingested, confirmed) =>
         this.#keyhiveOutcome?.(peer, ingested, confirmed),
