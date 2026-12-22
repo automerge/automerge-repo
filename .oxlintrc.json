@@ -9,10 +9,10 @@
     "**/browser-benchmark/results/**",
     "**/browser-benchmark/public/fixtures/**",
     "**/.svelte-kit/**",
-    "**/test/**",
     "**/*.d.ts",
     "**/*.config.ts",
-    "**/testSetup.ts"
+    "**/testSetup.ts",
+    "**/*.check.ts"
   ],
   "rules": {
     "no-restricted-imports": [
@@ -86,5 +86,13 @@
   },
   "options": {
     "typeAware": true
-  }
+  },
+  "overrides": [
+    {
+      "files": ["**/test/**", "**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ]
 }
