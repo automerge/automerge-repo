@@ -3,27 +3,7 @@ import path from "path"
 
 const rootConfig = defineConfig({
   test: {
-    projects: [
-      "packages/*",
-      {
-        extends: true,
-        test: {
-          name: "repo-sedimentree",
-          environment: "node",
-          include: ["packages/automerge-repo/test/sedimentree/**/*.test.ts"],
-        },
-      },
-      {
-        extends: true,
-        test: {
-          name: "repo-sedimentree-automerge",
-          environment: "node",
-          include: [
-            "packages/automerge-repo/test/sedimentree-automerge/**/*.test.ts",
-          ],
-        },
-      },
-    ],
+    projects: ["packages/*"],
     globals: true,
     setupFiles: [path.join(__dirname, "./testSetup.ts")],
 
