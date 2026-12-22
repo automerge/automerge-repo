@@ -32,8 +32,8 @@ describe("utils", () => {
       handle = await repo.create()
     })
 
-    it("should create a ref with variadic arguments", () => {
-      handle.change(d => {
+    it("should create a ref with variadic arguments", async () => {
+      await handle.change(d => {
         d.user = { name: "Alice" }
       })
 
@@ -41,8 +41,8 @@ describe("utils", () => {
       expect(nameRef.doc()).toBe("Alice")
     })
 
-    it("should work with numeric indices", () => {
-      handle.change(d => {
+    it("should work with numeric indices", async () => {
+      await handle.change(d => {
         d.items = ["a", "b", "c"]
       })
 
@@ -50,8 +50,8 @@ describe("utils", () => {
       expect(itemRef.doc()).toBe("b")
     })
 
-    it("should work with where clauses", () => {
-      handle.change(d => {
+    it("should work with where clauses", async () => {
+      await handle.change(d => {
         d.todos = [
           { id: "a", title: "First" },
           { id: "b", title: "Second" },
@@ -62,8 +62,8 @@ describe("utils", () => {
       expect(todoRef.doc()).toBe("Second")
     })
 
-    it("should work with numeric indices in nested paths", () => {
-      handle.change(d => {
+    it("should work with numeric indices in nested paths", async () => {
+      await handle.change(d => {
         d.items = [{ name: "A" }, { name: "B" }]
       })
 
@@ -71,8 +71,8 @@ describe("utils", () => {
       expect(indexRef.doc()).toBe("A")
     })
 
-    it("should handle deep paths", () => {
-      handle.change(d => {
+    it("should handle deep paths", async () => {
+      await handle.change(d => {
         d.app = {
           settings: {
             theme: {
@@ -97,7 +97,7 @@ describe("utils", () => {
     })
 
     it("should reconstruct a ref from its URL", async () => {
-      handle.change((d: any) => {
+      await handle.change((d: any) => {
         d.user = { name: "Alice", age: 30 }
       })
 
@@ -110,7 +110,7 @@ describe("utils", () => {
     })
 
     it("should handle nested paths", async () => {
-      handle.change((d: any) => {
+      await handle.change((d: any) => {
         d.app = {
           settings: {
             theme: { color: "blue" },
@@ -126,7 +126,7 @@ describe("utils", () => {
     })
 
     it("should handle array indices", async () => {
-      handle.change((d: any) => {
+      await handle.change((d: any) => {
         d.todos = [
           { title: "first", done: false },
           { title: "second", done: true },
@@ -137,7 +137,7 @@ describe("utils", () => {
       const url = titleRef.url
 
       // Reorder array
-      handle.change((d: any) => {
+      await handle.change((d: any) => {
         d.todos.insertAt(0, { title: "zeroth", done: false })
       })
 
@@ -147,7 +147,7 @@ describe("utils", () => {
     })
 
     it("should handle where clauses", async () => {
-      handle.change((d: any) => {
+      await handle.change((d: any) => {
         d.users = [
           { id: "user1", name: "Alice" },
           { id: "user2", name: "Bob" },
@@ -162,7 +162,7 @@ describe("utils", () => {
     })
 
     it("should handle cursor ranges", async () => {
-      handle.change((d: any) => {
+      await handle.change((d: any) => {
         d.text = "hello world"
       })
 
@@ -174,7 +174,7 @@ describe("utils", () => {
     })
 
     it("should handle refs with heads", async () => {
-      handle.change((d: any) => {
+      await handle.change((d: any) => {
         d.counter = 1
       })
 
@@ -182,7 +182,7 @@ describe("utils", () => {
       const heads1 = Automerge.getHeads(handle.doc())
       const encodedHeads1 = encodeHeads(heads1)
 
-      handle.change((d: any) => {
+      await handle.change((d: any) => {
         d.counter = 2
       })
 
@@ -210,7 +210,7 @@ describe("utils", () => {
     })
 
     it("should handle root path (document ref)", async () => {
-      handle.change((d: any) => {
+      await handle.change((d: any) => {
         d.value = 42
       })
 

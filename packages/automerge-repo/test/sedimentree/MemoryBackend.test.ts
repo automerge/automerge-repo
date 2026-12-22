@@ -4,10 +4,7 @@ import {
   MemoryBackend,
   type MemoryBackendOptions,
 } from "../../src/sedimentree/memory/MemoryBackend.js"
-import {
-  recordHead,
-  type SedimentreeRecord,
-} from "../../src/sedimentree/index.js"
+import { type SedimentreeRecord } from "../../src/sedimentree/index.js"
 import { recordBytes } from "../../src/sedimentree/memory/records.js"
 import {
   sedimentreeId,
@@ -21,7 +18,6 @@ import {
   expectPending,
   fragment,
   initial,
-  next,
   settled,
   treeId,
 } from "./helpers.js"

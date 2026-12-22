@@ -6,7 +6,7 @@ import {
   sedimentreeId,
 } from "@automerge/automerge-repo/sedimentree"
 import { extractFragments } from "@automerge/automerge-repo/sedimentree/automerge"
-import { ChangeId, Keyhive, Power } from "@keyhive/keyhive/slim"
+import { ChangeId, Power } from "@keyhive/keyhive/slim"
 import { describe, expect, it, vi } from "vitest"
 import { recordRef } from "../src/DocumentRefs.js"
 import { uint8ArrayToHex } from "../src/utilities.js"
@@ -27,7 +27,7 @@ describe("KeyhiveBackend persistence", () => {
     const writer = await createPeer()
     const writerRepo = new Repo({ backend: writer.backend })
     const handle = await writerRepo.create<Note>({ text: secret })
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.text = `${secret}, edited`
     })
     await writerRepo.flush()
@@ -49,7 +49,7 @@ describe("KeyhiveBackend persistence", () => {
     const handle = await writerRepo.create<Note>({ text: "before" })
     const card = await member.backend.keyhive().getExistingContactCard()
     await handle.keyhive().addMemberFromContactCard(card, Power.read())
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.text = "after"
     })
     await writerRepo.flush()
@@ -194,9 +194,10 @@ describe("KeyhiveBackend content refs", () => {
     const repo = new Repo({ backend: writer.backend })
     const handle = await repo.create<{ n: number }>({ n: 0 })
     const head = () => decodeHeads(handle.heads())[0]
-    while (!isBoundary(commitId(head()))) handle.change(doc => void doc.n++)
+    while (!isBoundary(commitId(head())))
+      await handle.change(doc => void doc.n++)
     await repo.flush()
-    handle.change(doc => void doc.n++)
+    await handle.change(doc => void doc.n++)
     await repo.flush()
 
     const commits = new Set(

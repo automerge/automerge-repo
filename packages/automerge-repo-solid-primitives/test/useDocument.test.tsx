@@ -51,10 +51,11 @@ describe("useDocument", () => {
       createEffect((run: number = 0) => {
         if (run == 0) {
           expect(doc()?.key).toBe("value")
-          handle()?.change(doc => (doc.key = "hello world!"))
+          // Effects are synchronous and cannot await the change.
+          void handle()?.change(doc => (doc.key = "hello world!"))
         } else if (run == 1) {
           expect(doc()?.key).toBe("hello world!")
-          handle()?.change(doc => (doc.key = "friday night!"))
+          void handle()?.change(doc => (doc.key = "friday night!"))
         } else if (run == 2) {
           expect(doc()?.key).toBe("friday night!")
           done()
@@ -77,7 +78,7 @@ describe("useDocument", () => {
           expect(two()?.array).toEqual([1, 2, 3])
         } else if (run == 1) {
           expect(two()?.array).toEqual([1, 2, 3, 4])
-          handle()?.change(doc => doc.array.push(5))
+          void handle()?.change(doc => doc.array.push(5))
         } else if (run == 2) {
           expect(two()?.array).toEqual([1, 2, 3, 4, 5])
           done()
@@ -91,7 +92,7 @@ describe("useDocument", () => {
       createEffect((run: number = 0) => {
         if (run == 0) {
           expect(one()?.array).toEqual([1, 2, 3])
-          handle()?.change(doc => doc.array.push(4))
+          void handle()?.change(doc => doc.array.push(4))
         } else if (run == 1) {
           expect(one()?.array).toEqual([1, 2, 3, 4])
         } else if (run == 2) {
@@ -123,13 +124,13 @@ describe("useDocument", () => {
           setURL(first.url)
         } else if (run == 1) {
           expect(doc()?.key).toBe("value")
-          handle()?.change(doc => (doc.key = "hello world!"))
+          void handle()?.change(doc => (doc.key = "hello world!"))
         } else if (run == 2) {
           expect(doc()?.key).toBe("hello world!")
           setURL(second.url)
         } else if (run == 3) {
           expect(doc()?.key).toBe("value")
-          handle()?.change(doc => (doc.key = "friday night!"))
+          void handle()?.change(doc => (doc.key = "friday night!"))
         } else if (run == 4) {
           expect(doc()?.key).toBe("friday night!")
           done()
@@ -210,11 +211,11 @@ describe("useDocument", () => {
         )
       })
 
-      h2.change(doc => (doc.key = "document-2"))
+      await h2.change(doc => (doc.key = "document-2"))
       expect(result.getByTestId("key-stable").textContent).toBe("value")
       expect(result.getByTestId("key-changing").textContent).toBe("value")
 
-      h1.change(doc => (doc.key = "hello"))
+      await h1.change(doc => (doc.key = "hello"))
       await new Promise(resolve => setTimeout(resolve, 0))
 
       expect(result.getByTestId("key-stable").textContent).toBe("hello")
@@ -224,7 +225,7 @@ describe("useDocument", () => {
       await new Promise(resolve => setTimeout(resolve, 0))
       expect(result.getByTestId("key-stable").textContent).toBe("hello")
       expect(result.getByTestId("key-changing").textContent).toBe("document-2")
-      h2.change(doc => (doc.key = "world"))
+      await h2.change(doc => (doc.key = "world"))
 
       setChangingURL(u1)
       await new Promise(resolve => setTimeout(resolve, 0))
@@ -281,7 +282,9 @@ describe("useDocument", () => {
 
     const [doc, handle] = useDocument<ExampleDoc>(url, options)
 
-    testEffect(() => {
+    // No `done` callback, so this promise never settles: register the
+    // effect and move on.
+    void testEffect(() => {
       createEffect(() => {
         fn(doc()?.projects[1].title)
       })
@@ -290,17 +293,17 @@ describe("useDocument", () => {
       createEffect((run: number = 0) => {
         if (run == 0) {
           expect(doc()?.array[3]).toBeUndefined()
-          handle()?.change(doc => (doc.array[2] = 22))
-          handle()?.change(doc => (doc.key = "hello world!"))
-          handle()?.change(doc => (doc.array[1] = 11))
-          handle()?.change(doc => (doc.array[3] = 145))
+          void handle()?.change(doc => (doc.array[2] = 22))
+          void handle()?.change(doc => (doc.key = "hello world!"))
+          void handle()?.change(doc => (doc.array[1] = 11))
+          void handle()?.change(doc => (doc.array[3] = 145))
         } else if (run == 1) {
           expect(doc()?.array[3]).toBe(145)
-          handle()?.change(doc => (doc.projects[0].title = "hello world!"))
-          handle()?.change(
+          void handle()?.change(doc => (doc.projects[0].title = "hello world!"))
+          void handle()?.change(
             doc => (doc.projects[0].items[0].title = "hello world!")
           )
-          handle()?.change(doc => (doc.array[3] = 147))
+          void handle()?.change(doc => (doc.array[3] = 147))
         } else if (run == 2) {
           expect(doc()?.array[3]).toBe(147)
           done()
@@ -343,7 +346,7 @@ describe("useDocument", () => {
           expect(subHandle()?.url).toBe(subUrl)
           // NB: block body - returning a value from a scoped object change
           // would *replace* the whole sub-tree instead of mutating it.
-          subHandle()?.change(d => {
+          void subHandle()?.change(d => {
             d.title = "uno"
           })
         } else if (run == 1) {
@@ -365,7 +368,7 @@ describe("useDocument", () => {
         if (run == 0) {
           expect(doc()?.title).toBe("go shopping")
           // mutate through the root handle; the scoped projection updates
-          handle.change(d => (d.projects[0].items[0].title = "buy milk"))
+          void handle.change(d => (d.projects[0].items[0].title = "buy milk"))
         } else if (run == 1) {
           expect(doc()?.title).toBe("buy milk")
           done()
@@ -386,7 +389,7 @@ describe("useDocument", () => {
         if (run == 0) {
           expect(doc()?.hello).toBe("hedgehog")
           // Delete the matched element through the root handle.
-          handle.change(d => d.hellos.splice(1, 1))
+          void handle.change(d => d.hellos.splice(1, 1))
         } else if (run == 1) {
           // The scoped projection must react to the disappearance.
           expect(doc()?.hello).toBeUndefined()
@@ -401,7 +404,7 @@ describe("useDocument", () => {
     const { handle, options } = await setup()
     // heads at the initial value, then mutate the scoped sub-tree
     const headsAtOne = handle.heads()
-    handle.change(d => (d.projects[0].title = "two"))
+    await handle.change(d => (d.projects[0].title = "two"))
 
     // URL carries both a path suffix and fixed heads
     const pinnedSubUrl = handle.sub("projects", 0).view(headsAtOne).url

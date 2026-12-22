@@ -37,20 +37,26 @@ import { RepoContext } from "./useRepo.js"
 export interface RepoHooks<R extends Repo> {
   /** Provides `value` to these hooks, and to the package's own
    * ({@link RepoContext}). Only accepts a Repo of type `R`. */
-  RepoProvider(props: { value: R; children?: ReactNode }): ReactElement
+  RepoProvider(
+    this: void,
+    props: { value: R; children?: ReactNode }
+  ): ReactElement
   /** The provided Repo; throws outside a {@link RepoHooks.RepoProvider}. */
-  useRepo(): R
+  useRepo(this: void): R
   /** As the package's `useDocHandle`, typed for this Repo. */
   useDocHandle<T = unknown, D extends AnyDocType = AutomergeDocType, S = T>(
+    this: void,
     id: AnyDocumentId<SchemeOf<D>>,
     params: UseDocHandleSuspendingParams & DocTypeOption<D, S>
   ): HandleOf<R, S, KindOf<D>>
   useDocHandle<T = unknown, D extends AnyDocType = AutomergeDocType, S = T>(
+    this: void,
     id: AnyDocumentId<SchemeOf<D>> | undefined,
     params?: { suspense?: false } & DocTypeOption<D, S>
   ): HandleOf<R, S, KindOf<D>> | undefined
   /** As the package's `useDocHandles`, typed for this Repo. */
   useDocHandles<T = unknown, D extends AnyDocType = AutomergeDocType, S = T>(
+    this: void,
     ids: DocumentUrl<SchemeOf<D>>[],
     params?: UseDocHandlesParams & DocTypeOption<D, S>
   ): Map<DocumentUrl<SchemeOf<D>>, HandleOf<R, S, KindOf<D>> | undefined>

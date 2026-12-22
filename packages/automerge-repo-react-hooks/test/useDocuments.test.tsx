@@ -209,7 +209,7 @@ describe("useDocuments", () => {
 
     // Make a change - should not trigger update
     const callCount = onState.mock.calls.length
-    handleA.change(doc => (doc.foo = "Changed after unmount"))
+    await handleA.change(doc => (doc.foo = "Changed after unmount"))
     expect(onState.mock.calls.length).toBe(callCount)
   })
 
@@ -455,7 +455,7 @@ describe("useDocuments", () => {
 
       // Make a change while document is loading
       await act(async () => {
-        handleA.change(doc => (doc.counter = 1))
+        await handleA.change(doc => (doc.counter = 1))
       })
 
       // Should have latest state
