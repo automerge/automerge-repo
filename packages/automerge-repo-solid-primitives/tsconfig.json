@@ -1,12 +1,10 @@
 {
-  "extends": "../../tsconfig.base.json",
+  "extends": "../../tsconfig.lib.json",
   "compilerOptions": {
-    "noEmit": true
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "isolatedDeclarations": true
   },
-  "include": [],
-  "files": [],
-  "references": [
-    { "path": "./tsconfig.build.json" },
-    { "path": "./tsconfig.test.json" }
-  ]
+  "include": ["src/**/*.ts"],
+  "exclude": ["dist"]
 }
