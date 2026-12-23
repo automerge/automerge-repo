@@ -7,10 +7,7 @@
 // for some inlined packages.
 import { readFileSync, existsSync } from "node:fs"
 
-const BUNDLED = [
-  "packages/automerge-repo-react-hooks",
-  "packages/automerge-repo-solid-primitives",
-]
+const BUNDLED = ["packages/automerge-repo-react-hooks"]
 
 type SourceMap = { sources?: string[] }
 
