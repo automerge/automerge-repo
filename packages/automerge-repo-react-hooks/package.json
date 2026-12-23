@@ -12,10 +12,9 @@
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc",
     "test": "vitest run",
-    "watch": "vite build --watch",
-    "visualize": "VISUALIZE=true vite build"
+    "watch": "tsc --watch"
   },
   "dependencies": {
     "@automerge/automerge": "catalog:",
@@ -28,10 +27,8 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-error-boundary": "catalog:",
-    "rollup-plugin-visualizer": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vite-plugin-dts": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependencies": {
