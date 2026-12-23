@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "@automerge/automerge-repo-subduction": "workspace:*",
-    "fake-indexeddb": "6.2.5",
+    "fake-indexeddb": "6.2.9",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
