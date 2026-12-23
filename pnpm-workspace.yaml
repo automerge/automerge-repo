@@ -26,6 +26,7 @@ minimumReleaseAgeExclude:
 catalog:
   # Includes fragment checkpoint fixes; keep experimental API changes tested.
   "@automerge/automerge": ^3.6.0
+  # SUBDUCTION_REV in .github/workflows/tests.yaml must be the commit this was released from.
   "@automerge/subduction": 0.29.0-automerge-repo-niceties.3
   "@keyhive/keyhive": 0.11.0
   "@clack/prompts": ^1.7.0
