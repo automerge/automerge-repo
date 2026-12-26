@@ -152,6 +152,35 @@ export function useDocHandlesIn(
     }
   }, [suspense, idSet, repo, docType])
 
+  // A rejected find only means "unavailable for now": each missing document's
+  // query can still become ready when a record arrives, and nothing else would
+  // re-render this component to notice.
+  useEffect(() => {
+    if (suspense) return
+    const unsubscribes: (() => void)[] = []
+    for (const id of idSet.values()) {
+      if (handleMap.get(id)) continue
+      let query
+      try {
+        query = repo.query(id, { docType } as { docType: AnyDocType })
+      } catch (e) {
+        continue
+      }
+      unsubscribes.push(
+        query.subscribe(state => {
+          if (state.status !== "ready") return
+          const handle = state.handle as AnyHandle
+          setFound(prev => {
+            if (prev.repo !== repo || prev.docType !== docType) return prev
+            if (prev.map.get(id) === handle) return prev
+            return { repo, docType, map: new Map(prev.map).set(id, handle) }
+          })
+        })
+      )
+    }
+    return () => unsubscribes.forEach(unsubscribe => unsubscribe())
+  }, [suspense, idSet, repo, docType, handleMap])
+
   // If any promises are pending, suspend with Promise.all
   // Note that this behaviour is different from the synchronous
   // form where we get gradual load-in of child documents.
