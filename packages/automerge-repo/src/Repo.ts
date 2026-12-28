@@ -61,7 +61,7 @@ import type {
   RepoId,
 } from "./types.js"
 
-const BACKEND = "pass a backend that owns storage and sync instead"
+const BACKEND = "backends own storage and sync"
 const POLICY = "configure sync policy on the backend instead"
 const DROPPED = "it has no replacement"
 /** v2 Repo options, each with what replaces it. */
