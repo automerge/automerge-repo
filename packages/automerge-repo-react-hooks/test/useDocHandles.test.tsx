@@ -25,18 +25,6 @@ describe("useDocHandles", () => {
     >()
   }
 
-  /** Resolves when `onHandles` is given a map holding a handle for `url`. */
-  function handlesWith(
-    onHandles: ReturnType<typeof mockOnHandles>,
-    url: AutomergeUrl
-  ) {
-    return new Promise<void>(resolve =>
-      onHandles.mockImplementation(map => {
-        if (map.get(url)) resolve()
-      })
-    )
-  }
-
   describe("suspense", () => {
     const Component = ({
       urls,
@@ -100,10 +88,11 @@ describe("useDocHandles", () => {
       expect(result1?.size).toBe(1)
       expect(result1?.get(handleA.url)?.url).toEqual(handleA.url)
 
-      const updated = handlesWith(onHandles, handleB.url)
       rerender(<Component urls={[handleB.url]} onHandles={onHandles} />)
 
-      await waitFor(() => updated)
+      await waitFor(() =>
+        expect(onHandles.mock.lastCall?.at(0)?.get(handleB.url)).toBe(handleB)
+      )
 
       const result2 = onHandles.mock.lastCall?.at(0)
       expect(result2?.size).toBe(1)
@@ -338,9 +327,10 @@ describe("useDocHandles", () => {
       expect(result1?.get(handleA.url)?.url).toEqual(handleA.url)
 
       // Change URL
-      const updated = handlesWith(onHandles, handleB.url)
       rerender(<Component urls={[handleB.url]} onHandles={onHandles} />)
-      await waitFor(() => updated)
+      await waitFor(() =>
+        expect(onHandles.mock.lastCall?.at(0)?.get(handleB.url)).toBe(handleB)
+      )
 
       const result2 = onHandles.mock.lastCall?.at(0)
       expect(result2?.size).toBe(1)
