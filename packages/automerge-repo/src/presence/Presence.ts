@@ -91,6 +91,15 @@ export class Presence<
       const source = { senderId, originId }
 
       if (!this.#peers.has(source)) {
+        // A partial update can't restore channels we pruned. The sender may
+        // still know us, so explicitly ask for its snapshot in our hello.
+        this.#announce(message.type === "update")
+      } else if (
+        message.type === "snapshot" &&
+        message.requestSnapshot === true &&
+        this.#hellos.length === 0
+      ) {
+        // One pending announcement answers all requests. Never echo the flag.
         this.#announce()
       }
 
@@ -203,19 +212,21 @@ export class Presence<
     this.#running = false
   }
 
-  #announce() {
-    // Broadcast our current state whenever we see new peers
+  #announce(requestSnapshot = false) {
     // TODO: We currently need to wait for the peer to be ready, but waiting
     // some arbitrary amount of time is brittle
     const helloId = setTimeout(() => {
-      this.#broadcastLocalState()
+      this.#broadcastLocalState(requestSnapshot)
       this.#hellos = this.#hellos.filter(id => id !== helloId)
     }, 500)
     this.#hellos.push(helloId)
   }
 
-  #broadcastLocalState() {
-    this.#doBroadcast("snapshot", { state: this.#localState })
+  #broadcastLocalState(requestSnapshot = false) {
+    this.#doBroadcast("snapshot", {
+      state: this.#localState,
+      ...(requestSnapshot && { requestSnapshot }),
+    })
     this.#resetHeartbeats()
   }
 

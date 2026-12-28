@@ -16,7 +16,7 @@ import type { DocHandle } from "../src/types/DocHandle.js"
 import type { PeerId, RepoId } from "../src/types.js"
 import { EphemeralHub, type HubExtensions } from "./helpers/ephemeralHub.js"
 
-type PresenceState = { position: number }
+type PresenceState = { position: number; user?: string }
 
 let hub: EphemeralHub
 const repos: Repo<HubExtensions>[] = []
@@ -192,6 +192,70 @@ describe("Presence", () => {
   })
 
   describe("broadcast", () => {
+    it("recovers missing channels after one peer forgets the other", async () => {
+      const { alice, bob } = await setup({ alice: "alice", bob: "bob" })
+      vi.useFakeTimers()
+      const config = { heartbeatMs: 250, peerTtlMs: 1000 }
+      alice.presence.start({
+        initialState: { position: 1, user: "Alice" },
+        ...config,
+      })
+      bob.presence.start({ initialState: { position: 2 }, ...config })
+      // Let the initial announcements finish before interrupting delivery.
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(states(bob.presence)[0].value).toEqual(
+        alice.presence.getLocalState()
+      )
+
+      hub.drop = message => message.originId === "alice"
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(states(bob.presence)).toEqual([])
+      expect(positions(alice.presence)).toEqual({ bob: 2 })
+
+      hub.drop = () => false
+      const snapshots = vi.fn()
+      bob.presence.on("snapshot", snapshots)
+      alice.presence.broadcast("position", 3)
+      alice.presence.broadcast("position", 4)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(states(bob.presence)[0].value).toEqual({
+        position: 4,
+        user: "Alice",
+      })
+      expect(snapshots).toHaveBeenCalledOnce()
+
+      // Normal cursor movement should only send the changed channel.
+      alice.presence.broadcast("position", 5)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(positions(bob.presence)).toEqual({ alice: 5 })
+      expect(snapshots).toHaveBeenCalledOnce()
+    })
+
+    it("answers overlapping snapshot requests once without starting a loop", async () => {
+      const { alice, bob } = await setup({ alice: "alice", bob: "bob" })
+      vi.useFakeTimers()
+      alice.presence.start({ initialState: { position: 1 } })
+      bob.presence.start({ initialState: { position: 2 } })
+      await vi.advanceTimersByTimeAsync(2000)
+
+      const replies = vi.fn()
+      bob.presence.on("snapshot", replies)
+      const request = {
+        __presence: {
+          type: "snapshot",
+          state: { position: 2 },
+          requestSnapshot: true,
+        },
+      }
+      bob.handle.broadcast(request)
+      bob.handle.broadcast(request)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(replies).toHaveBeenCalledOnce()
+      expect(replies).toHaveBeenCalledWith(
+        expect.objectContaining({ state: { position: 1 } })
+      )
+    })
+
     it("sends updates to peers", async () => {
       const { alice, bob } = await setup({ alice: "alice", bob: "bob" })
       alice.presence.start({ initialState: { position: 123 } })
