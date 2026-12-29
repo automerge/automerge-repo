@@ -396,7 +396,8 @@ describe("backend-driven Repo", () => {
     // Hashes are random: keep going until some commit is a fragment boundary.
     const fragmented = () =>
       A.getFragmentMetadata(fork).some(meta => meta.level > 0)
-    while (count < 1200 || !fragmented())
+    // Scanning is slow while there is no boundary, so only check occasionally.
+    while (count < 1200 || count % 100 !== 0 || !fragmented())
       fork = A.change(fork, { time: 0 }, doc => {
         doc.count = ++count
       })
