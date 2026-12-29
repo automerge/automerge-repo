@@ -1,9 +1,14 @@
-import { Repo, type AutomergeUrl } from "@automerge/automerge-repo"
+import {
+  Repo,
+  type AutomergeUrl,
+  type DocHandle,
+} from "@automerge/automerge-repo"
 import { render, renderHook, testEffect } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import { RepoContext } from "../src/context.js"
 import {
   createEffect,
+  createRoot,
   createSignal,
   type Accessor,
   type ParentComponent,
@@ -183,6 +188,20 @@ describe("useDocument", () => {
     const [stableURL] = createSignal(u1)
     const [changingURL, setChangingURL] = createSignal(u1)
 
+    let changingHandle!: Accessor<DocHandle<ExampleDoc> | undefined>
+    // Resolves once the changing URL's find has given its handle.
+    const opened = (handle: DocHandle<ExampleDoc>) =>
+      new Promise<void>(resolve =>
+        createRoot(dispose =>
+          createEffect(() => {
+            if (changingHandle() === handle) {
+              dispose()
+              resolve()
+            }
+          })
+        )
+      )
+
     await testEffect(async done => {
       const result = render(() => {
         function Component(props: {
@@ -191,9 +210,10 @@ describe("useDocument", () => {
         }) {
           const [stableDoc] = useDocument<ExampleDoc>(() => props.stableURL())
 
-          const [changingDoc] = useDocument<ExampleDoc>(() =>
+          const [changingDoc, handle] = useDocument<ExampleDoc>(() =>
             props.changingURL()
           )
+          changingHandle = handle
 
           return (
             <>
@@ -210,29 +230,28 @@ describe("useDocument", () => {
         )
       })
 
-      h2.change(doc => (doc.key = "document-2"))
+      await h2.change(doc => (doc.key = "document-2"))
       expect(result.getByTestId("key-stable").textContent).toBe("value")
       expect(result.getByTestId("key-changing").textContent).toBe("value")
 
-      h1.change(doc => (doc.key = "hello"))
-      await new Promise(resolve => setTimeout(resolve, 0))
+      await h1.change(doc => (doc.key = "hello"))
 
       expect(result.getByTestId("key-stable").textContent).toBe("hello")
       expect(result.getByTestId("key-changing").textContent).toBe("hello")
 
       setChangingURL(u2)
-      await new Promise(resolve => setTimeout(resolve, 0))
+      await opened(h2)
       expect(result.getByTestId("key-stable").textContent).toBe("hello")
       expect(result.getByTestId("key-changing").textContent).toBe("document-2")
-      h2.change(doc => (doc.key = "world"))
+      await h2.change(doc => (doc.key = "world"))
 
       setChangingURL(u1)
-      await new Promise(resolve => setTimeout(resolve, 0))
+      await opened(h1)
       expect(result.getByTestId("key-stable").textContent).toBe("hello")
       expect(result.getByTestId("key-changing").textContent).toBe("hello")
 
       setChangingURL(u2)
-      await new Promise(resolve => setTimeout(resolve, 0))
+      await opened(h2)
 
       expect(result.getByTestId("key-stable").textContent).toBe("hello")
       expect(result.getByTestId("key-changing").textContent).toBe("world")
@@ -246,8 +265,9 @@ describe("useDocument", () => {
 
     const slowHandle = await repo.create({ im: "slow" })
     const originalFind = repo.find.bind(repo)
+    const lookup = Promise.withResolvers<void>()
     repo.find = vi.fn().mockImplementation(async (...args) => {
-      await new Promise(resolve => setTimeout(resolve, 100))
+      await lookup.promise
       // @ts-expect-error i'm ok i promise
       return await originalFind(...args)
     })
@@ -260,6 +280,7 @@ describe("useDocument", () => {
       createEffect((run: number = 0) => {
         if (run == 0) {
           expect(doc()?.im).toBe(undefined)
+          lookup.resolve()
         } else if (run == 1) {
           expect(doc()?.im).toBe("slow")
           done()

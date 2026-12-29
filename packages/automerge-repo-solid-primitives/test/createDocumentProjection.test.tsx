@@ -304,8 +304,9 @@ describe("createDocumentProjection", () => {
     const slowHandle = await repo.create({ im: "slow" })
 
     const originalFind = repo.find.bind(repo)
+    const lookup = Promise.withResolvers<void>()
     repo.find = vi.fn().mockImplementation(async (...args) => {
-      await new Promise(resolve => setTimeout(resolve, 900))
+      await lookup.promise
       // @ts-expect-error this is ok
       return originalFind(...args)
     })
@@ -313,11 +314,15 @@ describe("createDocumentProjection", () => {
     await testEffect(done => {
       const handle = useDocHandle<{ im: "slow" }>(() => slowHandle.url, {
         repo,
+        "~skipInitialValue": true,
       })
       const doc = createDocumentProjection(handle)
 
       createEffect((run: number = 0) => {
         if (run == 0) {
+          expect(doc()?.im).toBe(undefined)
+          lookup.resolve()
+        } else if (run == 1) {
           expect(doc()?.im).toBe("slow")
           done()
         }
