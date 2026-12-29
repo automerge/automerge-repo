@@ -192,11 +192,10 @@ describe("KeyhiveBackend content refs", () => {
       }
     )
     const repo = new Repo({ backend: writer.backend })
-    const handle = await repo.create<{ n: number }>({ n: 0 })
+    const handle = await repo.create<Note & { n: number }>({ text: "", n: 0 })
+    const id = sedimentreeId(parseAutomergeUrl(handle.url).binaryDocumentId)
     const head = () => decodeHeads(handle.heads())[0]
     while (!isBoundary(commitId(head()))) handle.change(doc => void doc.n++)
-    await repo.flush()
-    handle.change(doc => void doc.n++)
     await repo.flush()
 
     const commits = new Set(
@@ -204,8 +203,12 @@ describe("KeyhiveBackend content refs", () => {
     )
     const fragments = calls.filter(c => !commits.has(c.ref))
     expect(fragments).toHaveLength(1)
-    const child = calls.find(c => c.ref === head())
-    expect(child?.preds).toEqual([fragments[0].ref])
+
+    // An edit through the handle could be a boundary, stored as a fragment.
+    const child = await unseenCommit(writer, handle.fullDoc())
+    await writer.backend.store(id, [child])
+    const write = calls.find(c => c.ref === child.id)
+    expect(write?.preds).toEqual([fragments[0].ref])
     await repo.shutdown()
   })
 
