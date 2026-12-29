@@ -21,7 +21,7 @@ import {
   connectBackends,
   type TestSigner,
 } from "./transport.js"
-import { nodeOf, waitForIdle } from "./native.js"
+import { nodeOf, optionsOf, waitForIdle } from "./native.js"
 
 const tree = sedimentreeId("ab".repeat(16) + "00".repeat(16))
 const somePeer = "cd".repeat(32)
@@ -397,6 +397,13 @@ describe("real local Subduction", () => {
     const store = vi.spyOn(nodeOf(backend), "add")
     await backend.store(tree, [record(1), record(2, [1])])
     expect(store.mock.calls[0][2]).toEqual({ sync: "forward" })
+  })
+
+  it("passes maxResidentTrees to Subduction, which validates it", () => {
+    expect(() => create({ maxResidentTrees: -1 })).toThrow(TypeError)
+    expect(() => create({ maxResidentTrees: 1.5 })).toThrow(TypeError)
+    expect(optionsOf(create({ maxResidentTrees: 8 })).maxResidentTrees).toBe(8)
+    expect(optionsOf(create()).maxResidentTrees).toBeUndefined()
   })
 
   it("stores a single commit as one forwarding batch", async () => {
