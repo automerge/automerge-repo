@@ -277,12 +277,11 @@ describe("createDocumentProjection", () => {
       })
     })
 
-    return testEffect(async done => {
+    return testEffect(done => {
       h2.change(doc => (doc.key = "document-2"))
       expect(result()).toEqual(["value", "value"])
 
       h1.change(doc => (doc.key = "hello"))
-      await new Promise(resolve => setTimeout(resolve, 0))
       expect(result()).toEqual(["hello", "hello"])
 
       setChangingHandle(() => h2)
@@ -293,7 +292,6 @@ describe("createDocumentProjection", () => {
 
       setChangingHandle(h2)
       h2.change(doc => (doc.key = "world"))
-      await new Promise(resolve => setTimeout(resolve, 0))
       expect(result()).toEqual(["hello", "world"])
       done()
     })
@@ -304,8 +302,9 @@ describe("createDocumentProjection", () => {
     const slowHandle = await repo.create({ im: "slow" })
 
     const originalFind = repo.find.bind(repo)
+    const lookup = Promise.withResolvers<void>()
     repo.find = vi.fn().mockImplementation(async (...args) => {
-      await new Promise(resolve => setTimeout(resolve, 900))
+      await lookup.promise
       // @ts-expect-error this is ok
       return originalFind(...args)
     })
@@ -313,11 +312,15 @@ describe("createDocumentProjection", () => {
     await testEffect(done => {
       const handle = useDocHandle<{ im: "slow" }>(() => slowHandle.url, {
         repo,
+        "~skipInitialValue": true,
       })
       const doc = createDocumentProjection(handle)
 
       createEffect((run: number = 0) => {
         if (run == 0) {
+          expect(doc()?.im).toBe(undefined)
+          lookup.resolve()
+        } else if (run == 1) {
           expect(doc()?.im).toBe("slow")
           done()
         }

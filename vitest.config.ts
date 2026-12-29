@@ -25,7 +25,7 @@ export default defineConfig({
       },
     ],
     globals: true,
-    setupFiles: [path.join(__dirname, "./testSetup.ts")],
+    setupFiles: [path.join(import.meta.dirname, "./testSetup.ts")],
 
     // This should _not_ be jsdom, because the jsdom polyfill breaks various
     // instanceof tests when going back and forth from wasm-bindgen

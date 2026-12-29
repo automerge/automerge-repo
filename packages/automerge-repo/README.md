@@ -85,6 +85,8 @@ Probably the most important things here are:
 | `sharePolicy`, `shareConfig`, `denylist`              | Backend option; see [Sync policy](../automerge-repo-subduction/README.md#sync-policy)                                               |
 | `RepoConfig.peerId`, `repo.peerId`                    | `RepoConfig.id`, `repo.id` (a `RepoId`)                                                                                             |
 | `repo.peers`, `StorageId`                             | Removed                                                                                                                             |
+| `isEphemeral`, `saveDebounceRate`, `idFactory`        | Removed                                                                                                                             |
+| `enableRemoteHeadsGossiping`                          | Removed                                                                                                                             |
 | `create()`, `import()`, `clone()` return `DocHandle`  | Return `Promise<DocHandle>`                                                                                                         |
 | `handle.change()` returns `void`                      | Returns `Promise<void>`, resolving once the edit is stored                                                                          |
 | `repo.delete()` returns `void`                        | Returns `Promise<void>`                                                                                                             |

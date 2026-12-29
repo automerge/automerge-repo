@@ -21,7 +21,7 @@ import {
   connectBackends,
   type TestSigner,
 } from "./transport.js"
-import { nodeOf, waitForIdle } from "./native.js"
+import { nodeOf, optionsOf, waitForIdle } from "./native.js"
 
 const tree = sedimentreeId("ab".repeat(16) + "00".repeat(16))
 const somePeer = "cd".repeat(32)
@@ -397,6 +397,13 @@ describe("real local Subduction", () => {
     const store = vi.spyOn(nodeOf(backend), "add")
     await backend.store(tree, [record(1), record(2, [1])])
     expect(store.mock.calls[0][2]).toEqual({ sync: "forward" })
+  })
+
+  it("passes maxResidentTrees to Subduction, which validates it", () => {
+    expect(() => create({ maxResidentTrees: -1 })).toThrow(TypeError)
+    expect(() => create({ maxResidentTrees: 1.5 })).toThrow(TypeError)
+    expect(optionsOf(create({ maxResidentTrees: 8 })).maxResidentTrees).toBe(8)
+    expect(optionsOf(create()).maxResidentTrees).toBeUndefined()
   })
 
   it("stores a single commit as one forwarding batch", async () => {
@@ -907,6 +914,14 @@ describe("real local Subduction", () => {
     // Native recovers by rescanning: nothing of the failed batch surfaces.
     expect((await initial(backend.open(tree))).records).toEqual([])
     storage.beforeSave = undefined
+    // The observer's next records are a later, unrelated store.
+    const unrelated = record(20)
+    await backend.store(tree, [unrelated])
+    expect(await next(iterator)).toMatchObject({
+      type: "records",
+      phase: "live",
+      records: [unrelated],
+    })
     const save = vi.spyOn(storage, "saveBatch")
     await backend.store(tree, records)
     // Stage the records in one batch before publishing the registration.
@@ -919,7 +934,10 @@ describe("real local Subduction", () => {
       savedKeys(save).filter(key => key.includes("/commits/"))
     ).toHaveLength(20)
     const reloaded = await initial(backend.open(tree))
-    expect(reloaded.records).toEqual(records)
+    expect(reloaded.records).toHaveLength(11)
+    expect(reloaded.records).toEqual(
+      expect.arrayContaining([unrelated, ...records])
+    )
   })
 
   it("stores with constant storage work and no history rereads after the initial scan", async () => {
@@ -1374,6 +1392,26 @@ describe("real local Subduction", () => {
       new Error("native close failed")
     )
     await expect(backend.close()).rejects.toThrow("Backend close failed")
+    expect(storage.closeCount).toBe(1)
+  })
+
+  it("settles close and closes storage when native close throws", async () => {
+    const backend = create()
+    const native = nodeOf(backend)
+    const realClose = native.close.bind(native)
+    const failure = new Error("native close threw")
+    vi.spyOn(native, "close").mockImplementationOnce(() => {
+      void realClose().catch(() => {})
+      throw failure
+    })
+    const freed = vi.spyOn(native, "free")
+
+    const closing = backend.close()
+    const rejection = await closing.catch(error => error)
+    expect(rejection).toBeInstanceOf(AggregateError)
+    expect(rejection.errors).toEqual([failure])
+    expect(backend.close()).toBe(closing)
+    expect(freed).toHaveBeenCalledOnce()
     expect(storage.closeCount).toBe(1)
   })
 

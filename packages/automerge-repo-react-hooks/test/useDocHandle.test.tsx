@@ -17,7 +17,6 @@ import {
   setupDelayedRepo,
   setupLongUrl,
   setupSharedDoc,
-  pause,
 } from "./testSetup"
 
 describe("useDocHandle", () => {
@@ -375,7 +374,7 @@ describe("useDocHandle", () => {
     })
 
     it("does not re-render unnecessarily when the handle does not change", async () => {
-      const { wrapper, handleA } = await setup()
+      const { wrapper, handleA, repo } = await setup()
       const onHandle = vi.fn()
 
       const NonSuspenseComponent = ({
@@ -395,12 +394,15 @@ describe("useDocHandle", () => {
         <NonSuspenseComponent url={handleA.url} onHandle={onHandle} />,
         { wrapper }
       )
-      await act(pause) // allow time for extra re-renders
+      const [lookup] = vi.mocked(repo.find).mock.results
+      await act(() => lookup.value) // allow time for extra re-renders
       expect(onHandle).toHaveBeenCalledTimes(1)
 
       // On explicit second render with no changes, we should render once more
       rerender(<NonSuspenseComponent url={handleA.url} onHandle={onHandle} />)
-      await act(pause) // allow time for extra re-renders
+      // It starts no lookup, and the first one's result re-renders nothing.
+      expect(repo.find).toHaveBeenCalledTimes(1)
+      await act(() => lookup.value) // allow time for extra re-renders
       expect(onHandle).toHaveBeenCalledTimes(2)
     })
   })

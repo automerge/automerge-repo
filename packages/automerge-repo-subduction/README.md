@@ -58,8 +58,53 @@ Pass `backend` to `new Repo({ backend })`; see the
   `initializeWasm` (or `initializeBase64Wasm`).
 - The backend starts the adapters in `network` at construction. `close()` removes all remaining adapters, including ones added later.
 - The in-memory signer and `MemoryStorageAdapter` do not survive restart. Inject a
-  persistent signer if peer identity must.
+  persistent signer if peer identity must. See
+  [Persistent identity](#persistent-identity).
 - `repo.shutdown()` closes the backend, and `backend.close()` closes its storage adapter (if the adapter has `close()`) once accepted writes have settled. Storage close failures make `backend.close()` reject.
+
+## Persistent identity
+
+`backend.peerId` comes from the signer. The default signer is new on each start,
+so the peer ID changes on every restart, and clients that pinned it (such as the
+[WebSocket client](../automerge-repo-subduction-network-websocket/README.md))
+reject the reconnect. Pass a signer built from a stored key to keep the ID.
+
+On Node.js, keep a 32-byte seed in a private file and pass it to
+`createMemorySigner`. The file is the secret key.
+
+```ts
+import { readFile, writeFile } from "node:fs/promises"
+import { SubductionBackend } from "@automerge/automerge-repo-subduction"
+import { Subduction } from "@automerge/automerge-repo-subduction/slim"
+
+async function loadOrCreateSeed(path: string): Promise<Uint8Array> {
+  try {
+    return new Uint8Array(await readFile(path))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    const seed = crypto.getRandomValues(new Uint8Array(32))
+    await writeFile(path, seed, { flag: "wx", mode: 0o600 })
+    return seed
+  }
+}
+
+const signer = Subduction.createMemorySigner(
+  await loadOrCreateSeed("./signing-key")
+)
+const backend = new SubductionBackend({ storage, signer })
+```
+
+In browsers, `createWebCryptoSigner()` creates a key on first use and keeps it in
+the origin's IndexedDB (database `subduction-signer`), so later page loads get the
+same peer ID until site data is cleared:
+
+```ts
+const signer = await Subduction.createWebCryptoSigner()
+const backend = new SubductionBackend({ storage, signer })
+```
+
+Importing `Subduction` from `/slim` alongside the default entrypoint uses the
+same WASM instance, so no separate `@automerge/subduction` dependency is needed.
 
 ## Browsers
 
