@@ -1193,14 +1193,18 @@ describe("Ref", () => {
       ref.on("change", () => {
         callCount++
       })
+      let docChanges = 0
+      handle.on("change", () => {
+        docChanges++
+      })
 
       // Change unrelated value
       handle.change(d => {
         d.other = "changed"
       })
 
-      // Wait a bit and verify callback wasn't called
-      await new Promise(resolve => setTimeout(resolve, 50))
+      // Verify callback wasn't called
+      expect(docChanges).toBe(1)
       expect(callCount).toBe(0)
     })
 
@@ -1236,13 +1240,17 @@ describe("Ref", () => {
       nameRef.on("change", () => {
         callCount++
       })
+      let docChanges = 0
+      handle.on("change", () => {
+        docChanges++
+      })
 
       // Change sibling property
       handle.change(d => {
         d.user.profile.age = 31
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(docChanges).toBe(1)
       expect(callCount).toBe(0)
     })
 
@@ -1364,14 +1372,15 @@ describe("Ref", () => {
         callCount++
       }
       ref.on("change", callback)
+      let docChanges = 0
+      handle.on("change", () => {
+        docChanges++
+      })
 
       // Make one change
       handle.change(d => {
         d.counter = 1
       })
-
-      // Wait for the change to propagate
-      await new Promise(resolve => setTimeout(resolve, 10))
 
       // Unsubscribe
       ref.off("change", callback)
@@ -1382,7 +1391,7 @@ describe("Ref", () => {
       })
 
       // Verify only the first change was detected
-      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(docChanges).toBe(2)
       expect(callCount).toBe(1)
     })
 
@@ -1453,7 +1462,6 @@ describe("Ref", () => {
         d.user.name = "Bob"
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(1)
     })
 
@@ -1482,7 +1490,6 @@ describe("Ref", () => {
         d.user.profile.personal.contact.email = "bob@example.com"
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(1)
     })
 
@@ -1500,13 +1507,17 @@ describe("Ref", () => {
       settingsRef.on("change", () => {
         callCount++
       })
+      let docChanges = 0
+      handle.on("change", () => {
+        docChanges++
+      })
 
       // Change sibling property
       handle.change(d => {
         d.data.preferences.lang = "fr"
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(docChanges).toBe(1)
       expect(callCount).toBe(0)
     })
 
@@ -1527,7 +1538,6 @@ describe("Ref", () => {
         d.user.profile = { name: "Bob" }
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(1)
     })
 
@@ -1550,7 +1560,6 @@ describe("Ref", () => {
         d.user.email = "bob@example.com"
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
       // Should fire once per change batch
       expect(callCount).toBe(1)
     })
@@ -1567,34 +1576,36 @@ describe("Ref", () => {
       themeRef.on("change", () => {
         callCount++
       })
+      let docChanges = 0
+      handle.on("change", () => {
+        docChanges++
+      })
 
       // Make several changes, only some affect the ref
       handle.change(d => {
         d.config.theme = "dark" // Should fire
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(1)
 
       handle.change(d => {
         d.other = "changed" // Should NOT fire
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(docChanges).toBe(2)
       expect(callCount).toBe(1) // Still 1
 
       handle.change(d => {
         d.config.lang = "fr" // Should NOT fire (sibling)
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(docChanges).toBe(3)
       expect(callCount).toBe(1) // Still 1
 
       handle.change(d => {
         d.config.theme = "blue" // Should fire
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(2) // Now 2
     })
 
@@ -1621,7 +1632,6 @@ describe("Ref", () => {
         d.data.items[0].name = "AA"
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(1)
     })
 
@@ -1637,13 +1647,17 @@ describe("Ref", () => {
       todosRef.on("change", () => {
         callCount++
       })
+      let docChanges = 0
+      handle.on("change", () => {
+        docChanges++
+      })
 
       // Change unrelated array
       handle.change(d => {
         d.notes[0].content = "XX"
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(docChanges).toBe(1)
       expect(callCount).toBe(0)
     })
 
@@ -1664,7 +1678,6 @@ describe("Ref", () => {
         d.config.fontSize = 14
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(1)
     })
 
@@ -1685,7 +1698,6 @@ describe("Ref", () => {
         delete d.user.temp
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(1)
     })
 
@@ -1704,13 +1716,16 @@ describe("Ref", () => {
       itemRef.on("change", () => {
         callCount++
       })
+      let docChanges = 0
+      handle.on("change", () => {
+        docChanges++
+      })
 
       // Change property in the referenced item
       handle.change(d => {
         d.items[0].value = 100
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(1)
 
       // Change different item (should NOT fire)
@@ -1718,7 +1733,7 @@ describe("Ref", () => {
         d.items[1].value = 200
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(docChanges).toBe(2)
       expect(callCount).toBe(1) // Still 1
     })
 
@@ -1742,13 +1757,16 @@ describe("Ref", () => {
       columnRef.on("change", () => {
         callCount++
       })
+      let docChanges = 0
+      handle.on("change", () => {
+        docChanges++
+      })
 
       // Change the referenced column
       handle.change(d => {
         d.boards[0].columns[1].count = 4
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(1)
 
       // Change different column (should NOT fire)
@@ -1756,7 +1774,7 @@ describe("Ref", () => {
         d.boards[0].columns[0].count = 6
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(docChanges).toBe(2)
       expect(callCount).toBe(1) // Still 1
 
       // Replace the entire columns array (parent, should fire)
@@ -1767,7 +1785,6 @@ describe("Ref", () => {
         ]
       })
 
-      await new Promise(resolve => setTimeout(resolve, 50))
       expect(callCount).toBe(2) // Now 2
     })
   })
