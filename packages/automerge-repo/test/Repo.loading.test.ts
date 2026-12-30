@@ -737,7 +737,12 @@ describe("Repo loading", () => {
       await session.push(remoteHeads("a", stale))
       await session.push(remoteHeads("a", latest))
       await session.push(remoteHeads("b", other))
-      await scan(session, A.getAllChanges(A.from({ count: 1 })))
+      // Avoid a chunk boundary by fixing the time and actor (like in the sync-policy fixture)
+      // to prevent starting compaction timers that would fail the assertion below
+      const doc = A.change(A.init<Doc>({ actor: "aabbcc" }), { time: 0 }, d => {
+        d.count = 1
+      })
+      await scan(session, A.getAllChanges(doc))
       const handle = await r.find<Doc>(id)
       const listener = vi.fn()
       handle.on("remote-heads", listener)
