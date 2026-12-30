@@ -157,6 +157,66 @@ describe("content that arrives before its key", () => {
     expect(tried() - before).toBeLessThan(waiting / 2)
   }, 40000)
 
+  it("does not read from Subduction once closed during a retry", async () => {
+    const peers = await sharedPeers(true)
+    cleanup.push(peers.stop)
+    readerWithoutKeys(peers.bob.keyhive)
+    const id = sedimentreeId(
+      parseAutomergeUrl(peers.handle.url).binaryDocumentId
+    )
+    const session = peers.bob.backend.open(id)
+    const edits = 3
+    for (let i = 0; i < edits; i++) {
+      peers.handle.change(doc => {
+        doc.text = `edit ${i}`
+      })
+      await peers.aliceRepo.flush()
+    }
+    await vi.waitFor(() => expect(peers.bobPending()).toBeGreaterThan(edits))
+
+    // The first read of the retry waits for `release`, and reads after the
+    // engine is freed are recorded instead of made.
+    const engine = peers.bob.inner.subduction
+    const reading = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const afterClose: string[] = []
+    let holding = true
+    let closed = false
+    const getCommits = engine.getCommits.bind(engine)
+    vi.spyOn(engine, "getCommits").mockImplementation(async id => {
+      if (closed) {
+        afterClose.push("getCommits")
+        return undefined
+      }
+      if (!holding) return getCommits(id)
+      holding = false
+      reading.resolve()
+      await release.promise
+      return undefined
+    })
+    const getBlob = engine.getBlob.bind(engine)
+    vi.spyOn(engine, "getBlob").mockImplementation(async (id, digest) => {
+      if (!closed) return getBlob(id, digest)
+      afterClose.push("getBlob")
+      return undefined
+    })
+    // A keyhive change for bob that gives him no key for the document.
+    await groupWith(
+      peers.alice.backend.keyhive(),
+      await peers.bob.backend.keyhive().getExistingContactCard(),
+      Power.read()
+    )
+    peers.sync()
+    await reading.promise
+
+    await peers.bobRepo.shutdown()
+    closed = true
+    release.resolve()
+    // The session's events end after the retry batch in flight.
+    for await (const _ of session.events);
+    expect(afterClose).toEqual([])
+  }, 15000)
+
   it("never lets a non-member over a direct link read the document", async () => {
     const peers = await sharedPeers()
     cleanup.push(peers.stop)
