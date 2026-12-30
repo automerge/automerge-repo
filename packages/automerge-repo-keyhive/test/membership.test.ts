@@ -2,8 +2,11 @@ import * as A from "@automerge/automerge"
 import {
   Repo,
   decodeHeads,
+  encodeHeads,
   parseAutomergeUrl,
   type AutomergeUrl,
+  type DocHandle,
+  type UrlHeads,
 } from "@automerge/automerge-repo"
 import {
   ChangeId,
@@ -61,6 +64,32 @@ function retainedHeads(keyhive: Keyhive, url: AutomergeUrl): string[] {
     return revocations
   })
   return heads
+}
+
+/**
+ * `handle.changeAt` but avoiding a fragment boundary to work around this
+ * Automerge issue: https://github.com/automerge/automerge/issues/1862
+ */
+async function nonBoundaryChangeAt<T>(
+  handle: DocHandle<T>,
+  heads: UrlHeads,
+  edit: A.ChangeFn<T>
+) {
+  const doc = handle.fullDoc() as A.Doc<T>
+  const same = { actor: A.getActorId(doc), author: A.getAuthor(doc)! }
+  let time = 0
+  let head
+  do {
+    time++
+    // The same actor and time give the clone's change the same hash.
+    const clone = A.clone(doc, same)
+    const { newHeads } = A.changeAt(clone, decodeHeads(heads), { time }, edit)
+    if (!newHeads) throw new Error("The edit must change the document")
+    head = newHeads[0]
+  } while (isBoundary(commitId(head)))
+  expect(await handle.changeAt(heads, edit, { time })).toEqual(
+    encodeHeads([head])
+  )
 }
 
 describe("document membership through DocKeyhive", () => {
@@ -326,7 +355,7 @@ describe("document membership through DocKeyhive", () => {
       () => expect(atCarol.doc().n).toBe(handle.doc().n),
       options
     )
-    await atCarol.changeAt(early, doc => {
+    await nonBoundaryChangeAt(atCarol, early, doc => {
       doc.text = "at an early head"
     })
     await vi.waitFor(
