@@ -3,7 +3,13 @@ import { next as A } from "@automerge/automerge"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Repo } from "../src/Repo.js"
 import { defineDocType } from "../src/DocType.js"
-import { MemoryBackend, type SedimentreeId } from "../src/sedimentree/index.js"
+import {
+  MemoryBackend,
+  commitId,
+  isBoundary,
+  type SedimentreeId,
+} from "../src/sedimentree/index.js"
+import { decodeHeads } from "../src/index.js"
 import { gcounter } from "./doctypes/gcounter/gcounter.js"
 
 function signingBackend() {
@@ -224,6 +230,25 @@ describe("document signing", () => {
     expect(A.signingRequests(handle.fullDoc())).toHaveLength(1)
     await expect(repo.flush()).rejects.toThrow("Repo flush failed")
   })
+
+  // Fails until Automerge publishes a boundary draft whose parent a fragment covers.
+  it.fails("publishes a boundary change made at a head inside a fragment", async () => {
+    const { repo } = peer()
+    const handle = await repo.create({ text: "", n: 0 })
+    handle.change(d => void d.n++)
+    const early = handle.heads()
+    const head = () => commitId(decodeHeads(handle.heads())[0])
+    while (!isBoundary(head())) handle.change(d => void d.n++)
+    handle.change(d => void d.n++)
+    await repo.flush()
+    for (let i = 0; ; i++) {
+      const heads = await handle.changeAt(early, d => {
+        d.text = `edit ${i}`
+      })
+      if (isBoundary(commitId(decodeHeads(heads!)[0]))) break
+    }
+    expect(A.hasUnpublishedChanges(handle.fullDoc())).toBe(false)
+  }, 30000)
 
   it("exports pending edits and uses the destination key for import and clone", async () => {
     const alice = peer(),
