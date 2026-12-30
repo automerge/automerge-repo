@@ -119,6 +119,10 @@ describe("SubductionBackend sync policy", () => {
     await nodeOf(from.backend).syncWithPeer(to.backend.peerId, id)
   }
 
+  /** The hash of the last change made through `handle`. */
+  const lastChange = (handle: DocHandle<unknown>) =>
+    A.decodeChange(A.getLastLocalChange(handle.fullDoc())!).hash
+
   afterEach(async () => {
     vi.restoreAllMocks()
     await Promise.allSettled(wires.splice(0).map(wire => wire.disconnect()))
@@ -173,8 +177,8 @@ describe("SubductionBackend sync policy", () => {
     await b.repo.flush()
     await a.repo.flush()
     await round(b, a, id)
-    expect(source.doc()).toEqual({ count: 2 })
-    expect(receiver.doc()).toEqual({ count: 1 })
+    expect(await nodeOf(a.backend).getHeads(id)).toEqual([lastChange(source)])
+    expect(await nodeOf(b.backend).getHeads(id)).toEqual([lastChange(receiver)])
     // No further write: the grant alone starts a round.
     a.rules.set(id, b.backend.peerId, { access: true })
     const merged = A.merge(A.clone(source.fullDoc()), receiver.fullDoc())
@@ -300,12 +304,13 @@ describe("SubductionBackend sync policy", () => {
     const remote = await b.repo.find<State>(local.url)
     await ready(remote, { count: 0 })
     a.rules.set(id, b.backend.peerId, { access: false })
+    const before = A.getHeads(local.fullDoc())
     await local.change(d => {
       d.count = 1
     })
     await a.repo.flush()
     await round(b, a, id)
-    expect(remote.doc()).toEqual({ count: 0 })
+    expect(await nodeOf(b.backend).getHeads(id)).toEqual(before)
     a.rules.set(id, b.backend.peerId, { access: true })
     await ready(remote, { count: 1 })
   }, 20000)
