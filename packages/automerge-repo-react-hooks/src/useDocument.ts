@@ -108,20 +108,28 @@ export function useDocumentIn(
   params: AnyHookParams = { suspense: false }
 ): [unknown, (...args: any[]) => Promise<void>] {
   const handle = useDocHandleIn(repo, id, params)
-  // Initialize with current doc state
-  const [doc, setDoc] = useState<unknown>(() => handle?.doc())
+  // With the handle it came from: another handle's value is not this one's.
+  const [read, setRead] = useState(() => ({ handle, doc: handle?.doc() }))
   const [deleteError, setDeleteError] = useState<Error>()
 
-  // Reinitialize doc when handle changes
-  useEffect(() => {
-    setDoc(() => handle?.doc())
-  }, [handle])
+  let doc: unknown = read.doc
+  if (read.handle !== handle) {
+    doc = handle?.doc()
+    setRead({ handle, doc })
+  }
 
   useEffect(() => {
     if (!handle) {
       return
     }
-    const onChange = () => setDoc(() => handle.doc())
+    const onChange = () => {
+      const doc = handle.doc()
+      setRead(prev =>
+        prev.handle === handle && prev.doc === doc ? prev : { handle, doc }
+      )
+    }
+    // The document may have changed since it was rendered
+    onChange()
     const onDelete = () => {
       setDeleteError(new Error(`Document ${id} was deleted`))
     }

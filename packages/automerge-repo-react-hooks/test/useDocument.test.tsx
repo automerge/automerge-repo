@@ -4,7 +4,7 @@ import {
   generateAutomergeUrl,
 } from "@automerge/automerge-repo"
 import { render, renderHook, screen, waitFor } from "@testing-library/react"
-import React, { Suspense } from "react"
+import React, { Suspense, useLayoutEffect } from "react"
 import { describe, expect, it, vi } from "vitest"
 import "@testing-library/jest-dom"
 
@@ -148,6 +148,58 @@ describe("useDocument", () => {
     // Should show loading then new content
     expect(screen.getByTestId("content")).toHaveTextContent("B")
     expect(onDoc).toHaveBeenCalledWith({ foo: "B" })
+  })
+
+  it("never returns the last document for a new url", async () => {
+    const { handleA, handleB, wrapper } = await setup()
+    const seen: [AutomergeUrl | undefined, string | undefined][] = []
+    const { rerender } = renderHook(
+      ({ url }: { url: AutomergeUrl | undefined }) => {
+        const [doc] = useDocument<ExampleDoc>(url)
+        useLayoutEffect(() => {
+          seen.push([url, doc?.foo])
+        })
+      },
+      {
+        wrapper,
+        initialProps: { url: handleA.url as AutomergeUrl | undefined },
+      }
+    )
+    rerender({ url: handleB.url })
+    rerender({ url: undefined })
+
+    expect(seen).toEqual([
+      [handleA.url, "A"],
+      [handleB.url, "B"],
+      [undefined, undefined],
+    ])
+  })
+
+  it("mounts a child keyed by the url with that url's document", async () => {
+    const { handleA, handleB, wrapper } = await setup()
+    const Editor = ({ url }: { url: AutomergeUrl }) => {
+      const [doc] = useDocument<ExampleDoc>(url, { suspense: true })
+      return <input key={url} data-testid="foo" defaultValue={doc.foo} />
+    }
+    const { rerender } = render(<Editor url={handleA.url} />, { wrapper })
+    expect(screen.getByTestId("foo")).toHaveValue("A")
+
+    rerender(<Editor url={handleB.url} />)
+    expect(screen.getByTestId("foo")).toHaveValue("B")
+  })
+
+  it("should show a change made between render and subscription", async () => {
+    const { handleA, wrapper } = await setup()
+    const { result } = renderHook(
+      () => {
+        useLayoutEffect(() => {
+          void handleA.change(doc => (doc.foo = "changed"))
+        }, [])
+        return useDocument<ExampleDoc>(handleA.url)
+      },
+      { wrapper }
+    )
+    expect(result.current[0]?.foo).toBe("changed")
   })
 
   it("should handle unavailable documents", async () => {
