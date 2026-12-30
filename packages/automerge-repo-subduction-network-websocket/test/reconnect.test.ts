@@ -10,7 +10,12 @@ import {
 } from "../src/index.js"
 
 it("redials after the server drops the socket and resyncs edits from both sides", async () => {
-  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 })
+  let accepting = true
+  const server = new WebSocketServer({
+    host: "127.0.0.1",
+    port: 0,
+    verifyClient: () => accepting,
+  })
   await new Promise<void>(resolve => server.once("listening", resolve))
   const { port } = server.address() as { port: number }
   const serviceName = `127.0.0.1:${port}`
@@ -40,6 +45,7 @@ it("redials after the server drops the socket and resyncs edits from both sides"
     const dropped = new Promise<void>(resolve =>
       adapter.subscribe(state => state !== "connected" && resolve())
     )
+    accepting = false
     for (const socket of server.clients) socket.terminate()
     await dropped
     await source.change(d => {
@@ -48,6 +54,7 @@ it("redials after the server drops the socket and resyncs edits from both sides"
     await mirror.change(d => {
       d.b = 1
     })
+    accepting = true
     await adapter.connected()
     await vi.waitFor(
       () => {
@@ -56,13 +63,9 @@ it("redials after the server drops the socket and resyncs edits from both sides"
       },
       { timeout: 10_000 }
     )
-    expect(states.slice(0, 5)).toEqual([
-      "connecting",
-      "connected",
-      "backoff",
-      "connecting",
-      "connected",
-    ])
+    expect(states.slice(0, 3)).toEqual(["connecting", "connected", "backoff"])
+    expect(states.filter(state => state === "connected")).toHaveLength(2)
+    expect(states.at(-1)).toBe("connected")
   } finally {
     await Promise.all([localRepo.shutdown(), remoteRepo.shutdown()])
     await new Promise<void>(resolve => server.close(() => resolve()))
