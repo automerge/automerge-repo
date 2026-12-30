@@ -100,6 +100,9 @@ export function useDocHandleIn(
 
   const cache = handleCache(repo)
   let wrapper = key ? cache.get(key) : undefined
+  // oxlint-disable react/refs -- the Suspense path needs wrapper.read() to
+  // throw synchronously, so the wrapper and its AbortController are built
+  // during render rather than in an effect.
   if (!wrapper && id && key) {
     controllerRef.current?.abort()
     controllerRef.current = new AbortController()
@@ -111,6 +114,7 @@ export function useDocHandleIn(
     wrapper = wrapPromise(promise) as PromiseWrapper<DocHandle<unknown>>
     cache.set(key, wrapper)
   }
+  // oxlint-enable react/refs
 
   /* From here we split into two paths: suspense and not.
    * In the suspense path, we return the wrapper directly.

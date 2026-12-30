@@ -31,8 +31,10 @@ export async function loadTarget(target, directory) {
         )
       ),
     ]
+    // eslint-disable-next-line no-restricted-imports
     const { Repo } = await import("@automerge/automerge-repo")
     const { SubductionBackend } =
+      // eslint-disable-next-line no-restricted-imports
       await import("@automerge/automerge-repo-subduction")
     const open = store => {
       const backend = new SubductionBackend({ storage: store.bytes() })

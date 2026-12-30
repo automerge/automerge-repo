@@ -28,6 +28,7 @@ export const Todo = ({ url, onDestroy, filter }: TodoProps) => {
 
   // update the input when the content of the todo is modified from elsewhere
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets the edit buffer when the todo changes elsewhere
     setContent(todo?.content)
   }, [todo?.content])
 
