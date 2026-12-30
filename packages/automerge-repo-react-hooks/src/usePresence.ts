@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 import {
   Presence,
@@ -10,7 +10,10 @@ import {
 
 export type UsePresenceConfig<State extends PresenceState> =
   PresenceConfig<State> & {
-    /** Its Repo's backend must provide ephemeral messaging. */
+    /**
+     * Its Repo's backend must provide ephemeral messaging. Another object here
+     * restarts presence, so memoize a handle you build yourself.
+     */
     handle: PresenceHandle
   }
 
@@ -56,13 +59,15 @@ export type UsePresenceResult<State extends PresenceState> = {
  * the state of a peer changes.
  *
  * It cleans up (stops sending heartbeats and processing ephemeral messages)
- * when it unmounts.
+ * when it unmounts. When given another handle, it does the same for the last
+ * one and starts afresh on the new one, from the current `initialState` and
+ * with no peers.
  *
  * It is implemented using {@link Presence}.
  *
  * @param config - see {@link UsePresenceConfig}. Note that initialState only
- * determines the initial value. Updates to this param will not trigger a
- * re-render of the hook.
+ * determines the initial value for a handle. Updates to this param will not
+ * trigger a re-render of the hook.
  *
  * @returns see {@link UsePresenceResult}
  */
@@ -74,20 +79,25 @@ export function usePresence<State extends PresenceState>({
 }: UsePresenceConfig<State>): UsePresenceResult<State> {
   const [localState, setLocalState] = useState<State>(initialState)
   const [peerStates, setPeerStates] = useState(new PeerStateView<State>({}))
-  // Don't re-render based on changes to these: they are not expected to
+  // Don't re-render based on changes to the options: they are not expected to
   // change but may be passed in as object literals
-  const firstOpts = useRef({
-    heartbeatMs,
-    peerTtlMs,
+  const newSession = () => ({
+    handle,
+    presence: new Presence<State>({ handle }),
+    initialState,
+    opts: { heartbeatMs, peerTtlMs },
   })
-  const firstInitialState = useRef(initialState)
-  const [presence] = useState(() => new Presence<State>({ handle }))
+  const [session, setSession] = useState(newSession)
+  if (session.handle !== handle) {
+    setSession(newSession())
+    setLocalState(initialState)
+    setPeerStates(new PeerStateView<State>({}))
+  }
+  const { presence, opts: firstOpts } = session
 
   useEffect(() => {
-    presence.start({
-      initialState: firstInitialState.current,
-      ...firstOpts.current,
-    })
+    const { presence, initialState, opts } = session
+    presence.start({ initialState, ...opts })
     presence.on("heartbeat", () => setPeerStates(presence.getPeerStates()))
     presence.on("snapshot", () => setPeerStates(presence.getPeerStates()))
     presence.on("update", () => setPeerStates(presence.getPeerStates()))
@@ -96,15 +106,16 @@ export function usePresence<State extends PresenceState>({
 
     return () => {
       presence.stop()
+      presence.removeAllListeners()
     }
-  }, [presence, firstInitialState, firstOpts])
+  }, [session])
 
   const start = useCallback(
     (config?: Partial<PresenceConfig<State>>) => {
       // Fall back to the last state if not provided when restarting
       const initialState = config?.initialState ?? presence.getLocalState()
       const opts = {
-        ...firstOpts.current,
+        ...firstOpts,
         ...config,
         initialState,
       }
