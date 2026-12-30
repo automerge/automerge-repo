@@ -396,7 +396,8 @@ describe("Repo persistence", () => {
       const later = gate()
       const gates: ReturnType<typeof gate>[] = []
       const backend = new MemoryBackend({
-        beforeStore: () => gates.shift()?.promise,
+        beforeStore: (_id, batch) =>
+          hasCommits(batch) ? gates.shift()?.promise : undefined,
       })
       const r = repo(backend)
       const handle = await r.create<Doc>({ count: 0 })
@@ -406,7 +407,7 @@ describe("Repo persistence", () => {
       const first = handle.change(d => {
         d.count = 1
       })
-      await vi.waitFor(() => expect(spy).toHaveBeenCalledOnce())
+      await vi.waitFor(() => expect(commitStores(spy)).toHaveLength(1))
       const flushing = r.flush()
       expect(barrier).toHaveBeenCalledExactlyOnceWith(undefined)
       const second = handle.change(d => {
