@@ -23,6 +23,7 @@
     "format": "oxfmt",
     "lint": "oxfmt --check . && oxlint && pnpm run lint:check-types",
     "test": "vitest",
+    "test:flaky": "node scripts/test-flaky.ts",
     "test:log": "cross-env DEBUG='automerge-repo:*' vitest",
     "test:coverage": "vitest --coverage",
     "test:ui": "vitest --coverage --ui",

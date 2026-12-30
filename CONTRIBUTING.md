@@ -25,6 +25,13 @@ pnpm dev
 pnpm test
 ```
 
+To look for flaky tests, `pnpm test:flaky` runs the tests in a random order and repeats each one 10 times. Arguments pass through to vitest, and the seed it prints reproduces the order:
+
+```sh
+pnpm test:flaky packages/automerge-repo/test/Repo.signing.test.ts -t "partial signature" --repeats 500
+pnpm test:flaky --sequence.seed=<seed>
+```
+
 ## Releasing
 
 There are two things you might want to know here. Firstly "how do I release a new version?" and secondly "what actually happens when we release a new version?". We'll start with the second question, but you can jump straight to the [how to release](#how-to-release) section if you're here for the first.
