@@ -56,10 +56,9 @@ any.doc() satisfies any
 void any.change(5)
 // @ts-expect-error not every type has sub-handles
 any.sub("items")
-if (isHandleOf(any, automerge))
-  any.sub("items")
+if (isHandleOf(any, automerge)) any.sub("items")
 
-  // Every handle is a DocHandle at runtime.
+// Every handle is a DocHandle at runtime.
 ;(handle instanceof DocHandle) satisfies boolean
 
 // A doc type with no custom handle class still derives doc(), change() and
