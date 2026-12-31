@@ -16,8 +16,11 @@ import {
   type AutomergeUrl,
 } from "../src/automerge/url.js"
 import { MemoryBackend } from "../src/sedimentree/memory/MemoryBackend.js"
-import { idBytes, sedimentreeId } from "../src/sedimentree/index.js"
-import { extractRecords } from "../src/sedimentree/automerge/index.js"
+import { commitId, idBytes, sedimentreeId } from "../src/sedimentree/index.js"
+import {
+  extractRecords,
+  isBoundary,
+} from "../src/sedimentree/automerge/index.js"
 import { commitStores } from "./helpers/commitStores.js"
 import { scriptedBackend } from "./helpers/scriptedBackend.js"
 import type {
@@ -394,12 +397,13 @@ describe("backend-driven Repo", () => {
     let fork = A.clone(handle.fullDoc())
     let count = 0
     // Hashes are random: keep going until some commit is a fragment boundary.
-    const fragmented = () =>
-      A.getFragmentMetadata(fork).some(meta => meta.level > 0)
-    while (count < 1200 || !fragmented())
+    let fragmented = false
+    while (count < 1200 || !fragmented) {
       fork = A.change(fork, { time: 0 }, doc => {
         doc.count = ++count
       })
+      fragmented ||= isBoundary(commitId(A.getHeads(fork)[0]))
+    }
     await handle.change(doc => {
       doc.local = true
     })
