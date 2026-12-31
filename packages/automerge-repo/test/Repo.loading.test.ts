@@ -55,6 +55,7 @@ const peerStates = (...entries: [string, PeerSyncState][]) => ({
 describe("Repo loading", () => {
   const repos: Repo[] = []
   afterEach(async () => {
+    vi.useRealTimers()
     await Promise.all(repos.splice(0).map(r => r.shutdown()))
     vi.restoreAllMocks()
   })
@@ -728,6 +729,7 @@ describe("Repo loading", () => {
     })
 
     it("delivers the latest pre-ready report per peer once the handle is ready", async () => {
+      vi.useFakeTimers()
       const { r, id, session } = await lookup()
       const stale = [commitId("01".repeat(32))]
       const latest = [commitId("02".repeat(32))]
@@ -735,12 +737,18 @@ describe("Repo loading", () => {
       await session.push(remoteHeads("a", stale))
       await session.push(remoteHeads("a", latest))
       await session.push(remoteHeads("b", other))
-      await scan(session, A.getAllChanges(A.from({ count: 1 })))
+      // Avoid a chunk boundary by fixing the time and actor (like in the sync-policy fixture)
+      // to prevent starting compaction timers that would fail the assertion below
+      const doc = A.change(A.init<Doc>({ actor: "aabbcc" }), { time: 0 }, d => {
+        d.count = 1
+      })
+      await scan(session, A.getAllChanges(doc))
       const handle = await r.find<Doc>(id)
       const listener = vi.fn()
       handle.on("remote-heads", listener)
-      await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2))
-      await new Promise(resolve => setTimeout(resolve, 10))
+      expect(listener).not.toHaveBeenCalled()
+      await vi.runOnlyPendingTimersAsync()
+      expect(vi.getTimerCount()).toBe(0)
       expect(listener).toHaveBeenCalledTimes(2)
       expect(listener).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -772,6 +780,7 @@ describe("Repo loading", () => {
     })
 
     it("discards pre-ready reports when the document becomes unavailable", async () => {
+      vi.useFakeTimers()
       const { handle, session, progress } = await lookup()
       const listener = vi.fn()
       handle.on("remote-heads", listener)
@@ -787,17 +796,20 @@ describe("Repo loading", () => {
         sequence: 1,
       })
       expect(progress.state().status).toBe("ready")
-      await new Promise(resolve => setTimeout(resolve, 10))
+      await vi.runOnlyPendingTimersAsync()
+      expect(vi.getTimerCount()).toBe(0)
       expect(listener).not.toHaveBeenCalled()
     })
 
     it("discards pre-ready reports when the document is deleted", async () => {
+      vi.useFakeTimers()
       const { r, id, handle, session } = await lookup()
       const listener = vi.fn()
       handle.on("remote-heads", listener)
       await session.push(remoteHeads("peer", [commitId("01".repeat(32))]))
       await r.delete(id)
-      await new Promise(resolve => setTimeout(resolve, 10))
+      await vi.runOnlyPendingTimersAsync()
+      expect(vi.getTimerCount()).toBe(0)
       expect(listener).not.toHaveBeenCalled()
     })
   })
