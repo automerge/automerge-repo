@@ -231,7 +231,9 @@ describe("document signing", () => {
     await expect(repo.flush()).rejects.toThrow("Repo flush failed")
   })
 
-  // Fails until Automerge publishes a boundary draft whose parent a fragment covers.
+  // Fails until Automerge publishes a boundary draft whose parent a fragment covers:
+  // https://github.com/automerge/automerge/issues/1862. Once this passes, make it a
+  // plain `it` and remove `nonBoundaryChangeAt` from the keyhive membership tests.
   it.fails("publishes a boundary change made at a head inside a fragment", async () => {
     const { repo } = peer()
     const handle = await repo.create({ text: "", n: 0 })
