@@ -51,6 +51,10 @@ derives from the cut's metadata.
 A nonretryable `failure` is the final event of its session, superseding queued
 events; retryable ones leave it open.
 
+Repo does not retry a rejected `store`, whatever its `retryable` flag: the
+document stops taking local writes. Retry transient failures inside `store`
+before rejecting.
+
 Deletion invalidates existing sessions and supersedes queued old-generation
 records with a final `deleted` event. A later explicit open/store can reacquire
 the ID. Deletion is not a replicated tombstone. A closed backend rejects new work.
