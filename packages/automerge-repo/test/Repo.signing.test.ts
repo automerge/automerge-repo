@@ -218,13 +218,15 @@ describe("document signing", () => {
   it("adopts the result of partial signature insertion but rejects the batch", async () => {
     const { repo, signer, signBytes } = peer()
     const handle = await repo.create({ n: 0 })
-    signer.sign
-      .mockImplementationOnce(signBytes)
-      .mockReturnValueOnce(new Uint8Array(64))
-    const edits = [
-      handle.change(d => void d.n++),
-      handle.change(d => void d.n++),
-    ]
+    const edits = [handle.change(d => void d.n++)]
+    // Sign the earlier edit: a signed boundary descendant publishes its ancestors.
+    const [earlier] = A.signingRequests(handle.fullDoc())
+    signer.sign.mockImplementation(message =>
+      Buffer.from(message).equals(earlier.message)
+        ? signBytes(message)
+        : new Uint8Array(64)
+    )
+    edits.push(handle.change(d => void d.n++))
     for (const edit of edits) await expect(edit).rejects.toThrow(/signature/)
     expect(handle.doc()).toEqual({ n: 2 })
     expect(A.signingRequests(handle.fullDoc())).toHaveLength(1)
