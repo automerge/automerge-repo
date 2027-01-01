@@ -171,15 +171,12 @@ describe("Repo loading", () => {
       const newer = A.change(remote, doc => {
         doc.count = 2
       })
-      const laterHead = A.getHeads(newer)[0]
       const { handle, session } = await lookup()
       await session.push({
         type: "records",
         phase: "live",
         sequence: 1,
-        records: extractRecords(newer).filter(
-          r => r.kind === "commit" && r.id === laterHead
-        ),
+        records: extractNewCommits(remote, newer),
       })
       expect(handle.heads()).toEqual([])
       const load = vi.spyOn(SlimA, "load")
