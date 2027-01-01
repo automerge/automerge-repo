@@ -140,6 +140,22 @@ export function useDocHandleIn(
     }
   }, [currentHandle, suspense, wrapper, key, cache, repo])
 
+  // A rejected find only means "unavailable for now": the query can still
+  // become ready when a record arrives, and nothing else would re-render this
+  // component to notice.
+  useEffect(() => {
+    if (currentHandle || suspense || !id || !key) {
+      return
+    }
+    return repo
+      .query(id as AnyDocumentId<string>, { docType } as { docType: AnyDocType })
+      .subscribe(state => {
+        if (state.status === "ready") {
+          setFound({ repo, key, handle: state.handle as AnyHandle })
+        }
+      })
+  }, [currentHandle, suspense, id, key, repo, docType])
+
   if (currentHandle || !suspense || !wrapper) {
     return currentHandle
   }

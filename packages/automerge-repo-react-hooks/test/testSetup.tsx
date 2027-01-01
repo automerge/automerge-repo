@@ -108,6 +108,52 @@ export function setupDelayedRepo(latency = 10) {
   return { repoCreator, repoFinder, wrapper }
 }
 
+/**
+ * A document that is `unavailable` until the test calls `ready()`, as when
+ * its records (or the access to read them) arrive after a first lookup gave
+ * up. `find` rejects while it is unavailable, as the real one does.
+ */
+export async function setupLateDoc() {
+  const repo = new Repo({ backend: new EphemeralBackend() })
+  const source = new Repo({ backend: new EphemeralBackend() })
+  repos.add(repo)
+  repos.add(source)
+  const handle = await source.create<ExampleDoc>({ foo: "late" })
+  const url = handle.url
+
+  let state: QueryState<unknown> = { status: "unavailable" }
+  const subscribers = new Set<(state: QueryState<unknown>) => void>()
+  const query = {
+    documentId: handle.documentId,
+    state: () => state,
+    subscribe: callback => {
+      subscribers.add(callback)
+      callback(state)
+      return () => subscribers.delete(callback)
+    },
+  } as DocumentQuery<unknown>
+
+  const localQuery = repo.query.bind(repo)
+  const localFind = repo.find.bind(repo)
+  vi.spyOn(repo, "query").mockImplementation(((id, options) =>
+    String(id) === url ? query : localQuery(id, options)) as typeof repo.query)
+  vi.spyOn(repo, "find").mockImplementation((async (id, options) => {
+    if (String(id) !== url) return localFind(id, options)
+    if (state.status === "ready") return state.handle
+    throw new Error(`Document ${url} is unavailable`)
+  }) as typeof repo.find)
+
+  /** The document's records arrive: its query becomes ready. */
+  const ready = () => {
+    state = { status: "ready", handle }
+    subscribers.forEach(callback => callback(state))
+  }
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <RepoContext.Provider value={repo}>{children}</RepoContext.Provider>
+  )
+  return { repo, url, handle, ready, wrapper }
+}
+
 /** One document in two Repos, each with its own handle for it, and a
  * component providing whichever Repo it is given. */
 export async function setupSharedDoc() {
