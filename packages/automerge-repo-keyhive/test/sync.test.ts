@@ -1,5 +1,10 @@
+import * as A from "@automerge/automerge"
 import { Repo, decodeHeads, parseAutomergeUrl } from "@automerge/automerge-repo"
-import { sedimentreeId } from "@automerge/automerge-repo/sedimentree"
+import {
+  commitId,
+  isBoundary,
+  sedimentreeId,
+} from "@automerge/automerge-repo/sedimentree"
 import { Power } from "@keyhive/keyhive/slim"
 import { afterEach, expect, it, vi } from "vitest"
 import type { KeyhiveBackendOptions } from "../src/index.js"
@@ -159,6 +164,18 @@ function replayable<E extends { type: string }>(events: AsyncIterable<E>) {
   return { events: passed(), replay }
 }
 
+/**
+ * A change time at which setting `n` on `doc` makes a commit that heads a
+ * fragment.
+ */
+function boundaryTime(doc: A.Doc<{ n: number }>, n: number): number {
+  const actor = A.getActorId(doc)
+  for (let time = 0; ; time++) {
+    const next = A.change(A.clone(doc, actor), { time }, d => void (d.n = n))
+    if (isBoundary(commitId(A.getHeads(next)[0]))) return time
+  }
+}
+
 it("does not decrypt a record again when the inner session delivers it again", async () => {
   const { bob, repo, bobRepo } = await linkedPeers()
   const replays: (() => number)[] = []
@@ -170,8 +187,11 @@ it("does not decrypt a record again when the inner session delivers it again", a
     return { ...session, events }
   })
   const handle = await repo.create({ n: 0 })
+  // Commit 3 heads a fragment, so the commits before it are minimized away
+  // and are delivered again without being stored.
   for (let n = 1; n <= 5; n++) {
-    handle.change(doc => void (doc.n = n))
+    const time = n === 3 ? boundaryTime(handle.doc(), n) : undefined
+    handle.change(doc => void (doc.n = n), { time })
     await repo.flush()
   }
   const card = await bob.backend.keyhive().getExistingContactCard()

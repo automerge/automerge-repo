@@ -377,7 +377,10 @@ export class KeyhiveSession implements SubductionSession {
    * reach. A pending record whose ciphertext the inner backend no longer
    * stores, or has replaced with one under another ref, is dropped.
    * Both happen because sedimentree keeps one record per head and
-   * minimization removes loose commits that a fragment covers.
+   * minimization removes loose commits that a fragment covers. A dropped
+   * record is marked handled. The fragment index knows only a fragment's
+   * head and checkpoints, so another copy of a commit inside it would
+   * otherwise be decrypted again.
    */
   async #tryDecrypt(
     ref: ContentRef
@@ -400,7 +403,10 @@ export class KeyhiveSession implements SubductionSession {
       log.debug("[KeyhiveSession] record stays pending:", error)
       return []
     } finally {
-      for (const pending of gone) this.#pending.delete(pending)
+      for (const pending of gone) {
+        this.#pending.delete(pending)
+        this.#handled.add(pending)
+      }
     }
   }
 
