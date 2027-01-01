@@ -14,3 +14,6 @@ wallaby.conf.cjs
 .svelte-kit
 examples/browser-benchmark/public/fixtures/
 examples/browser-benchmark/results/
+
+# Memory profile samples and chart
+profiles/

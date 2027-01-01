@@ -25,6 +25,31 @@ pnpm dev
 pnpm test
 ```
 
+### Memory profiling
+
+`packages/automerge-repo-subduction/test/memoryProfile.sync-server.test.ts`
+measures how a sync server's memory evolves as ephemeral clients come and go.
+It is skipped unless `MEMORY_PROFILE` is set; `scripts/memory-profile.ts`
+drives it:
+
+```sh
+pnpm profile:collect                 # sample the working tree
+pnpm profile:compare main my-branch  # sample each ref, then chart
+pnpm profile:chart                   # redraw from ./profiles
+```
+
+Samples and the chart go in `./profiles`, which is not tracked. `pnpm
+profile:compare` gives each ref its own Git worktree, installed from that ref's
+own lockfile and built, and runs the harness from the invoking tree in all of
+them: one harness, and each library measured against the dependencies it pins.
+Pass `--relay-only` for a baseline run in which the server never looks
+documents up. Run `node scripts/memory-profile.ts help` for the rest.
+
+The harness uses the 3.x Repo, so compare only 3.x refs. A 2.x ref fails
+the run rather than giving numbers. To profile 2.x refs, run the 2.x harness
+(`packages/automerge-repo/test/memoryProfile.sync-server.test.ts`) from a 2.x
+checkout.
+
 ## Releasing
 
 There are two things you might want to know here. Firstly "how do I release a new version?" and secondly "what actually happens when we release a new version?". We'll start with the second question, but you can jump straight to the [how to release](#how-to-release) section if you're here for the first.
