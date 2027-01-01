@@ -52,3 +52,50 @@ jobs:
         run: pnpm build
       - name: Run Tests
         run: pnpm test --run
+
+  keyhive-server-tests:
+    if: github.event.pull_request.draft == false
+    name: Keyhive Server Tests
+    runs-on: ubuntu-latest
+    env:
+      # Must be the inkandswitch/subduction commit that the
+      # @automerge/subduction catalog version in pnpm-workspace.yaml was
+      # released from (its subduction-js-v<version> tag).
+      SUBDUCTION_REV: 6137db3b0c60ae23961edf2483d66acfb9152c41
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # The binary links the image's system OpenSSL, so key the cache by
+      # image as well as rev.
+      - name: Runner image
+        id: runner-image
+        run: echo "name=$ImageOS" >> "$GITHUB_OUTPUT"
+      - name: Cache subduction_cli
+        id: subduction-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/subduction
+          key: subduction-cli-${{ steps.runner-image.outputs.name }}-${{ runner.arch }}-${{ env.SUBDUCTION_REV }}
+      - name: Build subduction_cli
+        if: steps.subduction-cache.outputs.cache-hit != 'true'
+        run: >
+          cargo install subduction_cli --locked
+          --git https://github.com/inkandswitch/subduction
+          --rev "$SUBDUCTION_REV" --root ~/subduction
+      - uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: "https://registry.npmjs.org"
+          cache: pnpm
+      - name: Install
+        run: pnpm install
+      - name: Build
+        run: pnpm build
+      - name: Run Tests
+        run: >
+          SUBDUCTION_CLI="$HOME/subduction/bin/subduction_cli"
+          pnpm vitest --run packages/automerge-repo-keyhive/test/server.test.ts
