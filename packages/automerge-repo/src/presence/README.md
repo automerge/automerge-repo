@@ -19,6 +19,11 @@ claimed `originId`, so one sender cannot update or remove another sender's
 entries, even by claiming the same `originId`. Entry keys are opaque; build
 one with `peerStateKey({ senderId, originId })`.
 
+If a peer's first message after expiry updates just one channel, its entry
+can be incomplete until a full snapshot arrives. The next announcement asks
+for a snapshot so peers that still remember us can reply. Older peers ignore
+this optional request. Like other presence messages, recovery is best effort.
+
 ## Handles
 
 `Presence` takes any handle which fits the ([`PresenceHandle`](./types.ts)) interface:

@@ -79,7 +79,7 @@ type PresenceMessageGoodbye = {
 export type PresenceMessage = {
   [PRESENCE_MESSAGE_MARKER]:
     | PresenceMessageUpdate
-    | PresenceMessageSnapshot
+    | (PresenceMessageSnapshot & { requestSnapshot?: boolean })
     | PresenceMessageHeartbeat
     | PresenceMessageGoodbye
 }
