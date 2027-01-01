@@ -122,7 +122,10 @@ describe("KeyhiveBackend persistence", () => {
   it("rejects a store that fails for a reason other than a missing key", async () => {
     const writer = await createPeer()
     const repo = new Repo({ backend: writer.backend })
-    const handle = await repo.create<Note>({ text: "first" })
+    let handle = await repo.create<Note>({ text: "first" })
+    // store() asks keyhive for a parent's key only when no fragment holds it.
+    while (isBoundary(commitId(A.getHeads(handle.fullDoc())[0])))
+      handle = await repo.create<Note>({ text: "first" })
     const id = sedimentreeId(parseAutomergeUrl(handle.url).binaryDocumentId)
     vi.spyOn(writer.keyhive, "hasKeyFor").mockRejectedValue(
       new Error("read failed")
