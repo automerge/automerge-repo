@@ -25,7 +25,11 @@ for (const project of PROJECTS) {
   const result = spawnSync(
     "pnpm",
     ["exec", "tsc", "--noEmit", "-p", path.join(REPO_ROOT, project)],
-    { cwd: REPO_ROOT, stdio: "inherit" }
+    // Run from the owning package so its own TypeScript does the check.
+    {
+      cwd: path.join(REPO_ROOT, ...project.split("/").slice(0, 2)),
+      stdio: "inherit",
+    }
   )
   if (result.status !== 0) {
     console.error(`Type check failed: ${project}`)

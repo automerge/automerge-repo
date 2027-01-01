@@ -16,7 +16,7 @@ import {
   document,
   getContextRepo,
   type AutomergeDocumentStore,
-} from "../../dist/index.js"
+} from "../../dist/types/index.js"
 import { repo, type Todo } from "./extension.js"
 
 declare const url: any

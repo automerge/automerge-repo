@@ -9,12 +9,12 @@
   },
   "license": "MIT",
   "type": "module",
-  "main": "dist/index.js",
+  "main": "dist/src/index.js",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "svelte": "./dist/index.js"
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/src/index.js",
+      "svelte": "./dist/src/index.js"
     }
   },
   "files": [
@@ -22,8 +22,8 @@
     "src"
   ],
   "scripts": {
-    "build": "svelte-package",
-    "watch": "svelte-package --watch"
+    "build": "node scripts/svelte-package.mjs",
+    "watch": "node scripts/svelte-package.mjs --watch"
   },
   "peerDependencies": {
     "svelte": "^3.0.0 || ^4.0.0 || ^5.0.0"
@@ -32,7 +32,7 @@
     "@automerge/automerge-repo": "workspace:*"
   },
   "devDependencies": {
-    "@sveltejs/package": "^2.5.8",
+    "@sveltejs/package": "^4.0.1",
     "svelte": "catalog:",
     "typescript": "catalog:"
   },
