@@ -1,4 +1,4 @@
-import React, { Suspense, act } from "react"
+import React, { Suspense, act, useLayoutEffect } from "react"
 import { AutomergeUrl, type DocHandle } from "@automerge/automerge-repo"
 import { render, renderHook, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
@@ -211,6 +211,63 @@ describe("useDocuments", () => {
     const callCount = onState.mock.calls.length
     handleA.change(doc => (doc.foo = "Changed after unmount"))
     expect(onState.mock.calls.length).toBe(callCount)
+  })
+
+  it.each([true, false])(
+    "never returns the last documents for new urls (suspense: %s)",
+    async suspense => {
+      const { handleA, handleB, handleC, wrapper } = await setup()
+      const seen: [AutomergeUrl, string][][] = []
+      const { result, rerender } = renderHook(
+        ({ urls }: { urls: AutomergeUrl[] }) => {
+          // A new array on each render must not cause a render loop
+          const [docs, change] = useDocuments<ExampleDoc>([...urls], {
+            suspense,
+          })
+          useLayoutEffect(() => {
+            seen.push([...docs].map(([url, doc]) => [url, doc.foo]))
+          })
+          return change
+        },
+        {
+          wrapper,
+          reactStrictMode: true,
+          initialProps: { urls: [handleA.url, handleB.url] },
+        }
+      )
+      await act(async () => {})
+      seen.length = 0
+
+      rerender({ urls: [handleB.url, handleC.url] })
+      await act(async () => {})
+      expect(seen.length).toBeGreaterThan(0)
+      for (const docs of seen) {
+        expect(docs).toEqual([
+          [handleB.url, "B"],
+          [handleC.url, "C"],
+        ])
+      }
+
+      await act(() => result.current(handleC.url, doc => (doc.foo = "new")))
+      expect(seen.at(-1)).toEqual([
+        [handleB.url, "B"],
+        [handleC.url, "new"],
+      ])
+    }
+  )
+
+  it("should show a change made between render and subscription", async () => {
+    const { handleA, wrapper } = await setup()
+    const { result } = renderHook(
+      () => {
+        useLayoutEffect(() => {
+          void handleA.change(doc => (doc.foo = "changed"))
+        }, [])
+        return useDocuments<ExampleDoc>([handleA.url])
+      },
+      { wrapper }
+    )
+    expect(result.current[0].get(handleA.url)?.foo).toBe("changed")
   })
 
   it("should handle rapid successive changes", async () => {

@@ -13,7 +13,7 @@ import type {
 import { ChangeFn, ChangeOptions, Doc } from "@automerge/automerge/slim"
 import { useCallback, useEffect, useState } from "react"
 import { useDocHandlesIn } from "./useDocHandles.js"
-import type { AnyHookParams, DocTypeOption } from "./useDocHandle.js"
+import type { AnyHandle, AnyHookParams, DocTypeOption } from "./useDocHandle.js"
 import { useRepo } from "./useRepo.js"
 
 export type DocMap<T> = Map<AutomergeUrl, Doc<T>>
@@ -69,6 +69,17 @@ export function useDocuments<
   >
 }
 
+/** The documents of the handles in `handleMap` that are loaded. */
+function readDocs(
+  handleMap: Map<DocumentUrl, AnyHandle | undefined>
+): Map<DocumentUrl, unknown> {
+  const docs = new Map<DocumentUrl, unknown>()
+  handleMap.forEach((handle, id) => {
+    if (handle) docs.set(id, handle.doc())
+  })
+  return docs
+}
+
 /** @internal {@link useDocuments} on a given Repo. */
 export function useDocumentsIn(
   repo: Repo,
@@ -79,13 +90,17 @@ export function useDocumentsIn(
   (id: DocumentUrl, ...args: any[]) => Promise<void>,
 ] {
   const handleMap = useDocHandlesIn(repo, ids, { suspense, docType })
-  const [docMap, setDocMap] = useState(() => {
-    const docs = new Map<DocumentUrl, unknown>()
-    handleMap.forEach((handle, id) => {
-      if (handle) docs.set(id, handle.doc())
-    })
-    return docs
-  })
+  // With the handles they came from: another map's documents are not this one's.
+  const [read, setRead] = useState(() => ({
+    handleMap,
+    docs: readDocs(handleMap),
+  }))
+
+  let docMap = read.docs
+  if (read.handleMap !== handleMap) {
+    docMap = readDocs(handleMap)
+    setRead({ handleMap, docs: docMap })
+  }
 
   useEffect(() => {
     const listeners = new Map<DocumentUrl, () => void>()
@@ -93,34 +108,20 @@ export function useDocumentsIn(
     handleMap.forEach((handle, id) => {
       if (handle) {
         const onChange = () => {
-          setDocMap(prev => {
-            const next = new Map(prev)
-            next.set(id, handle.doc())
-            return next
+          setRead(prev => {
+            const doc = handle.doc()
+            if (prev.handleMap !== handleMap || prev.docs.get(id) === doc) {
+              return prev
+            }
+            return { handleMap, docs: new Map(prev.docs).set(id, doc) }
           })
         }
-
-        // Initial state
-        setDocMap(prev => {
-          const next = new Map(prev)
-          next.set(id, handle.doc())
-          return next
-        })
+        // The document may have changed since it was rendered
+        onChange()
 
         handle.on("change", onChange)
         listeners.set(id, onChange)
       }
-    })
-
-    // Clear docs that are no longer in handleMap
-    setDocMap(prev => {
-      const next = new Map(prev)
-      for (const [id] of next) {
-        if (!handleMap.has(id)) {
-          next.delete(id)
-        }
-      }
-      return next
     })
 
     return () => {
