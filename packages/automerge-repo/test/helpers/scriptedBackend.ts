@@ -99,7 +99,7 @@ export function scriptedBackend() {
     backend,
     sessions,
     /** The next session opened (or the latest one already open). */
-    session(index = sessions.length - 1): Promise<ScriptedSession> {
+    session: (index = sessions.length - 1): Promise<ScriptedSession> => {
       if (sessions[index]) return Promise.resolve(sessions[index])
       return new Promise(resolve => waiting.push(resolve))
     },

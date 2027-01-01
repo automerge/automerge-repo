@@ -23,42 +23,42 @@ describe("RefContext", () => {
   })
 
   describe("splice", () => {
-    it("should splice text using MutableText", () => {
-      handle.change(d => {
+    it("should splice text using MutableText", async () => {
+      await handle.change(d => {
         d.content = "hello world"
       })
 
       const textRef = handle.sub("content")
 
-      textRef.change(text => {
+      await textRef.change(text => {
         text.splice(0, 5, "goodbye")
       })
 
       expect(textRef.doc()).toBe("goodbye world")
     })
 
-    it("should work with nested paths", () => {
-      handle.change(d => {
+    it("should work with nested paths", async () => {
+      await handle.change(d => {
         d.doc = { title: "hello" }
       })
 
       const titleRef = handle.sub("doc", "title")
 
-      titleRef.change(text => {
+      await titleRef.change(text => {
         text.splice(0, 0, "say ")
       })
 
       expect(titleRef.doc()).toBe("say hello")
     })
 
-    it("should work with array paths", () => {
-      handle.change(d => {
+    it("should work with array paths", async () => {
+      await handle.change(d => {
         d.items = [{ text: "first" }]
       })
 
       const itemRef = handle.sub("items", 0, "text")
 
-      itemRef.change(text => {
+      await itemRef.change(text => {
         text.splice(5, 0, " item")
       })
 
@@ -67,28 +67,28 @@ describe("RefContext", () => {
   })
 
   describe("updateText", () => {
-    it("should update entire text using MutableText", () => {
-      handle.change(d => {
+    it("should update entire text using MutableText", async () => {
+      await handle.change(d => {
         d.content = "hello"
       })
 
       const textRef = handle.sub("content")
 
-      textRef.change(text => {
+      await textRef.change(text => {
         text.updateText("goodbye")
       })
 
       expect(textRef.doc()).toBe("goodbye")
     })
 
-    it("should work with nested paths", () => {
-      handle.change(d => {
+    it("should work with nested paths", async () => {
+      await handle.change(d => {
         d.doc = { title: "old title" }
       })
 
       const titleRef = handle.sub("doc", "title")
 
-      titleRef.change(text => {
+      await titleRef.change(text => {
         text.updateText("new title")
       })
 
@@ -97,8 +97,8 @@ describe("RefContext", () => {
   })
 
   describe("MutableText with stable refs", () => {
-    it("should work with match pattern refs", () => {
-      handle.change(d => {
+    it("should work with match pattern refs", async () => {
+      await handle.change(d => {
         d.todos = [
           { id: "a", title: "first", done: false },
           { id: "b", title: "second", done: false },
@@ -109,13 +109,13 @@ describe("RefContext", () => {
       const titleRef = handle.sub("todos", { id: "a" }, "title")
 
       // Swap first two elements by inserting second at index 0 and deleting old second
-      handle.change((d: any) => {
+      await handle.change((d: any) => {
         d.todos.insertAt(0, { id: "c", title: "third", done: false })
         d.todos.deleteAt(2) // Delete old second (now at index 2)
       })
 
       // Match pattern finds the item with id "a" (now at index 1)
-      titleRef.change(text => {
+      await titleRef.change(text => {
         text.updateText("updated first")
       })
 
@@ -124,8 +124,8 @@ describe("RefContext", () => {
       expect(todos[0].title).toBe("third")
     })
 
-    it("should work with where clause refs", () => {
-      handle.change(d => {
+    it("should work with where clause refs", async () => {
+      await handle.change(d => {
         d.users = [
           { id: "user1", name: "Alice" },
           { id: "user2", name: "Bob" },
@@ -134,7 +134,7 @@ describe("RefContext", () => {
 
       const aliceRef = handle.sub("users", { id: "user1" }, "name")
 
-      aliceRef.change(name => {
+      await aliceRef.change(name => {
         name.updateText("Alice Smith")
       })
 
@@ -144,14 +144,14 @@ describe("RefContext", () => {
   })
 
   describe("regular mutation without MutableText", () => {
-    it("should allow regular mutation for objects", () => {
-      handle.change(d => {
+    it("should allow regular mutation for objects", async () => {
+      await handle.change(d => {
         d.item = { title: "test", count: 0 }
       })
 
       const itemRef = handle.sub("item")
 
-      itemRef.change(item => {
+      await itemRef.change(item => {
         item.count++
         item.done = true
       })
@@ -161,28 +161,28 @@ describe("RefContext", () => {
       expect(item.done).toBe(true)
     })
 
-    it("should allow returning new value for primitives", () => {
-      handle.change(d => {
+    it("should allow returning new value for primitives", async () => {
+      await handle.change(d => {
         d.count = 5
       })
 
       const countRef = handle.sub("count")
 
-      countRef.change(count => {
+      await countRef.change(count => {
         return count + 1
       })
 
       expect(handle.doc()?.count).toBe(6)
     })
 
-    it("should pass plain string for non-Automerge text strings", () => {
-      handle.change(d => {
+    it("should pass plain string for non-Automerge text strings", async () => {
+      await handle.change(d => {
         d.title = "hello"
       })
 
       const titleRef = handle.sub("title")
 
-      titleRef.change(title => {
+      await titleRef.change(title => {
         // Should receive MutableText which has splice method
         expect(typeof title.splice).toBe("function")
         expect(typeof title.updateText).toBe("function")
@@ -191,144 +191,144 @@ describe("RefContext", () => {
   })
 
   describe("string methods via Proxy forwarding", () => {
-    it("should support toUpperCase()", () => {
-      handle.change(d => {
+    it("should support toUpperCase()", async () => {
+      await handle.change(d => {
         d.content = "hello world"
       })
 
       const textRef = handle.sub("content")
 
-      textRef.change(text => {
+      await textRef.change(text => {
         return text.toUpperCase()
       })
 
       expect(textRef.doc()).toBe("HELLO WORLD")
     })
 
-    it("should support toLowerCase()", () => {
-      handle.change(d => {
+    it("should support toLowerCase()", async () => {
+      await handle.change(d => {
         d.content = "HELLO WORLD"
       })
 
       const textRef = handle.sub("content")
 
-      textRef.change(text => {
+      await textRef.change(text => {
         return text.toLowerCase()
       })
 
       expect(textRef.doc()).toBe("hello world")
     })
 
-    it("should support slice()", () => {
-      handle.change(d => {
+    it("should support slice()", async () => {
+      await handle.change(d => {
         d.content = "hello world"
       })
 
       const textRef = handle.sub("content")
 
-      textRef.change(text => {
+      await textRef.change(text => {
         return text.slice(0, 5)
       })
 
       expect(textRef.doc()).toBe("hello")
     })
 
-    it("should support trim()", () => {
-      handle.change(d => {
+    it("should support trim()", async () => {
+      await handle.change(d => {
         d.content = "  hello  "
       })
 
       const textRef = handle.sub("content")
 
-      textRef.change(text => {
+      await textRef.change(text => {
         return text.trim()
       })
 
       expect(textRef.doc()).toBe("hello")
     })
 
-    it("should support length property", () => {
-      handle.change(d => {
+    it("should support length property", async () => {
+      await handle.change(d => {
         d.content = "hello"
       })
 
       const textRef = handle.sub("content")
 
-      textRef.change(text => {
+      await textRef.change(text => {
         expect(text.length).toBe(5)
       })
     })
 
-    it("should support charAt()", () => {
-      handle.change(d => {
+    it("should support charAt()", async () => {
+      await handle.change(d => {
         d.content = "hello"
       })
 
       const textRef = handle.sub("content")
 
-      textRef.change(text => {
+      await textRef.change(text => {
         expect(text.charAt(0)).toBe("h")
         expect(text.charAt(4)).toBe("o")
       })
     })
 
-    it("should support index access", () => {
-      handle.change(d => {
+    it("should support index access", async () => {
+      await handle.change(d => {
         d.content = "hello"
       })
 
       const textRef = handle.sub("content")
 
-      textRef.change(text => {
+      await textRef.change(text => {
         expect(text[0]).toBe("h")
         expect(text[4]).toBe("o")
       })
     })
 
-    it("should support concat()", () => {
-      handle.change(d => {
+    it("should support concat()", async () => {
+      await handle.change(d => {
         d.content = "hello"
       })
 
       const textRef = handle.sub("content")
 
-      textRef.change(text => {
+      await textRef.change(text => {
         return text.concat(" world")
       })
 
       expect(textRef.doc()).toBe("hello world")
     })
 
-    it("should support replace()", () => {
-      handle.change(d => {
+    it("should support replace()", async () => {
+      await handle.change(d => {
         d.content = "hello world"
       })
 
       const textRef = handle.sub("content")
 
-      textRef.change(text => {
+      await textRef.change(text => {
         return text.replace("world", "there")
       })
 
       expect(textRef.doc()).toBe("hello there")
     })
 
-    it("should mix string methods with Automerge mutations", () => {
-      handle.change(d => {
+    it("should mix string methods with Automerge mutations", async () => {
+      await handle.change(d => {
         d.content = "hello world"
       })
 
       const textRef = handle.sub("content")
 
       // First use a string method
-      textRef.change(text => {
+      await textRef.change(text => {
         return text.toUpperCase()
       })
 
       expect(textRef.doc()).toBe("HELLO WORLD")
 
       // Then use Automerge splice
-      textRef.change(text => {
+      await textRef.change(text => {
         text.splice(6, 5, "THERE")
       })
 

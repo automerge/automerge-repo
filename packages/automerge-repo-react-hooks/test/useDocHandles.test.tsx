@@ -100,7 +100,7 @@ describe("useDocHandles", () => {
     })
 
     it("does not update the result map when the urls do not change", async () => {
-      const { wrapper, handleA, handleB, repo } = await setup()
+      const { wrapper, handleA, handleB, find } = await setup()
       const onHandles = mockOnHandles()
 
       const { rerender } = render(
@@ -113,13 +113,13 @@ describe("useDocHandles", () => {
       expect(result1?.get(handleA.url)?.url).toEqual(handleA.url)
       expect(result1?.get(handleB.url)?.url).toEqual(handleB.url)
 
-      const lookups = vi.mocked(repo.find).mock.results
+      const lookups = find.mock.results
       const count = lookups.length
       rerender(
         <Component urls={[handleA.url, handleB.url]} onHandles={onHandles} />
       )
       // It starts no lookup, and the earlier ones' results update nothing.
-      expect(repo.find).toHaveBeenCalledTimes(count)
+      expect(find).toHaveBeenCalledTimes(count)
       await act(() => Promise.allSettled(lookups.map(r => r.value)))
 
       const result2 = onHandles.mock.lastCall?.at(0)

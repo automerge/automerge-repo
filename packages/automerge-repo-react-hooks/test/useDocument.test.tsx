@@ -154,7 +154,7 @@ describe("useDocument", () => {
     // suppress console.error from the error boundary
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {})
 
-    const { wrapper, repo } = await setup()
+    const { wrapper } = await setup()
 
     // Create handle for nonexistent document
     const url = generateAutomergeUrl()
@@ -246,7 +246,7 @@ describe("useDocument", () => {
     )
 
     // Modify document while it's still loading
-    handle.change(doc => (doc.foo = "changed"))
+    await handle.change(doc => (doc.foo = "changed"))
 
     // Should show final state
     await waitFor(() => {

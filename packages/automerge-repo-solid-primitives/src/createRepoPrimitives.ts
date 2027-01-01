@@ -40,21 +40,27 @@ export type RepoPrimitiveOptions = Omit<UseDocHandleOptions, "repo">
 export interface RepoPrimitives<R extends Repo> {
   /** Provides `value` to these primitives, and to the package's own
    * ({@link RepoContext}). Only accepts a Repo of type `R`. */
-  RepoProvider(props: { value: R; children?: JSX.Element }): JSX.Element
+  RepoProvider(
+    this: void,
+    props: { value: R; children?: JSX.Element }
+  ): JSX.Element
   /** The provided Repo; throws outside a {@link RepoPrimitives.RepoProvider}. */
-  useRepo(): R
+  useRepo(this: void): R
   /** As the package's `useDocHandle`, typed for this Repo. */
   useDocHandle<T = unknown, D extends AnyDocType = AutomergeDocType, S = T>(
+    this: void,
     url: MaybeAccessor<DocumentUrl<SchemeOf<D>> | undefined>,
     options?: RepoPrimitiveOptions & DocTypeOption<D, S>
   ): Resource<HandleOf<R, S, KindOf<D>> | undefined>
   /** As the package's `useDocument`, typed for this Repo. */
   useDocument<T = unknown, D extends AnyDocType = AutomergeDocType, S = T>(
+    this: void,
     url: MaybeAccessor<DocumentUrl<SchemeOf<D>> | undefined>,
     options?: RepoPrimitiveOptions & DocTypeOption<D, S>
   ): DocAndHandle<HandleOf<R, S, KindOf<D>>>
   /** As the package's `useDocSignal`, typed for this Repo. */
   useDocSignal<T = unknown, D extends AnyDocType = AutomergeDocType, S = T>(
+    this: void,
     url: MaybeAccessor<DocumentUrl<SchemeOf<D>> | undefined>,
     options?: RepoPrimitiveOptions & DocTypeOption<D, S>
   ): DocAndHandle<HandleOf<R, S, KindOf<D>>>

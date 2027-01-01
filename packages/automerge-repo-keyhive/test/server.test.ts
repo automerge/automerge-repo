@@ -137,7 +137,7 @@ describe.skipIf(!binary)("through a Subduction sync server", () => {
     const atBob = await whenReady<Note>(bobRepo, handle.url)
     expect(atBob.doc()).toEqual({ text: "first" })
 
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.text = "from alice"
     })
     await vi.waitFor(
@@ -147,7 +147,7 @@ describe.skipIf(!binary)("through a Subduction sync server", () => {
       }
     )
 
-    atBob.change(doc => {
+    await atBob.change(doc => {
       doc.text = "from bob"
     })
     await vi.waitFor(() => expect(handle.doc()).toEqual({ text: "from bob" }), {
@@ -281,7 +281,7 @@ describe.skipIf(!binary)("through a Subduction sync server", () => {
         Power.edit()
       )
     const atBob = await whenReady<Note>(bobRepo, handle.url)
-    atBob.change(doc => {
+    await atBob.change(doc => {
       doc.text = "written by bob"
     })
     await vi.waitFor(
@@ -313,7 +313,7 @@ describe.skipIf(!binary)("through a Subduction sync server", () => {
       async () => expect(await atBob.keyhive().myAccess()).toBeUndefined(),
       { timeout: 15000 }
     )
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.text = "while revoked"
     })
     await aliceRepo.flush()
@@ -345,7 +345,7 @@ describe.skipIf(!binary)("through a Subduction sync server", () => {
     await handle
       .keyhive()
       .revokeMember(new Identifier(bob.signer.verifyingKey()))
-    handle.change(doc => {
+    await handle.change(doc => {
       doc.text = "after"
     })
     await aliceRepo.flush()

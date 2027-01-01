@@ -1,4 +1,4 @@
-import React, { act, Suspense, useEffect } from "react"
+import React, { act, Suspense } from "react"
 import {
   AutomergeUrl,
   DocHandle,
@@ -99,7 +99,7 @@ describe("useDocHandle", () => {
     // suppress console.error from the error boundary
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {})
 
-    const { repo, wrapper } = await setup()
+    const { wrapper } = await setup()
     const url = generateAutomergeUrl()
 
     render(
@@ -247,7 +247,7 @@ describe("useDocHandle", () => {
     })
 
     it("handles unavailable documents by returning undefined", async () => {
-      const { repo, wrapper } = await setup()
+      const { wrapper } = await setup()
       const url = generateAutomergeUrl()
       const onHandle = vi.fn()
 
@@ -374,7 +374,7 @@ describe("useDocHandle", () => {
     })
 
     it("does not re-render unnecessarily when the handle does not change", async () => {
-      const { wrapper, handleA, repo } = await setup()
+      const { wrapper, handleA, find } = await setup()
       const onHandle = vi.fn()
 
       const NonSuspenseComponent = ({
@@ -394,14 +394,14 @@ describe("useDocHandle", () => {
         <NonSuspenseComponent url={handleA.url} onHandle={onHandle} />,
         { wrapper }
       )
-      const [lookup] = vi.mocked(repo.find).mock.results
+      const [lookup] = find.mock.results
       await act(() => lookup.value) // allow time for extra re-renders
       expect(onHandle).toHaveBeenCalledTimes(1)
 
       // On explicit second render with no changes, we should render once more
       rerender(<NonSuspenseComponent url={handleA.url} onHandle={onHandle} />)
       // It starts no lookup, and the first one's result re-renders nothing.
-      expect(repo.find).toHaveBeenCalledTimes(1)
+      expect(find).toHaveBeenCalledTimes(1)
       await act(() => lookup.value) // allow time for extra re-renders
       expect(onHandle).toHaveBeenCalledTimes(2)
     })
@@ -455,7 +455,7 @@ describe("useDocHandle", () => {
     })
 
     it("shares one lookup between a URL and its document ID", async () => {
-      const { repoCreator, repoFinder, wrapper } = setupDelayedRepo()
+      const { repoCreator, find, wrapper } = setupDelayedRepo()
       const handle = await repoCreator.create({ foo: "same" })
       const onUrl = vi.fn()
       const onId = vi.fn()
@@ -474,7 +474,7 @@ describe("useDocHandle", () => {
         expect(onUrl).toHaveBeenLastCalledWith(handle)
         expect(onId).toHaveBeenLastCalledWith(handle)
       })
-      expect(repoFinder.find).toHaveBeenCalledTimes(1)
+      expect(find).toHaveBeenCalledTimes(1)
     })
   })
 })

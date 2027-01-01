@@ -84,7 +84,7 @@ describe("content that arrives before its key", () => {
     void peers.bobRepo.find<Note>(peers.handle.url).catch(() => {})
     const edits = 20
     for (let i = 0; i < edits; i++) {
-      peers.handle.change(doc => {
+      await peers.handle.change(doc => {
         doc.text = `edit ${i}`
       })
       await peers.aliceRepo.flush()
@@ -114,7 +114,7 @@ describe("content that arrives before its key", () => {
     void peers.bobRepo.find<Note>(peers.handle.url).catch(() => {})
     const edits = 100
     for (let i = 0; i < edits; i++) {
-      peers.handle.change(doc => {
+      await peers.handle.change(doc => {
         doc.text = `edit ${i}`
       })
       await peers.aliceRepo.flush()
@@ -143,7 +143,7 @@ describe("content that arrives before its key", () => {
       written.push(uint8ArrayToHex(args[1].toBytes()))
       return encrypt(...args)
     })
-    peers.handle.change(doc => {
+    await peers.handle.change(doc => {
       doc.text = "during the retry"
     })
     await peers.aliceRepo.flush()
@@ -161,7 +161,7 @@ describe("content that arrives before its key", () => {
     const peers = await sharedPeers()
     cleanup.push(peers.stop)
     void peers.bobRepo.find<Note>(peers.handle.url).catch(() => {})
-    peers.handle.change(doc => {
+    await peers.handle.change(doc => {
       doc.text = "not for bob"
     })
     await peers.aliceRepo.flush()
@@ -196,7 +196,7 @@ describe("content that arrives before its key", () => {
     const peers = await sharedPeers(true)
     cleanup.push(peers.stop)
     await peers.addBob()
-    peers.handle.change(doc => {
+    await peers.handle.change(doc => {
       doc.text = "shared with Bob"
     })
     await peers.aliceRepo.flush()
@@ -212,7 +212,7 @@ describe("content that arrives before its key", () => {
     await peers.alice.backend
       .keyhive()
       .queue.run(() => peers.alice.keyhive.forcePcsUpdate(peers.docId))
-    peers.handle.change(doc => {
+    await peers.handle.change(doc => {
       doc.text = "needs a newer key"
     })
     await peers.aliceRepo.flush()

@@ -36,10 +36,10 @@ describe("useDocHandle", () => {
 
   async function setup() {
     const handleA = await repo.create<ExampleDoc>()
-    handleA.change(doc => (doc.foo = "A"))
+    await handleA.change(doc => (doc.foo = "A"))
 
     const handleB = await repo.create<ExampleDoc>()
-    handleB.change(doc => (doc.foo = "B"))
+    await handleB.change(doc => (doc.foo = "B"))
 
     return {
       repo,
@@ -116,7 +116,7 @@ describe("useDocHandle", () => {
   it("returns view at heads when url contains heads", async () => {
     const { handleA, wrapper } = await setup()
     const initialHeads = handleA.heads()!
-    handleA.change(d => (d.foo = "later"))
+    await handleA.change(d => (d.foo = "later"))
 
     const urlWithHeads = stringifyAutomergeUrl({
       documentId: handleA.documentId,

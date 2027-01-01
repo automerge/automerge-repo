@@ -111,6 +111,7 @@ describe("real local Subduction", () => {
 
   it("signs no documents: its signer is only its peer identity", () => {
     const backend: SedimentreeBackend = create()
+    // oxlint-disable-next-line typescript/unbound-method -- asserts the optional method is absent
     expect(backend.signer).toBeUndefined()
   })
 
