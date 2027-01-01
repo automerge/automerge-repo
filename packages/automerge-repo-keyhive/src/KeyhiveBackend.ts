@@ -1,5 +1,6 @@
 import {
   BackendError,
+  type BackendOperation,
   copyRecord,
   commitId,
   idBytes,
@@ -152,9 +153,11 @@ export class KeyhiveBackend implements SedimentreeBackend {
       .catch(error => log.warn("[KeyhiveBackend] resync failed:", error))
   )
   #closed = false
+  /** Set before the inner backend closes, which frees its Subduction. */
+  #innerClosed = false
   readonly #sync: KeyhiveSync
   readonly #storedHeads: StoredHeads = async id =>
-    ((await this.#inner.subduction.getHeads(id)) ?? []).map(commitId)
+    ((await this.#subduction("extension").getHeads(id)) ?? []).map(commitId)
 
   /**
    * Load this replica's signing key and keyhive from `options.storage`, or
@@ -433,8 +436,16 @@ export class KeyhiveBackend implements SedimentreeBackend {
         await this.#local.storage.saveArchive(this.#keyhive)
       })
     } finally {
+      this.#innerClosed = true
       await this.#inner.close()
     }
+  }
+
+  /** The inner Subduction instance, which must not be called once freed. */
+  #subduction(operation: BackendOperation): SubductionBackend["subduction"] {
+    if (this.#innerClosed)
+      throw new BackendError(operation, "closed", "Backend is closed")
+    return this.#inner.subduction
   }
 
   /** A keyhive document with this replica as its only admin. */
@@ -595,12 +606,12 @@ export class KeyhiveBackend implements SedimentreeBackend {
     return async record => {
       const key = `${record.kind}:${recordHead(record)}`
       if (encrypting.has(key)) return true
-      digests ??= this.#readDigests(id)
+      digests ??= this.#readDigests("store", id)
       const digest = (await digests).get(key)
       const stored =
         digest === undefined
           ? undefined
-          : await this.#inner.subduction.getBlob(id, digest)
+          : await this.#subduction("store").getBlob(id, digest)
       if (stored !== undefined && storedRef(stored) === recordRef(record))
         return true
       encrypting.add(key)
@@ -668,18 +679,21 @@ export class KeyhiveBackend implements SedimentreeBackend {
       const digest = digests.get(key(record))
       return digest === undefined
         ? undefined
-        : this.#inner.subduction.getBlob(id, digest)
+        : this.#subduction("open").getBlob(id, digest)
     }
     return async record => {
       const cached = digests.has(key(record)) ? await load(record) : undefined
       if (cached) return cached
-      digests = await this.#readDigests(id)
+      digests = await this.#readDigests("open", id)
       return load(record)
     }
   }
 
-  async #readDigests(id: SedimentreeId): Promise<Map<string, string>> {
-    const { subduction } = this.#inner
+  async #readDigests(
+    operation: BackendOperation,
+    id: SedimentreeId
+  ): Promise<Map<string, string>> {
+    const subduction = this.#subduction(operation)
     const [commits, fragments] = await Promise.all([
       subduction.getCommits(id),
       subduction.getFragments(id),

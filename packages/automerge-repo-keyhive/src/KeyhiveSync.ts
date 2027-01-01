@@ -40,6 +40,8 @@ export class KeyhiveSync {
   readonly #inner: SubductionBackend
   readonly #local: LocalKeyhive
   readonly #timers: ReturnType<typeof setInterval>[] = []
+  /** Set by `close`, after which the inner Subduction may be freed. */
+  #closed = false
   /** `local.changeCounter` at the last cache refresh. */
   #counterAtRefresh?: number
   readonly #syncOnLocalChange: boolean
@@ -63,6 +65,7 @@ export class KeyhiveSync {
    */
   readonly #peerRounds = new Rerun<PeerId>(async peer => {
     const full = this.#fullFor.delete(peer)
+    if (this.#closed) return
     const subduction = this.#inner.subduction
     await (
       full
@@ -124,9 +127,10 @@ export class KeyhiveSync {
    * earlier round gets a digest check instead of a full comparison.
    */
   async #startRounds(full: boolean): Promise<void> {
+    if (this.#closed) return
     const subduction = this.#inner.subduction
     const peers = await subduction.getConnectedPeerIds()
-    if (peers.length === 0) return
+    if (peers.length === 0 || this.#closed) return
     const counter = this.#local.changeCounter
     if (full || counter !== this.#counterAtRefresh) {
       await subduction.refreshKeyhiveCache()
@@ -139,6 +143,7 @@ export class KeyhiveSync {
   }
 
   close(): void {
+    this.#closed = true
     this.#timers.forEach(clearInterval)
     this.#inner.onKeyhiveOutcome(undefined)
   }
