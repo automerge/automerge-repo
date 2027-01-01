@@ -54,7 +54,7 @@ npm install @automerge/automerge-repo-svelte-store
 <script>
   import { Repo } from "@automerge/automerge-repo"
   import { setContextRepo } from "@automerge/automerge-repo-svelte-store"
-  import Counter from './Counter.svelte'
+  import Counter from "./Counter.svelte"
 
   const repo = new Repo({
     // Configuration...
@@ -109,9 +109,7 @@ npm install @automerge/automerge-repo-svelte-store
 </script>
 
 {#if docStore}
-  <button on:click={increment}>
-    Count: {$docStore.count || 0}
-  </button>
+  <button on:click={increment}>Count: {$docStore.count || 0}</button>
 {:else}
   <p>Loading document...</p>
 {/if}
@@ -164,9 +162,7 @@ With Svelte 5, you can use the store with runes syntax for a more ergonomic expe
 {:else if error}
   <p>Error: {error.message}</p>
 {:else}
-  <button on:click={increment}>
-    Count: {count}
-  </button>
+  <button on:click={increment}>Count: {count}</button>
 {/if}
 ```
 
