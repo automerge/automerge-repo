@@ -1,4 +1,5 @@
 import {
+  Presence,
   peerStateKey,
   type PeerId,
   type PresenceHandle,
@@ -6,7 +7,7 @@ import {
   type RepoId,
 } from "@automerge/automerge-repo"
 import { act, renderHook } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { usePresence } from "../src/usePresence"
 
 type State = { cursor: number }
@@ -42,16 +43,17 @@ class FakePresenceHandle implements PresenceHandle {
 const keyOf = (peer: string) =>
   peerStateKey({ senderId: peer as PeerId, originId: peer as RepoId })
 
-function setup() {
+function setup({ reactStrictMode = false } = {}) {
   const first = new FakePresenceHandle()
   const second = new FakePresenceHandle()
   const hook = renderHook(
-    (props: { handle: PresenceHandle; cursor: number }) =>
+    (props: { handle: PresenceHandle; cursor: number; heartbeatMs?: number }) =>
       usePresence<State>({
         handle: props.handle,
         initialState: { cursor: props.cursor },
+        heartbeatMs: props.heartbeatMs,
       }),
-    { initialProps: { handle: first, cursor: 0 } }
+    { initialProps: { handle: first, cursor: 0 }, reactStrictMode }
   )
   return { first, second, ...hook }
 }
@@ -108,8 +110,26 @@ describe("usePresence given another handle", () => {
     act(() => result.current.update("cursor", 3))
     const sent = first.sent.length
 
-    rerender({ handle: first, cursor: 9 })
+    rerender({ handle: first, cursor: 9, heartbeatMs: 5 })
     expect(result.current.localState).toEqual({ cursor: 3 })
     expect(first.sent).toHaveLength(sent)
+  })
+
+  it("listens once to each document in StrictMode", () => {
+    const start = vi.spyOn(Presence.prototype, "start")
+    const { first, second, result, rerender } = setup({ reactStrictMode: true })
+    const firstPresence = start.mock.contexts.at(-1)!
+    expect(first.listeners.size).toBe(1)
+    expect(firstPresence.listenerCount("snapshot")).toBe(1)
+
+    rerender({ handle: second, cursor: 5 })
+    expect(first.sent.at(-1)).toEqual({ type: "goodbye" })
+    expect(first.listeners.size).toBe(0)
+    expect(firstPresence.listenerCount("snapshot")).toBe(0)
+    expect(second.listeners.size).toBe(1)
+    expect(start.mock.contexts.at(-1)!.listenerCount("snapshot")).toBe(1)
+
+    act(() => second.receiveSnapshot("bob", { cursor: 2 }))
+    expect(Object.keys(result.current.peerStates.value)).toEqual([keyOf("bob")])
   })
 })

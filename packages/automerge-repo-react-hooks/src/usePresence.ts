@@ -61,13 +61,14 @@ export type UsePresenceResult<State extends PresenceState> = {
  * It cleans up (stops sending heartbeats and processing ephemeral messages)
  * when it unmounts. When given another handle, it does the same for the last
  * one and starts afresh on the new one, from the current `initialState` and
- * with no peers.
+ * options and with no peers. Options passed to `start` do not carry over, and
+ * the new one starts even if `stop` was called on the last one.
  *
  * It is implemented using {@link Presence}.
  *
  * @param config - see {@link UsePresenceConfig}. Note that initialState only
- * determines the initial value for a handle. Updates to this param will not
- * trigger a re-render of the hook.
+ * determines the initial value for a handle. Updates to this param, heartbeatMs
+ * or peerTtlMs have no effect until the handle changes.
  *
  * @returns see {@link UsePresenceResult}
  */
