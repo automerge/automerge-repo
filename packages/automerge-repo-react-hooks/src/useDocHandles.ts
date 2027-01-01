@@ -78,16 +78,22 @@ export function useDocHandlesIn(
   const [found, setFound] = useState(() => ({
     repo,
     docType,
+    idSet,
     map: readyHandles(repo, idSet, docType),
   }))
   let handleMap = found.map
-  if (found.repo !== repo || found.docType !== docType) {
-    // The provided Repo (or doc type) changed: its handles replace the
+  if (
+    found.repo !== repo ||
+    found.docType !== docType ||
+    found.idSet !== idSet
+  ) {
+    // The provided Repo (or doc type, or IDs) changed: its handles replace the
     // other's.
     handleMap = readyHandles(repo, idSet, docType)
-    setFound({ repo, docType, map: handleMap })
+    setFound({ repo, docType, idSet, map: handleMap })
   }
-  const setHandleMap = (map: HandleMap) => setFound({ repo, docType, map })
+  const setHandleMap = (map: HandleMap) =>
+    setFound({ repo, docType, idSet, map })
 
   const pendingPromises: PromiseWrapper<AnyHandle>[] = []
   const pendingIds: DocumentUrl[] = []

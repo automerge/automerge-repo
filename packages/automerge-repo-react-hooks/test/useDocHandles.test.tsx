@@ -337,6 +337,22 @@ describe("useDocHandles", () => {
       expect(result2?.get(handleB.url)?.url).toEqual(handleB.url)
     })
 
+    it("never returns the last handles for new urls", async () => {
+      const { wrapper, handleA, handleB } = await setup()
+      const onHandles = mockOnHandles()
+
+      const { rerender } = render(
+        <Component urls={[handleA.url]} onHandles={onHandles} />,
+        { wrapper }
+      )
+      onHandles.mockClear()
+      rerender(<Component urls={[handleB.url]} onHandles={onHandles} />)
+
+      for (const [handles] of onHandles.mock.calls) {
+        expect([...handles]).toEqual([[handleB.url, handleB]])
+      }
+    })
+
     it("gives the new Repo's handles when the provided Repo changes", async () => {
       const { first, second, source, copy, Provider } = await setupSharedDoc()
       const onHandles = mockOnHandles()

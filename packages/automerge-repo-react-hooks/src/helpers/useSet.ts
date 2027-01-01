@@ -1,17 +1,15 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 export function useSet<T>(items: T[]): Set<T> {
   const [set, setSet] = useState<Set<T>>(() => {
     return new Set<T>(items)
   })
-  useEffect(() => {
-    const newSet = new Set(items)
-    if (identical(set, newSet)) {
-      return
-    }
-    setSet(newSet)
-  }, [set, items])
-  return set
+  const newSet = new Set(items)
+  if (identical(set, newSet)) {
+    return set
+  }
+  setSet(newSet)
+  return newSet
 }
 
 function identical<T>(s1: Set<T>, s2: Set<T>) {
