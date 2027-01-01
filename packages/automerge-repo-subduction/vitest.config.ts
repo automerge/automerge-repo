@@ -6,5 +6,7 @@ export default defineConfig({
     environment: "node",
     include: ["test/**/*.test.ts"],
     setupFiles: ["test/setup.ts"],
+    // Lets GC-dependent tests run instead of skipping.
+    execArgv: ["--expose-gc"],
   },
 })
