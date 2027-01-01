@@ -2,8 +2,15 @@ import { Repo, parseAutomergeUrl } from "@automerge/automerge-repo"
 import { sedimentreeId } from "@automerge/automerge-repo/sedimentree"
 import { DocumentId, Power } from "@keyhive/keyhive/slim"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { ciphertextRef } from "../src/DocumentRefs.js"
 import { uint8ArrayToHex } from "../src/utilities.js"
-import { connect, createPeer, groupWith, readerWithoutKeys } from "./helpers.js"
+import {
+  connect,
+  createPeer,
+  groupWith,
+  readerWithoutKeys,
+  syncKeyhiveUntilQuiet,
+} from "./helpers.js"
 
 interface Note {
   text: string
@@ -104,13 +111,34 @@ describe("content that arrives before its key", () => {
     // arrive.
     const attempts: string[] = []
     let slow = false
+    let arrived!: () => void
+    const arrival = new Promise<void>(resolve => (arrived = resolve))
     vi.spyOn(keyhive, "tryCausalDecrypt").mockImplementation(
       async (doc, encrypted, load) => {
         attempts.push(uint8ArrayToHex(encrypted.contentRef()))
-        if (slow) await new Promise(resolve => setTimeout(resolve, 100))
+        if (slow) await arrival
         return decrypt(doc, encrypted, load)
       }
     )
+    const written: string[] = []
+    const open = peers.bob.inner.open.bind(peers.bob.inner)
+    vi.spyOn(peers.bob.inner, "open").mockImplementation(id => {
+      const session = open(id)
+      async function* events() {
+        for await (const event of session.events) {
+          yield event
+          // Bob's session has queued the event once it asks for the next.
+          if (
+            event.type === "records" &&
+            event.records.some(({ blob }) =>
+              written.includes(ciphertextRef(blob))
+            )
+          )
+            arrived()
+        }
+      }
+      return { ...session, events: events() }
+    })
     void peers.bobRepo.find<Note>(peers.handle.url).catch(() => {})
     const edits = 100
     for (let i = 0; i < edits; i++) {
@@ -138,7 +166,6 @@ describe("content that arrives before its key", () => {
 
     const aliceKeyhive = peers.alice.keyhive
     const encrypt = aliceKeyhive.tryEncrypt.bind(aliceKeyhive)
-    const written: string[] = []
     vi.spyOn(aliceKeyhive, "tryEncrypt").mockImplementation((...args) => {
       written.push(uint8ArrayToHex(args[1].toBytes()))
       return encrypt(...args)
@@ -168,7 +195,7 @@ describe("content that arrives before its key", () => {
 
     await vi.waitFor(() => expect(peers.bobPending()).toBeGreaterThan(0))
     // Long enough for several keyhive sync rounds to have run.
-    await new Promise(resolve => setTimeout(resolve, 5000))
+    await syncKeyhiveUntilQuiet([peers.alice, peers.bob])
     expect(await peers.bob.keyhive.hasDocument(peers.docId)).toBe(false)
   }, 15000)
 

@@ -31,6 +31,7 @@ import {
   createPeer,
   groupWith,
   readerWithoutKeys,
+  syncKeyhiveUntilQuiet,
   unseenCommit,
   whenReady,
   type TestPeer,
@@ -401,7 +402,7 @@ describe("document membership through DocKeyhive", () => {
       options
     )
     // Long enough for several keyhive sync rounds to have run.
-    await new Promise(resolve => setTimeout(resolve, 5000))
+    await syncKeyhiveUntilQuiet([alice, bob])
     expect(atBob.doc()).toEqual({ text: "before" })
   }, 20000)
 
@@ -436,7 +437,7 @@ describe("document membership through DocKeyhive", () => {
       options
     )
     // Long enough for several keyhive sync rounds to have run.
-    await new Promise(resolve => setTimeout(resolve, 5000))
+    await syncKeyhiveUntilQuiet([alice, bob])
     expect(atBob.doc()).toEqual({ text: "before" })
   }, 20000)
 
