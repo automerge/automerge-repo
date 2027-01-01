@@ -3,11 +3,10 @@ import type {
   Doc,
   DocHandle,
   DocHandleChangePayload,
-  UrlHeads,
 } from "@automerge/automerge-repo/slim"
 import autoproduce from "./autoproduce.js"
 import { createStore, produce, reconcile, type Store } from "solid-js/store"
-import { applyPatches } from "@automerge/automerge/slim"
+import { detach } from "./detach.js"
 
 const cache = new WeakMap<
   DocHandle<unknown>,
@@ -17,12 +16,6 @@ const cache = new WeakMap<
     cleanup(): void
   }
 >()
-
-function initial<T>(handle: DocHandle<T>): T {
-  const template = {} as T
-  applyPatches(template, handle.diff([] as unknown as UrlHeads, handle.heads()))
-  return template
-}
 
 /**
  * make a fine-grained live view of a document from its handle.
@@ -46,7 +39,7 @@ export default function makeDocumentProjection<T extends object>(
     return item.store as T
   }
 
-  const [doc, set] = createStore<T>(initial(handle))
+  const [doc, set] = createStore<T>(detach(handle.doc() ?? {}) as T)
 
   cache.set(handle, {
     refs: 0,
@@ -62,7 +55,7 @@ export default function makeDocumentProjection<T extends object>(
   function patch(payload: DocHandleChangePayload<T>) {
     // `scopeReplaced` flags a wholesale change at/above a sub-document handle
     if (payload.scopeReplaced) {
-      set(reconcile((payload.doc ?? {}) as T))
+      set(reconcile(detach(payload.doc ?? {}) as T))
       return
     }
     set(produce(autoproduce(payload)))
