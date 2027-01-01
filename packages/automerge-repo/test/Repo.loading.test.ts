@@ -211,11 +211,14 @@ describe("Repo loading", () => {
     })
 
     it("buffers initial records and applies them in one load on completion", async () => {
-      const source = A.change(A.from({ count: 1 }), doc => {
-        doc.count = 2
-      })
-      const records = extractRecords(source)
-      expect(records.length).toBeGreaterThan(1)
+      // A boundary head exports the whole history as a single fragment.
+      let records
+      do {
+        const source = A.change(A.from({ count: 1 }), doc => {
+          doc.count = 2
+        })
+        records = extractRecords(source)
+      } while (records.length < 2)
       const { handle, session, progress } = await lookup()
       const load = vi.spyOn(SlimA, "load")
       const incremental = vi.spyOn(SlimA, "loadIncremental")
