@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "playwright": "^1.63.0",
+    "playwright": "^1.66.1",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plugin-wasm": "catalog:"
